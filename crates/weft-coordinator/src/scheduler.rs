@@ -100,6 +100,8 @@ pub fn place(spec: &JobSpec, candidates: &[Candidate], now_ms: i64, avoid: Optio
     let mut matched = 0;
     let mut largest_usable = 0u64;
     let mut busy_reason: Option<String> = None;
+    // The roomiest device that is otherwise able to take the job.
+    let mut short_on_memory: Option<(u64, &str)> = None;
 
     for c in candidates.iter().filter(|c| c.online) {
         if eligible(spec, c.info).is_err() {
@@ -131,6 +133,9 @@ pub fn place(spec: &JobSpec, candidates: &[Candidate], now_ms: i64, avoid: Optio
             continue;
         }
         if cap.schedulable_mb < need_mem {
+            if short_on_memory.is_none_or(|(m, _)| cap.schedulable_mb > m) {
+                short_on_memory = Some((cap.schedulable_mb, c.info.name.as_str()));
+            }
             continue;
         }
         let better = match &best {
@@ -168,6 +173,9 @@ pub fn place(spec: &JobSpec, candidates: &[Candidate], now_ms: i64, avoid: Optio
     }
     if largest_usable < need_mem {
         return Err(format!("needs {need_mem} MB but the largest device has {largest_usable} MB usable"));
+    }
+    if let Some((free, name)) = short_on_memory {
+        return Err(format!("waiting for {need_mem} MB of free memory (most room: {free} MB on {name})"));
     }
     if let Some(r) = busy_reason {
         return Err(r);
@@ -300,5 +308,18 @@ mod tests {
         s.resources.cpu = 1.0;
         assert_eq!(place(&s, &cands, 0, None).unwrap(), "b");
         assert!(place(&s, &cands, 0, Some("b")).is_err());
+    }
+    #[test]
+    fn memory_shortage_is_reported_over_a_paused_device() {
+        let (a, phone) = (info("a", Platform::Linux), info("phone", Platform::Android));
+        let ra = res(16_000, 1_000);
+        let mut rp = res(8_000, 8_000);
+        rp.accepting = false;
+        let cands = vec![
+            Candidate { info: &phone, resources: &rp, online: true, draining: false, active: vec![] },
+            Candidate { info: &a, resources: &ra, online: true, draining: false, active: vec![] },
+        ];
+        let err = place(&spec(2000), &cands, 0, None).unwrap_err();
+        assert_eq!(err, "waiting for 2000 MB of free memory (most room: 488 MB on a)");
     }
 }
