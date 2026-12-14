@@ -1,0 +1,634 @@
+//! Weft wire protocol.
+//!
+//! One set of types shared by the coordinator, every worker backend
+//! (Linux, macOS, Windows, Android/Termux), the CLI, the MCP bridge and the
+//! dashboards. Workers talk to the coordinator over a WebSocket carrying JSON
+//! text frames of [`WorkerMsg`] / [`CoordMsg`]; clients use the HTTP API whose
+//! bodies are the same types.
+//!
+//! Weft never pools memory across machines: a job always runs as an
+//! independent process on exactly one device and is placed where its memory
+//! reservation fits.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+pub mod agents;
+
+/// Bumped whenever a message changes incompatibly.
+pub const PROTOCOL_VERSION: u32 = 1;
+
+/// Default coordinator port (HTTP API, dashboard and worker WebSocket).
+pub const DEFAULT_PORT: u16 = 7070;
+
+/// UDP port coordinators announce themselves on, for zero-config LAN discovery.
+pub const DISCOVERY_PORT: u16 = 47070;
+
+/// Magic prefix of a discovery beacon datagram.
+pub const DISCOVERY_MAGIC: &str = "WEFT1";
+
+pub type JobId = String;
+pub type DeviceId = String;
+
+pub fn new_id() -> String {
+    uuid::Uuid::new_v4().simple().to_string()[..12].to_string()
+}
+
+pub fn now_ms() -> i64 {
+    chrono::Utc::now().timestamp_millis()
+}
+
+// ---------------------------------------------------------------------------
+// Devices
+// ---------------------------------------------------------------------------
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum Platform {
+    Linux,
+    Macos,
+    Windows,
+    Android,
+    Other,
+}
+
+impl Platform {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Platform::Linux => "linux",
+            Platform::Macos => "macos",
+            Platform::Windows => "windows",
+            Platform::Android => "android",
+            Platform::Other => "other",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Platform> {
+        Some(match s.to_ascii_lowercase().as_str() {
+            "linux" => Platform::Linux,
+            "macos" | "mac" | "darwin" => Platform::Macos,
+            "windows" | "win" => Platform::Windows,
+            "android" | "termux" => Platform::Android,
+            "other" => Platform::Other,
+            _ => return None,
+        })
+    }
+}
+
+/// How a worker can run a workload.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum BackendKind {
+    /// A native child process in an isolated workspace directory.
+    #[default]
+    Process,
+    /// A Docker container with the workspace mounted at /workspace.
+    Docker,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Battery {
+    pub percent: f32,
+    pub charging: bool,
+}
+
+/// A point-in-time view of a device's capacity, sent every heartbeat.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Resources {
+    pub cpu_cores: u32,
+    /// Whole-device CPU usage, 0–100.
+    pub cpu_usage: f32,
+    pub mem_total_mb: u64,
+    pub mem_available_mb: u64,
+    pub disk_total_mb: u64,
+    pub disk_available_mb: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub battery: Option<Battery>,
+    /// The worker's own policy verdict (battery saver, thermal, user pause…).
+    /// The scheduler never places new work on a device that is not accepting.
+    #[serde(default = "yes")]
+    pub accepting: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub not_accepting_reason: Option<String>,
+}
+
+fn yes() -> bool {
+    true
+}
+
+/// An agent CLI (Claude Code, Codex, OpenCode…) found on the device.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct AgentInfo {
+    pub kind: String,
+    pub path: String,
+}
+
+/// Static description of a device, sent once when a worker connects.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct DeviceInfo {
+    pub device_id: DeviceId,
+    pub name: String,
+    pub platform: Platform,
+    pub os_version: String,
+    pub arch: String,
+    pub hostname: String,
+    pub backends: Vec<BackendKind>,
+    pub agents: Vec<AgentInfo>,
+    #[serde(default)]
+    pub tags: Vec<String>,
+    pub max_concurrent_jobs: u32,
+    /// Memory the worker keeps free for the device itself (OS, UI, other apps).
+    pub reserve_mb: u64,
+    pub worker_version: String,
+}
+
+// ---------------------------------------------------------------------------
+// Jobs
+// ---------------------------------------------------------------------------
+
+/// What to run.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum JobKind {
+    /// Run a program directly with arguments (no shell).
+    Command { program: String, #[serde(default)] args: Vec<String> },
+    /// Run a script through the platform shell (`sh -c` / `cmd /C`).
+    Shell { script: String },
+    /// Run a CLI coding agent non-interactively with a prompt.
+    Agent {
+        agent: String,
+        prompt: String,
+        #[serde(default)]
+        args: Vec<String>,
+    },
+}
+
+impl JobKind {
+    pub fn summary(&self) -> String {
+        match self {
+            JobKind::Command { program, args } => {
+                let mut s = program.clone();
+                for a in args {
+                    s.push(' ');
+                    s.push_str(a);
+                }
+                s
+            }
+            JobKind::Shell { script } => script.clone(),
+            JobKind::Agent { agent, prompt, .. } => format!("{agent}: {prompt}"),
+        }
+    }
+}
+
+/// Where the job runs on disk.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum WorkspaceSpec {
+    /// A fresh, empty directory private to this job (default).
+    #[default]
+    Isolated,
+    /// A fresh directory with a git repository cloned into it.
+    Git { url: String, #[serde(default)] rev: Option<String> },
+    /// An existing directory on the device (only if the worker allows it).
+    Path { path: String },
+}
+
+/// Capacity the scheduler reserves on the chosen device for this job.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct ResourceRequest {
+    pub mem_mb: u64,
+    #[serde(default = "one")]
+    pub cpu: f32,
+}
+
+fn one() -> f32 {
+    1.0
+}
+
+impl Default for ResourceRequest {
+    fn default() -> Self {
+        ResourceRequest { mem_mb: 256, cpu: 1.0 }
+    }
+}
+
+/// Hard limits the worker enforces.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Limits {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u64>,
+    /// Kill the job's whole process tree if its resident memory exceeds this.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_mem_mb: Option<u64>,
+}
+
+/// Constraints on which device may run the job.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Placement {
+    /// Device id or name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<Platform>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub tags: Vec<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct JobSpec {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub kind: JobKind,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+    #[serde(default)]
+    pub workspace: WorkspaceSpec,
+    #[serde(default)]
+    pub resources: ResourceRequest,
+    #[serde(default)]
+    pub limits: Limits,
+    #[serde(default)]
+    pub placement: Placement,
+    #[serde(default)]
+    pub backend: BackendKind,
+    /// Container image, for the Docker backend.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    /// How many times to re-run the job elsewhere if its device is lost.
+    #[serde(default = "default_retries")]
+    pub max_retries: u32,
+}
+
+fn default_retries() -> u32 {
+    2
+}
+
+impl JobSpec {
+    pub fn shell(script: impl Into<String>) -> JobSpec {
+        JobSpec::new(JobKind::Shell { script: script.into() })
+    }
+
+    pub fn new(kind: JobKind) -> JobSpec {
+        JobSpec {
+            name: None,
+            kind,
+            env: BTreeMap::new(),
+            workspace: WorkspaceSpec::Isolated,
+            resources: ResourceRequest::default(),
+            limits: Limits::default(),
+            placement: Placement::default(),
+            backend: BackendKind::Process,
+            image: None,
+            max_retries: default_retries(),
+        }
+    }
+
+    /// The agent CLI this job needs on the device, if any.
+    pub fn required_agent(&self) -> Option<&str> {
+        match &self.kind {
+            JobKind::Agent { agent, .. } => Some(agent),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[serde(rename_all = "snake_case")]
+pub enum JobState {
+    /// Waiting for a device with room.
+    Queued,
+    /// Sent to a worker, not yet confirmed started.
+    Assigned,
+    Running,
+    /// Its device dropped off; waiting for it to come back before re-queuing.
+    Orphaned,
+    Succeeded,
+    Failed,
+    Cancelled,
+    TimedOut,
+    /// Killed for exceeding `limits.max_mem_mb`.
+    MemoryExceeded,
+}
+
+impl JobState {
+    pub fn is_terminal(self) -> bool {
+        matches!(
+            self,
+            JobState::Succeeded | JobState::Failed | JobState::Cancelled | JobState::TimedOut | JobState::MemoryExceeded
+        )
+    }
+
+    /// Occupies capacity on a device.
+    pub fn is_active(self) -> bool {
+        matches!(self, JobState::Assigned | JobState::Running | JobState::Orphaned)
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            JobState::Queued => "queued",
+            JobState::Assigned => "assigned",
+            JobState::Running => "running",
+            JobState::Orphaned => "orphaned",
+            JobState::Succeeded => "succeeded",
+            JobState::Failed => "failed",
+            JobState::Cancelled => "cancelled",
+            JobState::TimedOut => "timed_out",
+            JobState::MemoryExceeded => "memory_exceeded",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<JobState> {
+        Some(match s {
+            "queued" => JobState::Queued,
+            "assigned" => JobState::Assigned,
+            "running" => JobState::Running,
+            "orphaned" => JobState::Orphaned,
+            "succeeded" => JobState::Succeeded,
+            "failed" => JobState::Failed,
+            "cancelled" => JobState::Cancelled,
+            "timed_out" => JobState::TimedOut,
+            "memory_exceeded" => JobState::MemoryExceeded,
+            _ => return None,
+        })
+    }
+}
+
+/// A job as the coordinator tracks it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Job {
+    pub id: JobId,
+    pub spec: JobSpec,
+    pub state: JobState,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device_id: Option<DeviceId>,
+    /// 1 on the first run, incremented on every re-run after a lost device.
+    pub attempt: u32,
+    pub created_ms: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub started_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub finished_ms: Option<i64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peak_mem_mb: Option<u64>,
+    /// Why it is still queued (no device fits, all busy…), for humans.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pending_reason: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "lowercase")]
+pub enum Stream {
+    Stdout,
+    Stderr,
+    /// Messages from the worker itself (workspace setup, kills…).
+    System,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct LogChunk {
+    pub seq: u64,
+    pub stream: Stream,
+    pub data: String,
+    pub ts_ms: i64,
+}
+
+/// Why a job's process ended.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum ExitReason {
+    Exited,
+    Cancelled,
+    TimedOut,
+    MemoryExceeded,
+    SpawnFailed { message: String },
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct JobOutcome {
+    pub reason: ExitReason,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub exit_code: Option<i32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub peak_mem_mb: Option<u64>,
+    pub duration_ms: u64,
+}
+
+impl JobOutcome {
+    pub fn final_state(&self) -> JobState {
+        match &self.reason {
+            ExitReason::Exited if self.exit_code == Some(0) => JobState::Succeeded,
+            ExitReason::Exited => JobState::Failed,
+            ExitReason::Cancelled => JobState::Cancelled,
+            ExitReason::TimedOut => JobState::TimedOut,
+            ExitReason::MemoryExceeded => JobState::MemoryExceeded,
+            ExitReason::SpawnFailed { .. } => JobState::Failed,
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Worker <-> coordinator messages
+// ---------------------------------------------------------------------------
+
+/// Worker → coordinator.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum WorkerMsg {
+    /// First frame on every connection, including reconnections.
+    Hello {
+        protocol: u32,
+        token: String,
+        device: DeviceInfo,
+        resources: Resources,
+        /// Jobs still alive on this device (they survive a lost connection).
+        running_jobs: Vec<JobId>,
+    },
+    Telemetry {
+        resources: Resources,
+        running_jobs: Vec<JobId>,
+    },
+    JobStarted {
+        job_id: JobId,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        pid: Option<u32>,
+    },
+    JobOutput {
+        job_id: JobId,
+        chunk: LogChunk,
+    },
+    JobExited {
+        job_id: JobId,
+        outcome: JobOutcome,
+    },
+    /// The worker cannot take this job (full, wrong backend…); re-queue it.
+    JobRejected {
+        job_id: JobId,
+        reason: String,
+    },
+}
+
+/// Coordinator → worker.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum CoordMsg {
+    Welcome {
+        heartbeat_ms: u64,
+        coordinator_version: String,
+    },
+    /// The handshake failed; the worker should not retry with the same token.
+    Refused { reason: String },
+    StartJob {
+        job_id: JobId,
+        attempt: u32,
+        spec: JobSpec,
+    },
+    CancelJob { job_id: JobId },
+    /// Stop tracking a job the coordinator no longer owns (it finished or
+    /// moved elsewhere while this device was offline); kill it if alive.
+    DropJob { job_id: JobId },
+}
+
+// ---------------------------------------------------------------------------
+// Client API
+// ---------------------------------------------------------------------------
+
+/// A device as the API presents it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct DeviceView {
+    pub info: DeviceInfo,
+    pub resources: Resources,
+    pub online: bool,
+    pub draining: bool,
+    pub last_seen_ms: i64,
+    pub connected_ms: Option<i64>,
+    pub running_jobs: Vec<JobId>,
+    /// Memory reserved by jobs placed on this device.
+    pub reserved_mb: u64,
+    /// What the scheduler could still place here right now.
+    pub schedulable_mb: u64,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct ClusterSummary {
+    pub devices_online: u32,
+    pub devices_total: u32,
+    pub cpu_cores: u32,
+    pub mem_total_mb: u64,
+    pub mem_available_mb: u64,
+    pub mem_reserved_mb: u64,
+    pub jobs_queued: u32,
+    pub jobs_running: u32,
+    pub jobs_finished: u32,
+    pub coordinator_version: String,
+}
+
+/// Live events for dashboards, CLIs and agents (`GET /api/events`).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+#[serde(tag = "type", rename_all = "snake_case")]
+pub enum Event {
+    Device { device: Box<DeviceView> },
+    Job { job: Box<Job> },
+    Log { job_id: JobId, chunk: LogChunk },
+}
+
+/// Body of `POST /api/agents`: the short way to spawn a coding agent.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct AgentRequest {
+    pub agent: String,
+    pub prompt: String,
+    #[serde(default)]
+    pub args: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repo: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mem_mb: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeout_secs: Option<u64>,
+    #[serde(default)]
+    pub env: BTreeMap<String, String>,
+}
+
+impl AgentRequest {
+    pub fn into_spec(self) -> JobSpec {
+        let mut spec = JobSpec::new(JobKind::Agent { agent: self.agent.clone(), prompt: self.prompt, args: self.args });
+        spec.name = Some(format!("{} agent", self.agent));
+        spec.env = self.env;
+        spec.placement.device = self.device;
+        spec.workspace = match self.repo {
+            Some(url) => WorkspaceSpec::Git { url, rev: None },
+            None => WorkspaceSpec::Isolated,
+        };
+        spec.resources.mem_mb = self.mem_mb.unwrap_or_else(|| agents::default_mem_mb(&self.agent));
+        spec.limits.timeout_secs = self.timeout_secs;
+        spec
+    }
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct PairRequest {
+    pub code: String,
+    #[serde(default)]
+    pub client_name: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct PairResponse {
+    pub token: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worker_msg_roundtrip_is_tagged() {
+        let m = WorkerMsg::JobRejected { job_id: "j1".into(), reason: "full".into() };
+        let s = serde_json::to_string(&m).unwrap();
+        assert!(s.contains(r#""type":"job_rejected""#));
+        assert_eq!(serde_json::from_str::<WorkerMsg>(&s).unwrap(), m);
+    }
+
+    #[test]
+    fn minimal_spec_gets_defaults() {
+        let spec: JobSpec = serde_json::from_str(r#"{"kind":{"type":"shell","script":"echo hi"}}"#).unwrap();
+        assert_eq!(spec.resources.mem_mb, 256);
+        assert_eq!(spec.workspace, WorkspaceSpec::Isolated);
+        assert_eq!(spec.backend, BackendKind::Process);
+        assert_eq!(spec.max_retries, 2);
+    }
+
+    #[test]
+    fn outcome_maps_to_state() {
+        let o = |reason, code| JobOutcome { reason, exit_code: code, peak_mem_mb: None, duration_ms: 1 };
+        assert_eq!(o(ExitReason::Exited, Some(0)).final_state(), JobState::Succeeded);
+        assert_eq!(o(ExitReason::Exited, Some(3)).final_state(), JobState::Failed);
+        assert_eq!(o(ExitReason::MemoryExceeded, None).final_state(), JobState::MemoryExceeded);
+        assert!(JobState::MemoryExceeded.is_terminal());
+        assert!(JobState::Orphaned.is_active());
+    }
+
+    #[test]
+    fn agent_request_builds_git_workspace() {
+        let req = AgentRequest {
+            agent: "claude".into(),
+            prompt: "fix the tests".into(),
+            args: vec![],
+            device: Some("laptop".into()),
+            repo: Some("https://example.com/r.git".into()),
+            mem_mb: None,
+            timeout_secs: Some(600),
+            env: BTreeMap::new(),
+        };
+        let spec = req.into_spec();
+        assert_eq!(spec.required_agent(), Some("claude"));
+        assert!(matches!(spec.workspace, WorkspaceSpec::Git { .. }));
+        assert_eq!(spec.resources.mem_mb, agents::default_mem_mb("claude"));
+        assert_eq!(spec.placement.device.as_deref(), Some("laptop"));
+    }
+}
