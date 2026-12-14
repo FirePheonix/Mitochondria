@@ -231,6 +231,7 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
         }
         Cmd::Jobs { state, limit, json } => {
             let jobs = c.jobs(state.as_deref(), limit).await?;
+            let names = device_names(c).await;
             if json {
                 println!("{}", serde_json::to_string_pretty(&jobs)?);
                 return Ok(0);
@@ -241,7 +242,7 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
                     "{:<13} {:<16} {:<14} {:>7}  {}",
                     j.id,
                     j.state.as_str(),
-                    j.device_id.as_deref().unwrap_or("-"),
+                    j.device_id.as_ref().map(|d| names.get(d).cloned().unwrap_or_else(|| d.clone())).unwrap_or_else(|| "-".into()),
                     format!("{}M", j.spec.resources.mem_mb),
                     trunc(&j.spec.kind.summary(), 60)
                 );
@@ -324,14 +325,19 @@ async fn submit_and_follow(c: &Client, spec: &JobSpec, detach: bool) -> Result<i
     }
     eprintln!("weft: job {} submitted ({} MB)", job.id, job.spec.resources.mem_mb);
     let job = c.follow(&job.id, print_chunk).await?;
+    let names = device_names(c).await;
     eprintln!(
         "weft: job {} {} on {}{}",
         job.id,
         job.state.as_str(),
-        job.device_id.as_deref().unwrap_or("-"),
+        job.device_id.as_ref().map(|d| names.get(d).cloned().unwrap_or_else(|| d.clone())).unwrap_or_else(|| "-".into()),
         job.error.as_ref().map(|e| format!(" ({e})")).unwrap_or_default()
     );
     Ok(exit_code(&job))
+}
+
+async fn device_names(c: &Client) -> std::collections::HashMap<String, String> {
+    c.devices().await.unwrap_or_default().into_iter().map(|d| (d.info.device_id, d.info.name)).collect()
 }
 
 fn exit_code(job: &Job) -> i32 {
