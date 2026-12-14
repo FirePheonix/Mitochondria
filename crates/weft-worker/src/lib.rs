@@ -34,6 +34,8 @@ pub struct WorkerConfig {
     pub token: Option<String>,
     /// One-time pairing code, traded for a token that is then saved.
     pub pair_code: Option<String>,
+    /// Pair, save the token, and exit without serving.
+    pub pair_only: bool,
     pub name: Option<String>,
     pub device_id: Option<String>,
     pub data_dir: PathBuf,
@@ -54,6 +56,7 @@ impl WorkerConfig {
             coordinator: None,
             token: None,
             pair_code: None,
+            pair_only: false,
             name: None,
             device_id: None,
             data_dir,
@@ -169,6 +172,9 @@ pub async fn run(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Control
     let addr = cfg.coordinator.clone().unwrap();
 
     let token_file = cfg.data_dir.join("token");
+    if cfg.pair_only && cfg.pair_code.is_none() {
+        bail!("--pair-only needs --pair <code>");
+    }
     let token = match (&cfg.token, &cfg.pair_code) {
         (Some(t), _) => t.clone(),
         (None, Some(code)) => {
@@ -176,6 +182,10 @@ pub async fn run(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Control
             let t = net::pair(&addr, code, &name).await?;
             write_private(&token_file, &t)?;
             info!("paired with the coordinator; token saved");
+            if cfg.pair_only {
+                println!("Paired with {addr}. Token saved in {}.", token_file.display());
+                return Ok(());
+            }
             t
         }
         (None, None) => std::fs::read_to_string(&token_file)

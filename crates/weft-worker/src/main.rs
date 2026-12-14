@@ -48,6 +48,9 @@ struct RunArgs {
     /// One-time pairing code shown by the coordinator.
     #[arg(long)]
     pair: Option<String>,
+    /// With --pair: save the token and exit (for installers).
+    #[arg(long)]
+    pair_only: bool,
     /// Display name (default: hostname).
     #[arg(long, short)]
     name: Option<String>,
@@ -114,6 +117,7 @@ fn config(a: RunArgs) -> WorkerConfig {
     c.coordinator = a.coordinator;
     c.token = a.token;
     c.pair_code = a.pair;
+    c.pair_only = a.pair_only;
     c.name = a.name;
     c.device_id = a.device_id;
     c.max_jobs = a.max_jobs;
