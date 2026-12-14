@@ -115,6 +115,10 @@ enum Cmd {
     },
     /// Cancel a job.
     Cancel { id: String },
+    /// Freeze a running job in place (keeps its memory, frees its CPU).
+    Pause { id: String },
+    /// Let a paused job carry on.
+    Resume { id: String },
     /// Stop placing new work on a device (running jobs finish).
     Drain {
         device: String,
@@ -269,6 +273,8 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
             println!("{} {}", j.id, j.state.as_str());
             Ok(0)
         }
+        Cmd::Pause { id } => pause_or_resume(c, &id, true).await,
+        Cmd::Resume { id } => pause_or_resume(c, &id, false).await,
         Cmd::Drain { device, undo } => {
             let d: DeviceView = c.post(&format!("/api/devices/{device}/drain"), &serde_json::json!({ "drain": !undo })).await?;
             println!("{} is {}", d.info.name, if d.draining { "draining" } else { "accepting work" });
@@ -423,4 +429,19 @@ fn gb(mb: u64) -> String {
 fn trunc(s: &str, n: usize) -> String {
     let s = s.replace('\n', " ");
     if s.chars().count() <= n { s } else { format!("{}…", s.chars().take(n - 1).collect::<String>()) }
+}
+
+/// Ask for a pause or resume, then wait for the device to confirm it.
+async fn pause_or_resume(c: &Client, id: &str, paused: bool) -> anyhow::Result<i32> {
+    let want = if paused { weft_proto::JobState::Paused } else { weft_proto::JobState::Running };
+    let mut j = c.set_paused(id, paused).await?;
+    for _ in 0..50 {
+        if j.state == want || j.state.is_terminal() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+        j = c.job(id).await?;
+    }
+    println!("{} {}", j.id, j.state.as_str());
+    Ok(if j.state == want { 0 } else { 1 })
 }

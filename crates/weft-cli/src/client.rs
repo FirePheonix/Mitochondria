@@ -133,6 +133,12 @@ impl Client {
         self.post(&format!("/api/jobs/{id}/cancel"), &serde_json::json!({})).await
     }
 
+    /// Freeze (`paused`) or resume a running job.
+    pub async fn set_paused(&self, id: &str, paused: bool) -> Result<Job> {
+        let verb = if paused { "pause" } else { "resume" };
+        self.post(&format!("/api/jobs/{id}/{verb}"), &serde_json::json!({})).await
+    }
+
     pub async fn logs(&self, id: &str, after: Option<u64>) -> Result<Vec<LogChunk>> {
         let q = after.map(|a| format!("?after={a}")).unwrap_or_default();
         self.get(&format!("/api/jobs/{id}/logs{q}")).await

@@ -123,6 +123,16 @@ fn tools() -> Value {
             "name": "weft_cancel",
             "description": "Cancel a job and stop its processes.",
             "inputSchema": { "type": "object", "required": ["job_id"], "properties": { "job_id": { "type": "string" } } }
+        },
+        {
+            "name": "weft_pause",
+            "description": "Freeze a running job in place on its device: its memory is kept, it uses no CPU and its timeout stops counting until weft_resume.",
+            "inputSchema": { "type": "object", "required": ["job_id"], "properties": { "job_id": { "type": "string" } } }
+        },
+        {
+            "name": "weft_resume",
+            "description": "Let a paused job carry on where it stopped.",
+            "inputSchema": { "type": "object", "required": ["job_id"], "properties": { "job_id": { "type": "string" } } }
         }
     ])
 }
@@ -259,6 +269,11 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
             let id = s(args, "job_id").ok_or_else(|| anyhow::anyhow!("job_id is required"))?;
             let job = client.cancel(&id).await?;
             Ok(json!({ "job_id": job.id, "state": job.state }))
+        }
+        "weft_pause" | "weft_resume" => {
+            let id = s(args, "job_id").ok_or_else(|| anyhow::anyhow!("job_id is required"))?;
+            let job = client.set_paused(&id, name == "weft_pause").await?;
+            Ok(json!({ "job_id": job.id, "state": job.state, "note": "the state changes once the device confirms" }))
         }
         other => anyhow::bail!("unknown tool {other}"),
     }
