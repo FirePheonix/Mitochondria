@@ -2323,6 +2323,7 @@ dependencies = [
  "libc",
  "serde",
  "serde_json",
+ "socket2",
  "sysinfo",
  "tokio",
  "tokio-tungstenite 0.30.0",
