@@ -1,0 +1,119 @@
+import { Stack, router, useLocalSearchParams } from "expo-router";
+import { useEffect, useRef, useState } from "react";
+import { Alert, ScrollView, Text, View, type ScrollViewInstance } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { useStore } from "../../store";
+import { dur, gb, mono, useTheme } from "../../theme";
+import { ACTIVE, type LogChunk } from "../../types";
+import { Badge, Button, Dot, KV, jobBadge, jobColor, jobTitle, s } from "../../ui";
+
+const MAX_CHUNKS = 4000;
+
+export default function JobDetail() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const t = useTheme();
+  const insets = useSafeAreaInsets();
+  const { jobs, api, onLog, deviceName, upsertJob } = useStore();
+  const job = jobs.find((j) => j.id === id);
+  const [chunks, setChunks] = useState<LogChunk[]>([]);
+  const last = useRef(-1);
+  const scroller = useRef<ScrollViewInstance>(null);
+
+  // Catch up on stored output, then follow it live.
+  useEffect(() => {
+    if (!api || !id) return;
+    let cancelled = false;
+    const add = (c: LogChunk) => {
+      if (c.seq <= last.current) return;
+      last.current = c.seq;
+      setChunks((prev) => (prev.length > MAX_CHUNKS ? [...prev.slice(-MAX_CHUNKS / 2), c] : [...prev, c]));
+    };
+    const off = onLog((jobId, c) => { if (jobId === id) add(c); });
+    (async () => {
+      for (;;) {
+        const page = await api.logs(id, last.current >= 0 ? last.current : undefined).catch(() => []);
+        if (cancelled) return;
+        page.forEach(add);
+        if (page.length < 5000) break;
+      }
+    })();
+    return () => { cancelled = true; off(); };
+  }, [api, id, onLog]);
+
+  if (!job) {
+    return <View style={{ flex: 1, backgroundColor: t.bg }} />;
+  }
+  const running = ACTIVE.includes(job.state);
+  const time = running
+    ? dur(Date.now() - (job.started_ms ?? job.created_ms))
+    : job.finished_ms ? dur(job.finished_ms - (job.started_ms ?? job.created_ms)) : "–";
+  const ws = job.spec.workspace;
+
+  const cancel = async () => {
+    try { upsertJob(await api!.cancel(job.id)); } catch (e) { Alert.alert("Could not cancel", String(e)); }
+  };
+  const rerun = async () => {
+    try {
+      const j = await api!.submit(job.spec);
+      upsertJob(j);
+      router.replace({ pathname: "/job/[id]", params: { id: j.id } });
+    } catch (e) { Alert.alert("Could not submit", String(e)); }
+  };
+
+  return (
+    <View style={{ flex: 1, backgroundColor: t.panel }}>
+      <Stack.Screen options={{ title: jobBadge(job) === "shell" || jobBadge(job) === "cmd" ? "Command" : `${jobBadge(job)} agent` }} />
+      <ScrollView contentContainerStyle={{ padding: 16, gap: 16 }}>
+        <View style={{ gap: 6 }}>
+          <Text style={{ color: t.text, fontSize: 17, fontWeight: "600" }}>{jobTitle(job)}</Text>
+          <View style={s.line}>
+            <Dot color={jobColor(job, t)} />
+            <Text style={[s.small, { color: t.muted }]}>{job.state.replace("_", " ")} · {deviceName(job.device_id)}{job.attempt > 1 ? ` · attempt ${job.attempt}` : ""}</Text>
+            <Badge label={jobBadge(job)} />
+          </View>
+          {job.pending_reason ? <Text style={{ color: t.amber }}>{job.pending_reason}</Text> : null}
+          {job.error ? <Text style={{ color: t.red }}>{job.error}</Text> : null}
+        </View>
+
+        <View style={{ gap: 8 }}>
+          <View style={s.line}>
+            <Text style={{ color: t.muted, fontWeight: "600", fontSize: 12, flex: 1 }}>Output</Text>
+            {running && <Text style={{ color: t.accent, fontSize: 12 }}>live</Text>}
+          </View>
+          <ScrollView
+            ref={scroller}
+            nestedScrollEnabled
+            onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })}
+            style={{ maxHeight: 360, minHeight: 120, borderRadius: 8, backgroundColor: t.term, borderWidth: 1, borderColor: t.border }}
+            contentContainerStyle={{ padding: 10 }}
+          >
+            <Text selectable style={{ fontFamily: mono, fontSize: 12, lineHeight: 18, color: t.text2 }}>
+              {chunks.length === 0 ? <Text style={{ color: t.faint }}>No output yet.</Text> : null}
+              {chunks.map((c) => (
+                <Text key={c.seq} style={{ color: c.stream === "stderr" ? t.red : c.stream === "system" ? t.faint : t.text2 }}>
+                  {c.data}
+                </Text>
+              ))}
+            </Text>
+          </ScrollView>
+        </View>
+
+        <KV
+          rows={[
+            ["Device", deviceName(job.device_id)],
+            ["Reserved", `${gb(job.spec.resources.mem_mb)}, ${job.spec.resources.cpu} cpu`],
+            ["Peak memory", job.peak_mem_mb != null ? gb(job.peak_mem_mb) : "–"],
+            ["Exit code", job.exit_code != null ? String(job.exit_code) : "–"],
+            ["Duration", time],
+            ["Workspace", ws?.type === "git" ? ws.url : ws?.type === "path" ? ws.path : "isolated"],
+            ["Job id", job.id],
+          ]}
+        />
+      </ScrollView>
+      <View style={{ flexDirection: "row", gap: 10, padding: 16, paddingBottom: 16 + insets.bottom, borderTopWidth: 1, borderColor: t.border }}>
+        <Button title="Run again" onPress={rerun} />
+        <Button title="Cancel" kind="danger" onPress={cancel} disabled={!(running || job.state === "queued")} />
+      </View>
+    </View>
+  );
+}

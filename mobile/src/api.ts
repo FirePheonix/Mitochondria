@@ -1,0 +1,83 @@
+import * as SecureStore from "expo-secure-store";
+import type { DeviceView, Job, JobSpec, LogChunk, WeftEvent } from "./types";
+
+export interface Session { url: string; token: string }
+
+const KEY = "weft-session";
+
+export function normalizeUrl(input: string): string {
+  let u = input.trim().replace(/\/+$/, "");
+  if (!/^https?:\/\//.test(u)) u = "http://" + u;
+  const host = u.split("://")[1] ?? "";
+  if (!/:\d+$/.test(host) && !host.startsWith("[")) u += ":7070";
+  return u;
+}
+
+export async function loadSession(): Promise<Session | null> {
+  const raw = await SecureStore.getItemAsync(KEY);
+  return raw ? (JSON.parse(raw) as Session) : null;
+}
+
+export async function saveSession(s: Session | null) {
+  if (s) await SecureStore.setItemAsync(KEY, JSON.stringify(s));
+  else await SecureStore.deleteItemAsync(KEY);
+}
+
+/** Trade a 6-digit pairing code for a token. */
+export async function pair(url: string, code: string): Promise<Session> {
+  const base = normalizeUrl(url);
+  const r = await fetch(`${base}/api/pair`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ code: code.replace(/\s/g, ""), client_name: "weft-mobile" }),
+  });
+  const body = await r.json().catch(() => ({}));
+  if (!r.ok) throw new Error(body.error ?? `pairing failed (${r.status})`);
+  return { url: base, token: body.token };
+}
+
+export class Api {
+  constructor(public s: Session) {}
+
+  private async req<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const r = await fetch(this.s.url + path, {
+      ...init,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.s.token}` },
+    });
+    const text = await r.text();
+    const body = text ? JSON.parse(text) : null;
+    if (!r.ok) throw new Error(body?.error ?? `${r.status}`);
+    return body as T;
+  }
+
+  devices = () => this.req<DeviceView[]>("/api/devices");
+  jobs = () => this.req<Job[]>("/api/jobs?limit=300");
+  submit = (spec: JobSpec) => this.req<Job>("/api/jobs", { method: "POST", body: JSON.stringify(spec) });
+  cancel = (id: string) => this.req<Job>(`/api/jobs/${id}/cancel`, { method: "POST", body: "{}" });
+  drain = (id: string, drain: boolean) =>
+    this.req<DeviceView>(`/api/devices/${id}/drain`, { method: "POST", body: JSON.stringify({ drain }) });
+  logs = (id: string, after?: number) =>
+    this.req<LogChunk[]>(`/api/jobs/${id}/logs?limit=5000${after != null ? `&after=${after}` : ""}`);
+  pairCode = () => this.req<{ code: string; expires_ms: number }>("/api/pair/code", { method: "POST", body: "{}" });
+
+  /** Live events; reconnects until `close()` is called. */
+  events(onEvent: (e: WeftEvent) => void, onStatus: (live: boolean) => void): { close: () => void } {
+    let ws: WebSocket | null = null;
+    let closed = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const open = () => {
+      const url = this.s.url.replace(/^http/, "ws") + `/api/events?token=${encodeURIComponent(this.s.token)}`;
+      ws = new WebSocket(url);
+      ws.onopen = () => onStatus(true);
+      ws.onmessage = (m) => {
+        try { onEvent(JSON.parse(String(m.data))); } catch { /* ignore */ }
+      };
+      ws.onclose = () => {
+        onStatus(false);
+        if (!closed) timer = setTimeout(open, 2000);
+      };
+    };
+    open();
+    return { close: () => { closed = true; clearTimeout(timer); ws?.close(); } };
+  }
+}

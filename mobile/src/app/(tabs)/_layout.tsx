@@ -1,0 +1,69 @@
+import { Link, Redirect, Tabs } from "expo-router";
+import { ActivityIndicator, Pressable, Text, View, type ColorValue } from "react-native";
+import { useStore } from "../../store";
+import { useTheme } from "../../theme";
+
+function TabIcon({ shape, color }: { shape: "devices" | "jobs"; color: ColorValue }) {
+  if (shape === "devices") {
+    return (
+      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 2 }}>
+        <View style={{ width: 15, height: 11, borderRadius: 2, borderWidth: 1.6, borderColor: color }} />
+        <View style={{ width: 7, height: 13, borderRadius: 2, borderWidth: 1.6, borderColor: color }} />
+      </View>
+    );
+  }
+  return (
+    <View style={{ gap: 3 }}>
+      {[18, 18, 12].map((w, i) => (
+        <View key={i} style={{ width: w, height: 1.8, borderRadius: 1, backgroundColor: color }} />
+      ))}
+    </View>
+  );
+}
+
+export default function TabsLayout() {
+  const t = useTheme();
+  const { ready, session, live } = useStore();
+  if (!ready) {
+    return (
+      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: t.bg }}>
+        <ActivityIndicator />
+      </View>
+    );
+  }
+  if (!session) return <Redirect href="/pair" />;
+
+  const newJob = () => (
+    <Link href="/new" asChild>
+      <Pressable hitSlop={12} style={{ paddingHorizontal: 16 }}>
+        <Text style={{ color: t.accent, fontSize: 26, fontWeight: "300", lineHeight: 28 }}>+</Text>
+      </Pressable>
+    </Link>
+  );
+  const status = () => (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 16 }}>
+      <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: live ? t.green : t.red }} />
+      <Text style={{ color: t.muted, fontSize: 12 }}>{live ? "Live" : "Offline"}</Text>
+    </View>
+  );
+
+  return (
+    <Tabs
+      screenOptions={{
+        headerStyle: { backgroundColor: t.bg },
+        headerTintColor: t.text,
+        headerShadowVisible: false,
+        headerTitleStyle: { fontWeight: "600" },
+        headerLeft: status,
+        headerRight: newJob,
+        tabBarStyle: { backgroundColor: t.bg, borderTopColor: t.border },
+        tabBarActiveTintColor: t.text,
+        tabBarInactiveTintColor: t.faint,
+        sceneStyle: { backgroundColor: t.bg },
+      }}
+    >
+      <Tabs.Screen name="index" options={{ title: "Devices", tabBarIcon: ({ color }) => <TabIcon shape="devices" color={color} /> }} />
+      <Tabs.Screen name="jobs" options={{ title: "Jobs", tabBarIcon: ({ color }) => <TabIcon shape="jobs" color={color} /> }} />
+    </Tabs>
+  );
+}

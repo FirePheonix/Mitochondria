@@ -1,0 +1,86 @@
+import { router } from "expo-router";
+import { useEffect, useState } from "react";
+import { RefreshControl, SectionList, Text, View } from "react-native";
+import { useStore } from "../../store";
+import { ago, dur, gb, useTheme } from "../../theme";
+import { ACTIVE, type Job } from "../../types";
+import { Badge, Dot, GroupHeader, Row, jobBadge, jobColor, jobTitle, s } from "../../ui";
+
+function group(j: Job) {
+  if (ACTIVE.includes(j.state)) return "running";
+  if (j.state === "queued") return "queued";
+  if (j.state === "succeeded") return "done";
+  return "failed";
+}
+
+const ORDER = [
+  ["running", "Running"],
+  ["queued", "Queued"],
+  ["failed", "Failed"],
+  ["done", "Succeeded"],
+] as const;
+
+export default function Jobs() {
+  const t = useTheme();
+  const { jobs, refresh, deviceName } = useStore();
+  const [refreshing, setRefreshing] = useState(false);
+  const [, tick] = useState(0);
+  useEffect(() => {
+    const id = setInterval(() => tick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, []);
+
+  const sections = ORDER.map(([key, title]) => ({ key, title, data: jobs.filter((j) => group(j) === key) })).filter((x) => x.data.length);
+
+  return (
+    <SectionList<Job>
+      style={{ backgroundColor: t.panel }}
+      sections={sections}
+      keyExtractor={(j) => j.id}
+      stickySectionHeadersEnabled
+      refreshControl={
+        <RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await refresh().catch(() => {}); setRefreshing(false); }} />
+      }
+      ListEmptyComponent={
+        <View style={{ padding: 32, alignItems: "center", gap: 8 }}>
+          <Text style={{ color: t.text, fontWeight: "600", fontSize: 16 }}>No jobs yet</Text>
+          <Text style={{ color: t.muted, textAlign: "center" }}>Tap + to run a command or a coding agent on one of your devices.</Text>
+        </View>
+      }
+      renderSectionHeader={({ section }) => (
+        <GroupHeader
+          title={section.title}
+          count={section.data.length}
+          right={section.key === "running" ? `${gb(section.data.reduce((a: number, j: Job) => a + j.spec.resources.mem_mb, 0))} reserved` : undefined}
+        />
+      )}
+      renderItem={({ item: j }) => {
+        const running = ACTIVE.includes(j.state);
+        const time = running
+          ? dur(Date.now() - (j.started_ms ?? j.created_ms))
+          : j.finished_ms ? dur(j.finished_ms - (j.started_ms ?? j.created_ms)) : "";
+        const sub =
+          j.state === "queued" || j.state === "orphaned"
+            ? { text: j.pending_reason ?? "", color: t.amber }
+            : j.error && j.state !== "cancelled"
+              ? { text: j.error, color: t.red }
+              : { text: deviceName(j.device_id), color: t.muted };
+        return (
+          <Row onPress={() => router.push({ pathname: "/job/[id]", params: { id: j.id } })}>
+            <View style={s.line}>
+              <Dot color={jobColor(j, t)} />
+              <Text style={[s.name, { color: t.text }]} numberOfLines={1}>{jobTitle(j)}</Text>
+              <Badge label={jobBadge(j)} />
+            </View>
+            <View style={s.line}>
+              <Text style={[s.small, { color: sub.color, flex: 1 }]} numberOfLines={1}>{sub.text}</Text>
+              <Text style={[s.small, { color: t.muted }]}>{gb(j.spec.resources.mem_mb)}</Text>
+              {time ? <Text style={[s.small, { color: running ? t.text2 : t.muted }]}>{time}</Text> : null}
+              <Text style={[s.small, { color: t.faint }]}>{ago(j.created_ms)}</Text>
+            </View>
+          </Row>
+        );
+      }}
+    />
+  );
+}
