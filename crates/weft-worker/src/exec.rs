@@ -1,0 +1,332 @@
+//! Running one job: workspace, process, output streaming, limits.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::time::{Duration, Instant};
+
+use tokio::io::{AsyncRead, AsyncReadExt};
+use tokio::sync::{mpsc, oneshot, watch};
+use weft_proto::{BackendKind, ExitReason, JobKind, JobOutcome, JobSpec, LogChunk, Stream, WorkerMsg, WorkspaceSpec, agents, now_ms};
+
+use crate::platform;
+use crate::telemetry::ProcSnapshot;
+
+#[derive(Clone)]
+pub struct ExecCtx {
+    pub data_dir: PathBuf,
+    pub out: mpsc::UnboundedSender<WorkerMsg>,
+    pub procs: watch::Receiver<Arc<ProcSnapshot>>,
+    /// Agent kind -> executable.
+    pub agents: HashMap<String, PathBuf>,
+    pub allow_path_workspaces: bool,
+}
+
+#[derive(Clone)]
+struct Emitter {
+    job_id: String,
+    seq: Arc<AtomicU64>,
+    out: mpsc::UnboundedSender<WorkerMsg>,
+}
+
+impl Emitter {
+    fn emit(&self, stream: Stream, data: impl Into<String>) {
+        let chunk = LogChunk { seq: self.seq.fetch_add(1, Ordering::Relaxed), stream, data: data.into(), ts_ms: now_ms() };
+        let _ = self.out.send(WorkerMsg::JobOutput { job_id: self.job_id.clone(), chunk });
+    }
+}
+
+pub fn workspace_dir(data_dir: &Path, job_id: &str) -> PathBuf {
+    data_dir.join("workspaces").join(job_id)
+}
+
+/// Run a job to completion. `cancel` fires to stop it early.
+pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, cancel: oneshot::Receiver<()>) -> JobOutcome {
+    let started = Instant::now();
+    let em = Emitter { job_id: job_id.clone(), seq: Arc::new(AtomicU64::new(0)), out: ctx.out.clone() };
+    let fail = |message: String| JobOutcome {
+        reason: ExitReason::SpawnFailed { message },
+        exit_code: None,
+        peak_mem_mb: None,
+        duration_ms: started.elapsed().as_millis() as u64,
+    };
+
+    let ws = match prepare_workspace(&job_id, &spec, &ctx, &em).await {
+        Ok(ws) => ws,
+        Err(e) => {
+            em.emit(Stream::System, format!("workspace setup failed: {e}\n"));
+            return fail(e);
+        }
+    };
+
+    let mut cmd = match build_command(&job_id, &spec, &ws, &ctx) {
+        Ok(c) => c,
+        Err(e) => {
+            em.emit(Stream::System, format!("{e}\n"));
+            return fail(e);
+        }
+    };
+    cmd.current_dir(&ws)
+        .envs(&spec.env)
+        .env("WEFT_JOB_ID", &job_id)
+        .env("WEFT_ATTEMPT", attempt.to_string())
+        .env("WEFT_WORKSPACE", &ws)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    platform::prepare(&mut cmd);
+
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            let msg = format!("could not start: {e}");
+            em.emit(Stream::System, format!("{msg}\n"));
+            return fail(msg);
+        }
+    };
+    let pid = child.id().unwrap_or(0);
+    let _ = ctx.out.send(WorkerMsg::JobStarted { job_id: job_id.clone(), pid: Some(pid) });
+    em.emit(Stream::System, format!("started pid {pid} in {}\n", ws.display()));
+
+    let readers = [
+        child.stdout.take().map(|s| tokio::spawn(pump(s, Stream::Stdout, em.clone()))),
+        child.stderr.take().map(|s| tokio::spawn(pump(s, Stream::Stderr, em.clone()))),
+    ];
+
+    let timeout = spec.limits.timeout_secs.map(Duration::from_secs);
+    let deadline = async {
+        match timeout {
+            Some(t) => tokio::time::sleep(t).await,
+            None => std::future::pending().await,
+        }
+    };
+    tokio::pin!(deadline);
+    let mut cancel = cancel;
+    let mut procs = ctx.procs.clone();
+    let mut peak = 0u64;
+
+    let (reason, exit_code) = loop {
+        tokio::select! {
+            status = child.wait() => {
+                let code = status.ok().and_then(|s| s.code());
+                break (ExitReason::Exited, code);
+            }
+            _ = &mut cancel => {
+                em.emit(Stream::System, "cancelled; stopping the process tree\n");
+                stop(&job_id, &spec, pid, &mut child).await;
+                break (ExitReason::Cancelled, None);
+            }
+            _ = &mut deadline => {
+                em.emit(Stream::System, format!("timed out after {}s; stopping the process tree\n", timeout.unwrap_or_default().as_secs()));
+                stop(&job_id, &spec, pid, &mut child).await;
+                break (ExitReason::TimedOut, None);
+            }
+            changed = procs.changed() => {
+                if changed.is_err() { continue; }
+                let used = procs.borrow().tree_mem_mb(pid);
+                peak = peak.max(used);
+                if let Some(max) = spec.limits.max_mem_mb {
+                    if used > max {
+                        em.emit(Stream::System, format!("using {used} MB, over its {max} MB limit; stopping the process tree\n"));
+                        stop(&job_id, &spec, pid, &mut child).await;
+                        break (ExitReason::MemoryExceeded, None);
+                    }
+                }
+            }
+        }
+    };
+
+    // Let the readers drain what the process wrote before it ended.
+    for r in readers.into_iter().flatten() {
+        let _ = tokio::time::timeout(Duration::from_secs(3), r).await;
+    }
+    JobOutcome {
+        reason,
+        exit_code,
+        peak_mem_mb: (peak > 0).then_some(peak),
+        duration_ms: started.elapsed().as_millis() as u64,
+    }
+}
+
+async fn stop(job_id: &str, spec: &JobSpec, pid: u32, child: &mut tokio::process::Child) {
+    if spec.backend == BackendKind::Docker {
+        let mut c = tokio::process::Command::new("docker");
+        c.args(["kill", &container_name(job_id)]).stdout(Stdio::null()).stderr(Stdio::null());
+        platform::prepare(&mut c);
+        let _ = c.status().await;
+    }
+    if pid != 0 {
+        platform::kill_tree(pid).await;
+    }
+    let _ = child.kill().await;
+}
+
+async fn pump(mut src: impl AsyncRead + Unpin, stream: Stream, em: Emitter) {
+    let mut buf = vec![0u8; 16 * 1024];
+    let mut pending: Vec<u8> = Vec::new();
+    loop {
+        let n = match src.read(&mut buf).await {
+            Ok(0) | Err(_) => break,
+            Ok(n) => n,
+        };
+        pending.extend_from_slice(&buf[..n]);
+        let (text, rest) = split_utf8(&pending);
+        if !text.is_empty() {
+            em.emit(stream, text);
+        }
+        pending = rest;
+    }
+    if !pending.is_empty() {
+        em.emit(stream, String::from_utf8_lossy(&pending).into_owned());
+    }
+}
+
+/// Text decodable so far, plus an incomplete trailing UTF-8 sequence to keep.
+fn split_utf8(bytes: &[u8]) -> (String, Vec<u8>) {
+    match std::str::from_utf8(bytes) {
+        Ok(s) => (s.to_string(), Vec::new()),
+        Err(e) if e.error_len().is_none() => {
+            let cut = e.valid_up_to();
+            (String::from_utf8_lossy(&bytes[..cut]).into_owned(), bytes[cut..].to_vec())
+        }
+        Err(_) => (String::from_utf8_lossy(bytes).into_owned(), Vec::new()),
+    }
+}
+
+async fn prepare_workspace(job_id: &str, spec: &JobSpec, ctx: &ExecCtx, em: &Emitter) -> Result<PathBuf, String> {
+    if let WorkspaceSpec::Path { path } = &spec.workspace {
+        if !ctx.allow_path_workspaces {
+            return Err("this worker does not allow jobs in existing directories".into());
+        }
+        let p = PathBuf::from(path);
+        return if p.is_dir() { Ok(p) } else { Err(format!("{path} is not a directory")) };
+    }
+    let ws = workspace_dir(&ctx.data_dir, job_id);
+    if ws.exists() {
+        // A previous attempt of this job ran here; start clean.
+        let _ = tokio::fs::remove_dir_all(&ws).await;
+    }
+    tokio::fs::create_dir_all(&ws).await.map_err(|e| format!("cannot create {}: {e}", ws.display()))?;
+
+    if let WorkspaceSpec::Git { url, rev } = &spec.workspace {
+        em.emit(Stream::System, format!("cloning {url}\n"));
+        let mut args = vec!["clone".to_string(), "--quiet".into()];
+        if rev.is_none() {
+            args.extend(["--depth".into(), "1".into()]);
+        }
+        args.extend([url.clone(), ".".into()]);
+        git(&ws, &args).await?;
+        if let Some(rev) = rev {
+            git(&ws, &["checkout".into(), "--quiet".into(), rev.clone()]).await?;
+        }
+    }
+    Ok(ws)
+}
+
+async fn git(dir: &Path, args: &[String]) -> Result<(), String> {
+    let mut c = tokio::process::Command::new("git");
+    c.args(args).current_dir(dir).stdin(Stdio::null());
+    platform::prepare(&mut c);
+    let out = c.output().await.map_err(|e| format!("git is not available: {e}"))?;
+    if out.status.success() {
+        Ok(())
+    } else {
+        Err(format!("git {} failed: {}", args[0], String::from_utf8_lossy(&out.stderr).trim()))
+    }
+}
+
+pub fn container_name(job_id: &str) -> String {
+    format!("weft-{job_id}")
+}
+
+/// `docker run` arguments for a containerised job.
+pub fn docker_args(job_id: &str, spec: &JobSpec, ws: &Path) -> Vec<String> {
+    let mut a = vec![
+        "run".to_string(),
+        "--rm".into(),
+        "--name".into(),
+        container_name(job_id),
+        "-v".into(),
+        format!("{}:/workspace", ws.display()),
+        "-w".into(),
+        "/workspace".into(),
+    ];
+    if let Some(m) = spec.limits.max_mem_mb {
+        a.extend(["--memory".into(), format!("{m}m")]);
+    }
+    a.extend(["--cpus".into(), format!("{}", spec.resources.cpu.max(0.1))]);
+    for (k, v) in &spec.env {
+        a.extend(["-e".into(), format!("{k}={v}")]);
+    }
+    a.push(spec.image.clone().unwrap_or_default());
+    match &spec.kind {
+        JobKind::Command { program, args } => {
+            a.push(program.clone());
+            a.extend(args.iter().cloned());
+        }
+        JobKind::Shell { script } => a.extend(["sh".into(), "-c".into(), script.clone()]),
+        JobKind::Agent { agent, prompt, args } => {
+            a.push(agent.clone());
+            a.extend(agents::build_args(agent, prompt, args));
+        }
+    }
+    a
+}
+
+fn build_command(job_id: &str, spec: &JobSpec, ws: &Path, ctx: &ExecCtx) -> Result<tokio::process::Command, String> {
+    if spec.backend == BackendKind::Docker {
+        let mut c = tokio::process::Command::new("docker");
+        c.args(docker_args(job_id, spec, ws));
+        return Ok(c);
+    }
+    Ok(match &spec.kind {
+        JobKind::Command { program, args } => {
+            let mut c = tokio::process::Command::new(program);
+            c.args(args);
+            c
+        }
+        JobKind::Shell { script } => platform::shell_command(script),
+        JobKind::Agent { agent, prompt, args } => {
+            let exe = ctx
+                .agents
+                .get(&agent.to_ascii_lowercase())
+                .cloned()
+                .or_else(|| platform::which(agent))
+                .ok_or_else(|| format!("{agent} is not installed on this device"))?;
+            let mut c = tokio::process::Command::new(exe);
+            c.args(agents::build_args(agent, prompt, args));
+            c
+        }
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn utf8_split_keeps_partial_sequences() {
+        let s = "héllo".as_bytes();
+        let (text, rest) = split_utf8(&s[..2]); // 'h' + first byte of 'é'
+        assert_eq!(text, "h");
+        assert_eq!(rest, vec![s[1]]);
+        let (text, rest) = split_utf8(s);
+        assert_eq!(text, "héllo");
+        assert!(rest.is_empty());
+    }
+
+    #[test]
+    fn docker_command_mounts_workspace_and_limits() {
+        let mut spec = JobSpec::shell("make test");
+        spec.backend = BackendKind::Docker;
+        spec.image = Some("rust:1".into());
+        spec.limits.max_mem_mb = Some(1024);
+        spec.env.insert("A".into(), "1".into());
+        let a = docker_args("abc", &spec, Path::new("/w/abc"));
+        let joined = a.join(" ");
+        assert!(joined.starts_with("run --rm --name weft-abc -v /w/abc:/workspace -w /workspace --memory 1024m"));
+        assert!(joined.ends_with("-e A=1 rust:1 sh -c make test"));
+    }
+}
