@@ -149,10 +149,14 @@ fn tail(s: &str, max: usize) -> String {
 async fn result(client: &Client, job: Job, wait: u64, tail_bytes: usize) -> Result<Value> {
     let job = if wait > 0 { client.wait(&job.id, wait).await? } else { job };
     let output = client.output(&job.id).await.unwrap_or_default();
+    let device = match &job.device_id {
+        Some(id) => client.devices().await.ok().and_then(|ds| ds.into_iter().find(|d| &d.info.device_id == id)).map(|d| d.info.name).or(Some(id.clone())),
+        None => None,
+    };
     Ok(json!({
         "job_id": job.id,
         "state": job.state,
-        "device": job.device_id,
+        "device": device,
         "exit_code": job.exit_code,
         "error": job.error,
         "pending_reason": job.pending_reason,
