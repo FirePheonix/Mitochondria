@@ -1,0 +1,152 @@
+# Weft
+
+Weft turns the devices you own (Linux and Windows desktops, MacBooks, Android phones) into one execution network for your coding agents and commands. Each device runs a small Rust worker. A coordinator places each job on the device with the most free memory, streams its output back, and moves it to another device if its machine disappears.
+
+It does **not** pool RAM across machines; no system can make 16 GB here and 8 GB there into one 24 GB address space. Every job is an independent process on exactly one device. What Weft does is spread those processes so that no single machine gets squeezed while others sit idle. Five Claude Code sessions on one laptop would swap; spread across the laptop, the desktop and a phone, each gets real memory.
+
+```
+                ┌──────────────── coordinator (Rust · Tokio · axum · SQLite) ────────────────┐
+  you ── CLI ───┤ REST API   live events (WS)   scheduler   job store   pairing   dashboard    │
+  agents ─ MCP ─┤                                                                            │
+  phone ── app ─┘                       worker protocol (WebSocket, JSON)                    │
+                └──────┬──────────────────────┬──────────────────────┬──────────────────────┘
+                       │                      │                      │
+              worker: Arch desktop    worker: Windows laptop   worker: Android (Termux)
+              process · docker        process (Job Objects)    process, battery-aware
+```
+
+| Crate / dir | What it is |
+|---|---|
+| `crates/weft-proto` | The shared protocol: device info, telemetry, job specs, worker/coordinator messages, agent table |
+| `crates/weft-coordinator` | Registry, scheduler, job lifecycle, SQLite store, HTTP API, event stream, worker endpoint, LAN beacon, dashboard |
+| `crates/weft-worker` | The per-device agent: telemetry, platform backends, executor, reconnecting session, `stress` workload |
+| `crates/weft-cli` | `weft`: run jobs, spawn agents, follow logs, and `weft mcp` (MCP server for agents) |
+| `dashboard/` | Web dashboard served by the coordinator (no build step) |
+| `mobile/` | React Native / Expo app |
+| `packaging/` | systemd, launchd, Windows Scheduled Task, Termux installer |
+| `scripts/` | Local multi-device test network |
+
+## Quick start (one Linux machine)
+
+```sh
+cargo build --release
+./target/release/weft-coordinator            # prints the dashboard URL, admin token and a pairing code
+./target/release/weft-worker --pair 123456   # on the same LAN it finds the coordinator by itself
+```
+
+Or boot a whole simulated network: the real machine plus a 32 GB workstation, an 8 GB laptop, a Pixel and a low-battery phone, each a separate worker process with its own limits:
+
+```sh
+scripts/local-cluster.sh                      # Windows: scripts\local-cluster.ps1
+cargo run -q -p weft -- login --url localhost:7070 --token local-dev-token-change-me
+cargo run -q -p weft -- status
+```
+
+```
+# (from a run on Windows; device names shortened)
+5 of 5 devices online · 48 cores · 18.6G free of 66.7G · 0M reserved by jobs
+
+DEVICE           STATE    OS         CPU MEMORY FREE/TOTAL SCHEDULABLE  JOBS BATTERY  AGENTS
+desktop          online   windows      12        3.9G/15.7G        2.0G     0 -        claude,codex,opencode
+sim-laptop       online   windows       8         4.0G/8.0G        3.0G     0 -        claude,codex,opencode
+sim-old-phone    paused   android      4         3.0G/3.0G        1.5G     0 14%      claude,codex,opencode
+                 └ battery 14% below 20%
+...
+```
+
+Open the dashboard at `http://localhost:7070/#token=…`.
+
+## Running work
+
+```sh
+weft run "cargo test --release"                       # shell command, placed automatically
+weft run --mem 4096 --timeout 1800 -- make -j8        # reserve 4 GB, kill after 30 min
+weft run --platform android "uname -a"                # only on a phone
+weft run --repo https://github.com/you/app.git --max-mem 2048 "npm ci && npm test"
+
+weft agent claude "fix the flaky test in src/net.rs" --repo https://github.com/you/app.git
+weft agent codex "add a --json flag to the CLI" --device desktop --detach
+weft jobs
+weft logs <id> -f
+weft cancel <id>
+weft drain laptop          # finish running jobs, take no new ones
+weft pair-code             # code for a new device or the phone app
+```
+
+Every job gets a fresh workspace directory (or a fresh clone of `--repo`), its own environment variables (`WEFT_JOB_ID`, `WEFT_WORKSPACE`), and runs as an independent process tree that is killed as a unit on cancel, timeout or memory limit.
+
+### Coding agents
+
+Workers detect `claude`, `codex`, `opencode`, `gemini` and `aider` on their PATH and advertise them. The scheduler only places an agent job on a device that has that agent. Each agent runs non-interactively with its own conventions (`claude -p`, `codex exec`, `opencode run`, and so on; see `crates/weft-proto/src/agents.rs`). Any other CLI works too: register it with `weft-worker --agent mytool=/path/to/mytool`.
+
+Agents use the device's own login and config. To keep a stray environment variable from overriding an agent's login, pass `--unset-env NAME`.
+
+### From inside an agent (MCP)
+
+```sh
+claude mcp add weft -- weft mcp
+```
+
+This gives Claude Code (or any MCP client) these tools: `weft_devices` (free memory, battery and installed agents per device), `weft_run`, `weft_spawn_agent`, `weft_job`, `weft_jobs` and `weft_cancel`. An agent can then fan work out across your machines and collect the results.
+
+## How placement works
+
+A job asks for `resources.mem_mb` (default 256; 768 for Claude Code). For each eligible device, the scheduler computes the room it has as the smaller of:
+
+- **committed**: total RAM, minus what the device keeps for itself (`reserve_mb`: 1/8 of RAM on desktops, 1/3 on phones), minus every reservation already placed there;
+- **live**: what the OS reports as available right now, minus the reserve, minus jobs placed in the last 15 s whose memory has not shown up yet.
+
+The job goes to the device with the **most headroom left after placing it** (worst fit). This spreads load instead of packing one machine. Near-ties go to the less busy CPU, then to the device running fewer jobs. A device is skipped if it is offline, draining, at its job limit, out of CPU, missing the needed agent, platform, tag or backend, or not accepting work (for example a phone below its battery threshold). A job that can't be placed stays queued with a plain-language reason (`waiting for 2000 MB of free memory (most room: 1848 MB on sim-laptop)`, `needs 9000 MB but the largest device has 7168 MB usable`, `phone is not accepting work (battery 14% below 20%)`).
+
+## Failure handling
+
+| Event | What happens |
+|---|---|
+| Worker loses its connection | Its jobs keep running. Output and results queue in an outbox (capped; results are never dropped). The worker reconnects with backoff and re-attaches its jobs. |
+| Device gone longer than the grace period (default 30 s) | Its jobs are re-queued elsewhere (attempt 2, 3… up to `max_retries`). When it returns it is told to kill its stale copies. |
+| Worker process killed | Its job processes die with it (Job Object on Windows, `PDEATHSIG` on Linux/Android), so nothing runs unowned. |
+| Coordinator restarts | Jobs and history are in SQLite; running jobs wait for their workers to reconnect and are re-attached. |
+| Worker silent but connected (phone asleep) | Treated as disconnected after 15 s without telemetry. |
+| Job over its memory limit / timeout | The whole process tree is killed. State `memory_exceeded` / `timed_out`, with peak memory recorded. |
+
+## Adding devices
+
+**Same Wi-Fi.** The coordinator broadcasts a UDP beacon on port 47070, so `weft-worker --pair <code>` finds it with no address.
+
+**Different networks.** Install [Tailscale](https://tailscale.com) on each device and use the coordinator's Tailscale address: `weft-worker --coordinator 100.101.102.103:7070 --pair <code>`. WireGuard then encrypts all traffic between devices.
+
+**Android phone.** Install Termux, Termux:API and Termux:Boot (from F-Droid), copy the repo over, then:
+
+```sh
+bash packaging/termux/install.sh --coordinator 192.168.1.20:7070 --pair 123456
+```
+
+This builds the worker natively and pairs it. It also starts the worker under `termux-wake-lock` and registers it with Termux:Boot. Termux holds a foreground-service notification while it runs, and the worker updates it ("Running 2 jobs"). The worker stops taking new work below `--min-battery` unless charging (the worker default is 20%; the Termux installer sets 30%); `--only-charging` is stricter. Phones reserve a third of their RAM for Android itself. Also set Termux's battery usage to *Unrestricted*, or Android may still kill it.
+
+**Background service.** Use `packaging/systemd/weft-worker.service` on Linux, `packaging/launchd/dev.weft.worker.plist` on macOS, and `packaging/windows/install-worker.ps1` on Windows.
+
+## Phone app
+
+```sh
+cd mobile && npm install && npx expo start
+```
+
+The app pairs with a 6-digit code and stores the token in the OS keystore. It shows devices with live memory, CPU and battery, and lists jobs by state. You can follow a job's output live, cancel or re-run it, drain a device, and start a command or agent on a chosen device. The coordinator's web dashboard also works in a phone browser.
+
+## Security model
+
+- Everything except `/api/health`, `/api/pair` and the dashboard's static files requires a bearer token. That means the admin token, or a token minted by trading a one-time, 10-minute pairing code.
+- The worker protocol is plain WebSocket. On a trusted home LAN that's acceptable. Anywhere else, run it over Tailscale/WireGuard rather than exposing port 7070.
+- Jobs run **as the user who started the worker**, with that user's agent logins. Pairing a device to your coordinator means trusting anyone holding a token for it with that account. Only pair devices you own.
+- Workspaces isolate files, not privileges. For untrusted code use the Docker backend (`"backend": "docker", "image": …`), which mounts only the workspace and applies `--memory`/`--cpus`.
+- Jobs in existing directories (`workspace: {type: path}`) are refused unless the worker runs with `--allow-path-workspaces`.
+
+## Development
+
+```sh
+cargo test --workspace          # 36 tests: unit, a real multi-worker cluster, and the HTTP API
+cargo test -p weft-worker --test cluster -- --ignored   # also runs the real Claude Code CLI as a job
+cd mobile && npx tsc --noEmit
+```
+
+See [docs/validation.md](docs/validation.md) for what has been verified and the runbook for real-hardware testing.
