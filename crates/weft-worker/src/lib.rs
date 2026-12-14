@@ -148,6 +148,9 @@ enum SessionEnd {
 
 pub async fn run(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Control>) -> Result<()> {
     std::fs::create_dir_all(&cfg.data_dir).with_context(|| format!("cannot create {}", cfg.data_dir.display()))?;
+    if let Ok(abs) = std::path::absolute(&cfg.data_dir) {
+        cfg.data_dir = abs;
+    }
     let device_id = match cfg.device_id.clone() {
         Some(id) => id,
         None => load_or_create(&cfg.data_dir.join("device-id"), weft_proto::new_id)?,

@@ -96,11 +96,75 @@ pub fn prepare(cmd: &mut tokio::process::Command) {
     {
         cmd.process_group(0);
     }
+    #[cfg(any(target_os = "linux", target_os = "android"))]
+    unsafe {
+        // If the worker dies (even SIGKILL), its jobs die with it instead of
+        // running on unowned.
+        cmd.pre_exec(|| {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+            Ok(())
+        });
+    }
     #[cfg(windows)]
     {
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
         const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
+    }
+}
+
+/// Tie a spawned job to the worker's lifetime. On Windows every job joins one
+/// kill-on-close Job Object, so if the worker process dies for any reason the
+/// kernel ends all of its jobs' processes too.
+pub fn adopt(child: &tokio::process::Child) {
+    #[cfg(windows)]
+    {
+        if let (Some(job), Some(handle)) = (winjob::get(), child.raw_handle()) {
+            unsafe {
+                windows_sys::Win32::System::JobObjects::AssignProcessToJobObject(job, handle as _);
+            }
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = child;
+    }
+}
+
+#[cfg(windows)]
+mod winjob {
+    use std::sync::OnceLock;
+
+    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::System::JobObjects::{
+        CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
+        JobObjectExtendedLimitInformation, SetInformationJobObject,
+    };
+
+    struct Job(HANDLE);
+    unsafe impl Send for Job {}
+    unsafe impl Sync for Job {}
+
+    static JOB: OnceLock<Option<Job>> = OnceLock::new();
+
+    pub fn get() -> Option<HANDLE> {
+        JOB.get_or_init(|| unsafe {
+            let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+            if h.is_null() {
+                return None;
+            }
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            let ok = SetInformationJobObject(
+                h,
+                JobObjectExtendedLimitInformation,
+                &info as *const _ as *const _,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            );
+            (ok != 0).then_some(Job(h))
+        })
+        .as_ref()
+        .map(|j| j.0)
     }
 }
 

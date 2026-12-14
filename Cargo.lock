@@ -2332,6 +2332,7 @@ dependencies = [
  "uuid",
  "weft-coordinator",
  "weft-proto",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

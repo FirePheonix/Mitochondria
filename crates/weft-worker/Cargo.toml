@@ -22,5 +22,8 @@ weft-proto = { version = "0.1.0", path = "../weft-proto" }
 [target."cfg(unix)".dependencies]
 libc = "0.2.191"
 
+[target."cfg(windows)".dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_System_JobObjects", "Win32_Security"] }
+
 [dev-dependencies]
 weft-coordinator = { path = "../weft-coordinator" }

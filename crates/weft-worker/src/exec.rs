@@ -89,6 +89,7 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, canc
             return fail(msg);
         }
     };
+    platform::adopt(&child);
     let pid = child.id().unwrap_or(0);
     let _ = ctx.out.send(WorkerMsg::JobStarted { job_id: job_id.clone(), pid: Some(pid) });
     em.emit(Stream::System, format!("started pid {pid} in {}\n", ws.display()));
