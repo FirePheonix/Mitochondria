@@ -1,0 +1,287 @@
+//! `weft mcp`: a Model Context Protocol server on stdio.
+//!
+//! Lets any MCP-capable agent (Claude Code, Codex, OpenCode…) see your
+//! devices and their free resources, run commands and spawn other agents on
+//! them, and collect the results. Register it with e.g.
+//! `claude mcp add weft -- weft mcp`.
+
+use anyhow::Result;
+use serde_json::{Value, json};
+use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use weft_proto::{AgentRequest, Job, JobSpec, Platform};
+
+use crate::client::Client;
+
+const PROTOCOL: &str = "2025-06-18";
+
+pub async fn serve(client: Client) -> Result<()> {
+    let mut lines = BufReader::new(tokio::io::stdin()).lines();
+    let mut stdout = tokio::io::stdout();
+    while let Some(line) = lines.next_line().await? {
+        if line.trim().is_empty() {
+            continue;
+        }
+        let Some(reply) = handle(&client, &line).await else { continue };
+        stdout.write_all(reply.to_string().as_bytes()).await?;
+        stdout.write_all(b"\n").await?;
+        stdout.flush().await?;
+    }
+    Ok(())
+}
+
+/// One JSON-RPC message in, at most one out (notifications get none).
+pub async fn handle(client: &Client, line: &str) -> Option<Value> {
+    let req: Value = match serde_json::from_str(line) {
+        Ok(v) => v,
+        Err(e) => return Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": e.to_string() } })),
+    };
+    let id = req.get("id").cloned()?;
+    let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
+    let params = req.get("params").cloned().unwrap_or(json!({}));
+    let result = match method {
+        "initialize" => Ok(json!({
+            "protocolVersion": params.get("protocolVersion").and_then(|v| v.as_str()).unwrap_or(PROTOCOL),
+            "capabilities": { "tools": {} },
+            "serverInfo": { "name": "weft", "version": env!("CARGO_PKG_VERSION") },
+            "instructions": "Weft runs work on the user's own devices (laptops, desktops, phones). \
+                Check weft_devices for free memory and installed agents, then use weft_run or \
+                weft_spawn_agent. Each job is an independent process on one device; memory is not pooled.",
+        })),
+        "ping" => Ok(json!({})),
+        "tools/list" => Ok(json!({ "tools": tools() })),
+        "tools/call" => {
+            let name = params.get("name").and_then(|n| n.as_str()).unwrap_or("");
+            let args = params.get("arguments").cloned().unwrap_or(json!({}));
+            Ok(match call(client, name, &args).await {
+                Ok(v) => json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&v).unwrap_or_default() }] }),
+                Err(e) => json!({ "content": [{ "type": "text", "text": format!("error: {e:#}") }], "isError": true }),
+            })
+        }
+        _ => Err(json!({ "code": -32601, "message": format!("method not found: {method}") })),
+    };
+    Some(match result {
+        Ok(r) => json!({ "jsonrpc": "2.0", "id": id, "result": r }),
+        Err(e) => json!({ "jsonrpc": "2.0", "id": id, "error": e }),
+    })
+}
+
+fn tools() -> Value {
+    let placement = json!({
+        "device": { "type": "string", "description": "Device name or id; omit to let the scheduler choose." },
+        "platform": { "type": "string", "enum": ["linux", "macos", "windows", "android"] },
+        "mem_mb": { "type": "integer", "description": "Memory to reserve on the device (MB)." },
+        "timeout_secs": { "type": "integer" },
+        "wait_secs": { "type": "integer", "description": "How long to wait for the result (default 120, 0 = return immediately)." }
+    });
+    let with = |extra: Value| {
+        let mut p = placement.clone();
+        p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        p
+    };
+    json!([
+        {
+            "name": "weft_devices",
+            "description": "List the user's devices with platform, CPU, total/free/schedulable memory, battery, installed coding agents and running jobs.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "weft_run",
+            "description": "Run a shell command on one of the user's devices in a fresh, isolated workspace. Returns the job and its output.",
+            "inputSchema": { "type": "object", "required": ["command"], "properties": with(json!({
+                "command": { "type": "string", "description": "Shell script (sh on Linux/macOS/Android, cmd on Windows)." },
+                "repo": { "type": "string", "description": "Git URL to clone into the workspace first." }
+            })) }
+        },
+        {
+            "name": "weft_spawn_agent",
+            "description": "Start a CLI coding agent (claude, codex, opencode, gemini, aider…) non-interactively with a prompt on a device that has it installed.",
+            "inputSchema": { "type": "object", "required": ["agent", "prompt"], "properties": with(json!({
+                "agent": { "type": "string" },
+                "prompt": { "type": "string" },
+                "repo": { "type": "string", "description": "Git URL to clone into the agent's workspace." },
+                "args": { "type": "array", "items": { "type": "string" }, "description": "Extra CLI arguments for the agent." }
+            })) }
+        },
+        {
+            "name": "weft_job",
+            "description": "Get a job's state and output (optionally waiting for it to finish).",
+            "inputSchema": { "type": "object", "required": ["job_id"], "properties": {
+                "job_id": { "type": "string" },
+                "wait_secs": { "type": "integer" },
+                "tail_bytes": { "type": "integer", "description": "Return only the last N bytes of output (default 20000)." }
+            } }
+        },
+        {
+            "name": "weft_jobs",
+            "description": "List recent jobs, newest first.",
+            "inputSchema": { "type": "object", "properties": {
+                "state": { "type": "string", "enum": ["queued", "assigned", "running", "orphaned", "succeeded", "failed", "cancelled", "timed_out", "memory_exceeded"] },
+                "limit": { "type": "integer" }
+            } }
+        },
+        {
+            "name": "weft_cancel",
+            "description": "Cancel a job and stop its processes.",
+            "inputSchema": { "type": "object", "required": ["job_id"], "properties": { "job_id": { "type": "string" } } }
+        }
+    ])
+}
+
+fn s(args: &Value, k: &str) -> Option<String> {
+    args.get(k).and_then(|v| v.as_str()).map(str::to_string)
+}
+
+fn n(args: &Value, k: &str) -> Option<u64> {
+    args.get(k).and_then(|v| v.as_u64())
+}
+
+fn tail(s: &str, max: usize) -> String {
+    if s.len() <= max {
+        return s.to_string();
+    }
+    let mut start = s.len() - max;
+    while !s.is_char_boundary(start) {
+        start += 1;
+    }
+    format!("…{}", &s[start..])
+}
+
+async fn result(client: &Client, job: Job, wait: u64, tail_bytes: usize) -> Result<Value> {
+    let job = if wait > 0 { client.wait(&job.id, wait).await? } else { job };
+    let output = client.output(&job.id).await.unwrap_or_default();
+    Ok(json!({
+        "job_id": job.id,
+        "state": job.state,
+        "device": job.device_id,
+        "exit_code": job.exit_code,
+        "error": job.error,
+        "pending_reason": job.pending_reason,
+        "peak_mem_mb": job.peak_mem_mb,
+        "attempt": job.attempt,
+        "output": tail(&output, tail_bytes),
+        "finished": job.state.is_terminal(),
+    }))
+}
+
+fn apply_placement(spec: &mut JobSpec, args: &Value) -> Result<()> {
+    spec.placement.device = s(args, "device");
+    if let Some(p) = s(args, "platform") {
+        spec.placement.platform = Some(Platform::parse(&p).ok_or_else(|| anyhow::anyhow!("unknown platform {p}"))?);
+    }
+    if let Some(m) = n(args, "mem_mb") {
+        spec.resources.mem_mb = m;
+    }
+    if let Some(t) = n(args, "timeout_secs") {
+        spec.limits.timeout_secs = Some(t);
+    }
+    Ok(())
+}
+
+pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
+    let wait = n(args, "wait_secs").unwrap_or(120);
+    let tail_bytes = n(args, "tail_bytes").unwrap_or(20_000) as usize;
+    match name {
+        "weft_devices" => {
+            let devices = client.devices().await?;
+            Ok(json!(devices.iter().map(|d| json!({
+                "name": d.info.name,
+                "id": d.info.device_id,
+                "online": d.online,
+                "platform": d.info.platform,
+                "cpu_cores": d.resources.cpu_cores,
+                "cpu_usage": d.resources.cpu_usage.round(),
+                "mem_total_mb": d.resources.mem_total_mb,
+                "mem_available_mb": d.resources.mem_available_mb,
+                "schedulable_mb": d.schedulable_mb,
+                "battery": d.resources.battery,
+                "accepting": d.resources.accepting && !d.draining,
+                "agents": d.info.agents.iter().map(|a| &a.kind).collect::<Vec<_>>(),
+                "running_jobs": d.running_jobs,
+                "tags": d.info.tags,
+            })).collect::<Vec<_>>()))
+        }
+        "weft_run" => {
+            let command = s(args, "command").ok_or_else(|| anyhow::anyhow!("command is required"))?;
+            let mut spec = JobSpec::shell(command);
+            if let Some(url) = s(args, "repo") {
+                spec.workspace = weft_proto::WorkspaceSpec::Git { url, rev: None };
+            }
+            apply_placement(&mut spec, args)?;
+            let job = client.submit(&spec).await?;
+            result(client, job, wait, tail_bytes).await
+        }
+        "weft_spawn_agent" => {
+            let req = AgentRequest {
+                agent: s(args, "agent").ok_or_else(|| anyhow::anyhow!("agent is required"))?,
+                prompt: s(args, "prompt").ok_or_else(|| anyhow::anyhow!("prompt is required"))?,
+                args: args
+                    .get("args")
+                    .and_then(|a| a.as_array())
+                    .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                    .unwrap_or_default(),
+                device: None,
+                repo: s(args, "repo"),
+                mem_mb: None,
+                timeout_secs: None,
+                env: Default::default(),
+                unset_env: vec![],
+            };
+            let mut spec = req.into_spec();
+            let default_mem = spec.resources.mem_mb;
+            apply_placement(&mut spec, args)?;
+            if n(args, "mem_mb").is_none() {
+                spec.resources.mem_mb = default_mem;
+            }
+            let job = client.submit(&spec).await?;
+            result(client, job, wait, tail_bytes).await
+        }
+        "weft_job" => {
+            let id = s(args, "job_id").ok_or_else(|| anyhow::anyhow!("job_id is required"))?;
+            let job = client.job(&id).await?;
+            result(client, job, n(args, "wait_secs").unwrap_or(0), tail_bytes).await
+        }
+        "weft_jobs" => {
+            let jobs = client.jobs(s(args, "state").as_deref(), n(args, "limit").unwrap_or(20) as usize).await?;
+            Ok(json!(jobs.iter().map(|j| json!({
+                "job_id": j.id,
+                "what": j.spec.kind.summary(),
+                "state": j.state,
+                "device": j.device_id,
+                "exit_code": j.exit_code,
+                "pending_reason": j.pending_reason,
+            })).collect::<Vec<_>>()))
+        }
+        "weft_cancel" => {
+            let id = s(args, "job_id").ok_or_else(|| anyhow::anyhow!("job_id is required"))?;
+            let job = client.cancel(&id).await?;
+            Ok(json!({ "job_id": job.id, "state": job.state }))
+        }
+        other => anyhow::bail!("unknown tool {other}"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn tail_respects_char_boundaries() {
+        assert_eq!(tail("abc", 10), "abc");
+        assert_eq!(tail("abcdef", 3), "…def");
+        assert_eq!(tail("ééé", 3), "…é");
+    }
+
+    #[tokio::test]
+    async fn lists_tools_and_ignores_notifications() {
+        let client = Client::new(&crate::client::Profile { url: "http://127.0.0.1:1".into(), token: "t".into() });
+        assert!(handle(&client, r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#).await.is_none());
+        let r = handle(&client, r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#).await.unwrap();
+        let names: Vec<&str> = r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
+        assert!(names.contains(&"weft_spawn_agent") && names.contains(&"weft_devices"));
+        let r = handle(&client, r#"{"jsonrpc":"2.0","id":2,"method":"nope"}"#).await.unwrap();
+        assert_eq!(r["error"]["code"], -32601);
+        // Tool errors are reported in-band, not as protocol errors.
+        let r = handle(&client, r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"weft_devices"}}"#).await.unwrap();
+        assert_eq!(r["result"]["isError"], true);
+    }
+}
