@@ -285,7 +285,7 @@ impl Coordinator {
         e.cancel_requested = true;
         let conn = e.job.device_id.as_ref().and_then(|d| inner.devices.get(d)).and_then(|d| d.conn.as_ref());
         match (e.job.state, conn) {
-            (JobState::Assigned | JobState::Running, Some(conn)) => {
+            (JobState::Assigned | JobState::Running | JobState::Paused, Some(conn)) => {
                 let _ = conn.tx.send(CoordMsg::CancelJob { job_id: id.to_string() });
                 Ok(e.job.clone())
             }
@@ -299,6 +299,30 @@ impl Coordinator {
                 Ok(job)
             }
         }
+    }
+
+    /// Freeze (`paused`) or resume a running job on its device. The state
+    /// changes when the worker confirms.
+    pub fn set_paused(&self, id: &str, paused: bool) -> Result<Job> {
+        let inner = self.lock();
+        let e = inner.jobs.get(id).ok_or_else(|| anyhow!("no such job"))?;
+        let want = if paused { JobState::Running } else { JobState::Paused };
+        if e.job.state == if paused { JobState::Paused } else { JobState::Running } {
+            return Ok(e.job.clone());
+        }
+        if e.job.state != want {
+            bail!("only a {} job can be {}", want.as_str(), if paused { "paused" } else { "resumed" });
+        }
+        let conn = e
+            .job
+            .device_id
+            .as_ref()
+            .and_then(|d| inner.devices.get(d))
+            .and_then(|d| d.conn.as_ref())
+            .ok_or_else(|| anyhow!("its device is offline"))?;
+        let job_id = id.to_string();
+        let _ = conn.tx.send(if paused { CoordMsg::PauseJob { job_id } } else { CoordMsg::ResumeJob { job_id } });
+        Ok(e.job.clone())
     }
 
     fn persist_job(&self, job: &Job) {
@@ -381,7 +405,7 @@ impl Coordinator {
         hello: WorkerMsg,
         tx: mpsc::UnboundedSender<CoordMsg>,
     ) -> std::result::Result<(DeviceId, u64), Refusal> {
-        let WorkerMsg::Hello { protocol, token, device, resources, running_jobs } = hello else {
+        let WorkerMsg::Hello { protocol, token, device, resources, running_jobs, paused_jobs } = hello else {
             return Err(Refusal("expected hello".into()));
         };
         if protocol != PROTOCOL_VERSION {
@@ -425,8 +449,9 @@ impl Coordinator {
         for job_id in &running_jobs {
             match inner.jobs.get_mut(job_id) {
                 Some(e) if e.job.state.is_active() && e.job.device_id.as_deref() == Some(id.as_str()) => {
-                    if e.job.state != JobState::Running {
-                        e.job.state = JobState::Running;
+                    let state = if paused_jobs.contains(job_id) { JobState::Paused } else { JobState::Running };
+                    if e.job.state != state {
+                        e.job.state = state;
                         e.job.started_ms.get_or_insert(now);
                         changed.push(e.job.clone());
                     }
@@ -489,6 +514,18 @@ impl Coordinator {
                         self.persist_job(&job);
                     }
             }
+            WorkerMsg::JobPaused { job_id, paused } => {
+                if let Some(e) = owned(&mut inner.jobs, &job_id, device_id) {
+                    let state = if paused { JobState::Paused } else { JobState::Running };
+                    if e.job.state != state && matches!(e.job.state, JobState::Running | JobState::Paused) {
+                        e.job.state = state;
+                        let job = e.job.clone();
+                        info!(job = %job_id, state = job.state.as_str(), "job paused or resumed");
+                        self.persist_job(&job);
+                        self.kick();
+                    }
+                }
+            }
             WorkerMsg::JobOutput { job_id, mut chunk } => {
                 let Some(e) = owned(&mut inner.jobs, &job_id, device_id) else { return };
                 if e.log_bytes >= self.config.log_cap_bytes {
@@ -520,10 +557,10 @@ impl Coordinator {
                 e.job.error = match &outcome.reason {
                     ExitReason::SpawnFailed { message } => Some(message.clone()),
                     ExitReason::TimedOut => Some("timed out".into()),
-                    ExitReason::MemoryExceeded => Some(format!(
-                        "exceeded its memory limit of {} MB",
-                        e.job.spec.limits.max_mem_mb.unwrap_or_default()
-                    )),
+                    ExitReason::MemoryExceeded => Some(match e.job.spec.limits.max_mem_mb {
+                        Some(max) => format!("exceeded its memory limit of {max} MB"),
+                        None => "stopped: its device's jobs used more memory than the device shares".into(),
+                    }),
                     ExitReason::Exited if outcome.exit_code != Some(0) => {
                         Some(format!("exited with code {}", outcome.exit_code.map_or("?".into(), |c| c.to_string())))
                     }
@@ -715,7 +752,8 @@ fn active_on(inner: &Inner, device_id: &str) -> Vec<ActiveJob> {
         .filter(|e| e.job.state.is_active() && e.job.device_id.as_deref() == Some(device_id))
         .map(|e| ActiveJob {
             mem_mb: e.job.spec.resources.mem_mb,
-            cpu: e.job.spec.resources.cpu,
+            // A paused job keeps its memory but uses no CPU.
+            cpu: if e.job.state == JobState::Paused { 0.0 } else { e.job.spec.resources.cpu },
             disk_mb: e.job.spec.resources.disk_mb,
             placed_ms: e.placed_ms,
         })

@@ -48,6 +48,8 @@ pub fn router(c: Shared) -> Router {
         .route("/api/jobs", get(list_jobs).post(submit))
         .route("/api/jobs/{id}", get(job))
         .route("/api/jobs/{id}/cancel", post(cancel))
+        .route("/api/jobs/{id}/pause", post(pause))
+        .route("/api/jobs/{id}/resume", post(resume))
         .route("/api/jobs/{id}/logs", get(logs))
         .route("/api/agents", post(spawn_agent))
         .route("/api/pair/code", post(new_pairing_code))
@@ -161,6 +163,21 @@ async fn job(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<weft_
 
 async fn cancel(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<weft_proto::Job> {
     c.cancel(&id).map(Json).map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))
+}
+
+async fn pause(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<weft_proto::Job> {
+    set_paused(&c, &id, true)
+}
+
+async fn resume(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<weft_proto::Job> {
+    set_paused(&c, &id, false)
+}
+
+fn set_paused(c: &Shared, id: &str, paused: bool) -> ApiResult<weft_proto::Job> {
+    c.set_paused(id, paused).map(Json).map_err(|e| {
+        let code = if e.to_string() == "no such job" { StatusCode::NOT_FOUND } else { StatusCode::CONFLICT };
+        ApiError(code, e.to_string())
+    })
 }
 
 #[derive(Deserialize)]

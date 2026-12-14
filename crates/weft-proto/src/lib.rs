@@ -334,6 +334,8 @@ pub enum JobState {
     /// Sent to a worker, not yet confirmed started.
     Assigned,
     Running,
+    /// Frozen in place on its device (memory kept, no CPU) until resumed.
+    Paused,
     /// Its device dropped off; waiting for it to come back before re-queuing.
     Orphaned,
     Succeeded,
@@ -354,7 +356,7 @@ impl JobState {
 
     /// Occupies capacity on a device.
     pub fn is_active(self) -> bool {
-        matches!(self, JobState::Assigned | JobState::Running | JobState::Orphaned)
+        matches!(self, JobState::Assigned | JobState::Running | JobState::Paused | JobState::Orphaned)
     }
 
     pub fn as_str(self) -> &'static str {
@@ -362,6 +364,7 @@ impl JobState {
             JobState::Queued => "queued",
             JobState::Assigned => "assigned",
             JobState::Running => "running",
+            JobState::Paused => "paused",
             JobState::Orphaned => "orphaned",
             JobState::Succeeded => "succeeded",
             JobState::Failed => "failed",
@@ -376,6 +379,7 @@ impl JobState {
             "queued" => JobState::Queued,
             "assigned" => JobState::Assigned,
             "running" => JobState::Running,
+            "paused" => JobState::Paused,
             "orphaned" => JobState::Orphaned,
             "succeeded" => JobState::Succeeded,
             "failed" => JobState::Failed,
@@ -482,6 +486,9 @@ pub enum WorkerMsg {
         resources: Resources,
         /// Jobs still alive on this device (they survive a lost connection).
         running_jobs: Vec<JobId>,
+        /// Those of them that are paused.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        paused_jobs: Vec<JobId>,
     },
     Telemetry {
         resources: Resources,
@@ -499,6 +506,11 @@ pub enum WorkerMsg {
     JobExited {
         job_id: JobId,
         outcome: JobOutcome,
+    },
+    /// The job was frozen (`paused: true`) or let go again.
+    JobPaused {
+        job_id: JobId,
+        paused: bool,
     },
     /// The worker cannot take this job (full, wrong backend…); re-queue it.
     JobRejected {
@@ -524,6 +536,9 @@ pub enum CoordMsg {
         spec: JobSpec,
     },
     CancelJob { job_id: JobId },
+    /// Freeze a running job in place (its memory stays, its CPU is freed).
+    PauseJob { job_id: JobId },
+    ResumeJob { job_id: JobId },
     /// Stop tracking a job the coordinator no longer owns (it finished or
     /// moved elsewhere while this device was offline); kill it if alive.
     DropJob { job_id: JobId },
