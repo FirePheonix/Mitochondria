@@ -1,0 +1,762 @@
+//! The coordinator's live state: devices, jobs, tokens, and the rules that
+//! move jobs between states.
+//!
+//! Everything that changes state goes through [`Coordinator`]; it writes
+//! through to SQLite and publishes an [`Event`] for every change.
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard};
+
+use anyhow::{Result, anyhow, bail};
+use tokio::sync::{Notify, broadcast, mpsc};
+use tracing::{info, warn};
+use weft_proto::{
+    BackendKind, ClusterSummary, CoordMsg, DeviceId, DeviceInfo, DeviceView, Event, ExitReason, Job, JobId, JobKind,
+    JobSpec, JobState, LogChunk, PROTOCOL_VERSION, Resources, WorkerMsg, new_id, now_ms,
+};
+
+use crate::db::Db;
+use crate::scheduler::{self, ActiveJob, Candidate};
+
+#[derive(Clone, Debug)]
+pub struct Config {
+    /// SQLite file; `None` keeps everything in memory (tests).
+    pub db_path: Option<PathBuf>,
+    /// How long a job waits for its lost device before it is re-queued.
+    pub orphan_grace_ms: i64,
+    /// How often workers send telemetry.
+    pub heartbeat_ms: u64,
+    /// A connected worker silent this long is treated as gone.
+    pub offline_after_ms: i64,
+    /// Stored log bytes per job; output beyond this is dropped (counted).
+    pub log_cap_bytes: usize,
+    /// Fixed admin token (otherwise generated once and stored).
+    pub admin_token: Option<String>,
+}
+
+impl Default for Config {
+    fn default() -> Self {
+        Config {
+            db_path: None,
+            orphan_grace_ms: 30_000,
+            heartbeat_ms: 2_000,
+            offline_after_ms: 15_000,
+            log_cap_bytes: 8 << 20,
+            admin_token: None,
+        }
+    }
+}
+
+struct Conn {
+    id: u64,
+    tx: mpsc::UnboundedSender<CoordMsg>,
+}
+
+struct DeviceEntry {
+    info: DeviceInfo,
+    resources: Resources,
+    draining: bool,
+    last_seen_ms: i64,
+    connected_ms: Option<i64>,
+    conn: Option<Conn>,
+}
+
+struct JobEntry {
+    job: Job,
+    placed_ms: i64,
+    orphaned_ms: Option<i64>,
+    cancel_requested: bool,
+    avoid: Option<(DeviceId, i64)>,
+    log_bytes: usize,
+    next_seq: u64,
+    log_truncated: bool,
+}
+
+impl JobEntry {
+    fn new(job: Job) -> JobEntry {
+        JobEntry {
+            job,
+            placed_ms: 0,
+            orphaned_ms: None,
+            cancel_requested: false,
+            avoid: None,
+            log_bytes: 0,
+            next_seq: 0,
+            log_truncated: false,
+        }
+    }
+}
+
+struct Inner {
+    devices: HashMap<DeviceId, DeviceEntry>,
+    jobs: HashMap<JobId, JobEntry>,
+    tokens: HashMap<String, String>,
+    pairing: Option<(String, i64)>,
+}
+
+pub struct Coordinator {
+    inner: Mutex<Inner>,
+    db: Mutex<Db>,
+    events: broadcast::Sender<Event>,
+    wake: Notify,
+    next_conn: AtomicU64,
+    admin_token: String,
+    pub config: Config,
+}
+
+/// Why a worker's handshake was refused.
+#[derive(Debug)]
+pub struct Refusal(pub String);
+
+const PAIRING_TTL_MS: i64 = 10 * 60_000;
+
+pub fn random_token() -> String {
+    format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple())
+}
+
+fn ct_eq(a: &str, b: &str) -> bool {
+    a.len() == b.len() && a.bytes().zip(b.bytes()).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
+impl Coordinator {
+    pub fn new(config: Config) -> Result<Arc<Coordinator>> {
+        let db = match &config.db_path {
+            Some(p) => Db::open(p)?,
+            None => Db::open_in_memory()?,
+        };
+        let admin_token = match (&config.admin_token, db.kv_get("admin_token")?) {
+            (Some(t), _) => t.clone(),
+            (None, Some(t)) => t,
+            (None, None) => {
+                let t = random_token();
+                db.kv_set("admin_token", &t)?;
+                t
+            }
+        };
+        let tokens: HashMap<String, String> = db.tokens()?.into_iter().collect();
+
+        let now = now_ms();
+        let mut devices = HashMap::new();
+        for (info, last_seen_ms, draining) in db.devices()? {
+            devices.insert(
+                info.device_id.clone(),
+                DeviceEntry { info, resources: Resources::default(), draining, last_seen_ms, connected_ms: None, conn: None },
+            );
+        }
+        let mut jobs = HashMap::new();
+        for mut job in db.jobs()? {
+            let mut entry_orphaned = None;
+            if job.state.is_active() {
+                // We restarted while it ran: give its worker time to come back.
+                job.state = JobState::Orphaned;
+                entry_orphaned = Some(now);
+                db.save_job(&job)?;
+            }
+            let next_seq = db.last_log_seq(&job.id)?.map(|s| s + 1).unwrap_or(0);
+            let mut e = JobEntry::new(job);
+            e.orphaned_ms = entry_orphaned;
+            e.next_seq = next_seq;
+            jobs.insert(e.job.id.clone(), e);
+        }
+
+        let (events, _) = broadcast::channel(4096);
+        Ok(Arc::new(Coordinator {
+            inner: Mutex::new(Inner { devices, jobs, tokens, pairing: None }),
+            db: Mutex::new(db),
+            events,
+            wake: Notify::new(),
+            next_conn: AtomicU64::new(1),
+            admin_token,
+            config,
+        }))
+    }
+
+    fn lock(&self) -> MutexGuard<'_, Inner> {
+        self.inner.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn db(&self) -> MutexGuard<'_, Db> {
+        self.db.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn emit(&self, ev: Event) {
+        let _ = self.events.send(ev);
+    }
+
+    pub fn subscribe(&self) -> broadcast::Receiver<Event> {
+        self.events.subscribe()
+    }
+
+    /// Ask the scheduler to run soon.
+    pub fn kick(&self) {
+        self.wake.notify_one();
+    }
+
+    // ----- auth ---------------------------------------------------------
+
+    pub fn admin_token(&self) -> &str {
+        &self.admin_token
+    }
+
+    pub fn check_token(&self, token: &str) -> bool {
+        if ct_eq(token, &self.admin_token) {
+            return true;
+        }
+        self.lock().tokens.keys().any(|t| ct_eq(t, token))
+    }
+
+    /// A fresh 6-digit pairing code, valid for ten minutes.
+    pub fn new_pairing_code(&self) -> (String, i64) {
+        let n = uuid::Uuid::new_v4().as_u128() % 1_000_000;
+        let code = format!("{n:06}");
+        let expires = now_ms() + PAIRING_TTL_MS;
+        self.lock().pairing = Some((code.clone(), expires));
+        (code, expires)
+    }
+
+    /// Trade a pairing code for a long-lived token. Codes are single-use.
+    pub fn pair(&self, code: &str, name: &str) -> Result<String> {
+        let mut inner = self.lock();
+        let ok = matches!(&inner.pairing, Some((c, exp)) if ct_eq(c, code.trim()) && *exp > now_ms());
+        if !ok {
+            bail!("invalid or expired pairing code");
+        }
+        inner.pairing = None;
+        let token = random_token();
+        self.db().add_token(&token, name, now_ms())?;
+        inner.tokens.insert(token.clone(), name.to_string());
+        info!(client = name, "paired a new client");
+        Ok(token)
+    }
+
+    // ----- jobs -----------------------------------------------------------
+
+    pub fn submit(&self, spec: JobSpec) -> Result<Job> {
+        validate(&spec)?;
+        let job = Job {
+            id: new_id(),
+            spec,
+            state: JobState::Queued,
+            device_id: None,
+            attempt: 1,
+            created_ms: now_ms(),
+            started_ms: None,
+            finished_ms: None,
+            exit_code: None,
+            error: None,
+            peak_mem_mb: None,
+            pending_reason: Some("waiting for the scheduler".into()),
+        };
+        self.db().save_job(&job)?;
+        self.lock().jobs.insert(job.id.clone(), JobEntry::new(job.clone()));
+        info!(job = %job.id, what = %job.spec.kind.summary(), "job submitted");
+        self.emit(Event::Job { job: Box::new(job.clone()) });
+        self.kick();
+        Ok(job)
+    }
+
+    pub fn job(&self, id: &str) -> Option<Job> {
+        self.lock().jobs.get(id).map(|e| e.job.clone())
+    }
+
+    /// Newest first.
+    pub fn jobs(&self, state: Option<JobState>, limit: usize) -> Vec<Job> {
+        let inner = self.lock();
+        let mut v: Vec<Job> =
+            inner.jobs.values().filter(|e| state.is_none_or(|s| e.job.state == s)).map(|e| e.job.clone()).collect();
+        v.sort_by(|a, b| b.created_ms.cmp(&a.created_ms).then(b.id.cmp(&a.id)));
+        v.truncate(limit);
+        v
+    }
+
+    pub fn logs(&self, id: &str, after_seq: Option<u64>, limit: usize) -> Result<Vec<LogChunk>> {
+        self.db().logs(id, after_seq, limit)
+    }
+
+    pub fn cancel(&self, id: &str) -> Result<Job> {
+        let mut inner = self.lock();
+        let inner = &mut *inner;
+        let e = inner.jobs.get_mut(id).ok_or_else(|| anyhow!("no such job"))?;
+        if e.job.state.is_terminal() {
+            return Ok(e.job.clone());
+        }
+        e.cancel_requested = true;
+        let conn = e.job.device_id.as_ref().and_then(|d| inner.devices.get(d)).and_then(|d| d.conn.as_ref());
+        match (e.job.state, conn) {
+            (JobState::Assigned | JobState::Running, Some(conn)) => {
+                let _ = conn.tx.send(CoordMsg::CancelJob { job_id: id.to_string() });
+                Ok(e.job.clone())
+            }
+            _ => {
+                // Queued, or its device is gone: nothing to stop remotely.
+                e.job.state = JobState::Cancelled;
+                e.job.finished_ms = Some(now_ms());
+                e.job.pending_reason = None;
+                let job = e.job.clone();
+                self.persist_job(&job);
+                Ok(job)
+            }
+        }
+    }
+
+    fn persist_job(&self, job: &Job) {
+        if let Err(err) = self.db().save_job(job) {
+            warn!(%err, "saving job failed");
+        }
+        self.emit(Event::Job { job: Box::new(job.clone()) });
+    }
+
+    // ----- devices --------------------------------------------------------
+
+    pub fn devices(&self) -> Vec<DeviceView> {
+        let inner = self.lock();
+        let mut v: Vec<DeviceView> = inner.devices.values().map(|d| view(&inner, d)).collect();
+        v.sort_by(|a, b| b.online.cmp(&a.online).then(a.info.name.cmp(&b.info.name)));
+        v
+    }
+
+    pub fn device(&self, id_or_name: &str) -> Option<DeviceView> {
+        let inner = self.lock();
+        find_device(&inner, id_or_name).map(|d| view(&inner, d))
+    }
+
+    pub fn set_draining(&self, id_or_name: &str, draining: bool) -> Result<DeviceView> {
+        let mut inner = self.lock();
+        let id = find_device(&inner, id_or_name).map(|d| d.info.device_id.clone()).ok_or_else(|| anyhow!("no such device"))?;
+        let d = inner.devices.get_mut(&id).unwrap();
+        d.draining = draining;
+        self.db().save_device(&d.info, d.last_seen_ms, draining)?;
+        let v = view(&inner, inner.devices.get(&id).unwrap());
+        self.emit(Event::Device { device: Box::new(v.clone()) });
+        drop(inner);
+        self.kick();
+        Ok(v)
+    }
+
+    pub fn forget_device(&self, id_or_name: &str) -> Result<()> {
+        let mut inner = self.lock();
+        let d = find_device(&inner, id_or_name).ok_or_else(|| anyhow!("no such device"))?;
+        if d.conn.is_some() {
+            bail!("device is online; stop its worker first");
+        }
+        let id = d.info.device_id.clone();
+        inner.devices.remove(&id);
+        self.db().forget_device(&id)?;
+        Ok(())
+    }
+
+    pub fn summary(&self) -> ClusterSummary {
+        let inner = self.lock();
+        let mut s = ClusterSummary { coordinator_version: env!("CARGO_PKG_VERSION").into(), ..Default::default() };
+        for d in inner.devices.values() {
+            s.devices_total += 1;
+            if d.conn.is_some() {
+                s.devices_online += 1;
+                s.cpu_cores += d.resources.cpu_cores;
+                s.mem_total_mb += d.resources.mem_total_mb;
+                s.mem_available_mb += d.resources.mem_available_mb;
+            }
+        }
+        for e in inner.jobs.values() {
+            match e.job.state {
+                JobState::Queued => s.jobs_queued += 1,
+                st if st.is_active() => {
+                    s.jobs_running += 1;
+                    s.mem_reserved_mb += e.job.spec.resources.mem_mb;
+                }
+                _ => s.jobs_finished += 1,
+            }
+        }
+        s
+    }
+
+    // ----- worker connections ----------------------------------------------
+
+    /// Handle a worker's `Hello`. On success returns the connection id that
+    /// must accompany its later messages.
+    pub fn worker_connected(
+        &self,
+        hello: WorkerMsg,
+        tx: mpsc::UnboundedSender<CoordMsg>,
+    ) -> std::result::Result<(DeviceId, u64), Refusal> {
+        let WorkerMsg::Hello { protocol, token, device, resources, running_jobs } = hello else {
+            return Err(Refusal("expected hello".into()));
+        };
+        if protocol != PROTOCOL_VERSION {
+            return Err(Refusal(format!("protocol {protocol} unsupported (coordinator speaks {PROTOCOL_VERSION})")));
+        }
+        if !self.check_token(&token) {
+            return Err(Refusal("invalid token".into()));
+        }
+        if device.device_id.is_empty() {
+            return Err(Refusal("empty device id".into()));
+        }
+        let now = now_ms();
+        let conn_id = self.next_conn.fetch_add(1, Ordering::Relaxed);
+        let id = device.device_id.clone();
+        let mut inner = self.lock();
+
+        let draining = inner.devices.get(&id).map(|d| d.draining).unwrap_or(false);
+        if let Some(old) = inner.devices.get(&id).and_then(|d| d.conn.as_ref()) {
+            info!(device = %id, "replacing an older connection from the same device");
+            let _ = old.tx.send(CoordMsg::Refused { reason: "superseded by a newer connection".into() });
+        }
+        let _ = self.db().save_device(&device, now, draining);
+        let _ = tx.send(CoordMsg::Welcome {
+            heartbeat_ms: self.config.heartbeat_ms,
+            coordinator_version: env!("CARGO_PKG_VERSION").into(),
+        });
+        inner.devices.insert(
+            id.clone(),
+            DeviceEntry {
+                info: device,
+                resources,
+                draining,
+                last_seen_ms: now,
+                connected_ms: Some(now),
+                conn: Some(Conn { id: conn_id, tx: tx.clone() }),
+            },
+        );
+
+        // Reconcile what the worker still runs with what we think it runs.
+        let mut changed = Vec::new();
+        for job_id in &running_jobs {
+            match inner.jobs.get_mut(job_id) {
+                Some(e) if e.job.state.is_active() && e.job.device_id.as_deref() == Some(id.as_str()) => {
+                    if e.job.state != JobState::Running {
+                        e.job.state = JobState::Running;
+                        e.job.started_ms.get_or_insert(now);
+                        changed.push(e.job.clone());
+                    }
+                    e.orphaned_ms = None;
+                    if e.cancel_requested {
+                        let _ = tx.send(CoordMsg::CancelJob { job_id: job_id.clone() });
+                    }
+                }
+                _ => {
+                    let _ = tx.send(CoordMsg::DropJob { job_id: job_id.clone() });
+                }
+            }
+        }
+        for e in inner.jobs.values_mut() {
+            if e.job.state.is_active()
+                && e.job.device_id.as_deref() == Some(id.as_str())
+                && !running_jobs.contains(&e.job.id)
+            {
+                // The worker restarted and lost it.
+                lost(e, now, "its worker restarted");
+                changed.push(e.job.clone());
+            }
+        }
+        let v = view(&inner, inner.devices.get(&id).unwrap());
+        drop(inner);
+        info!(device = %id, name = %v.info.name, platform = v.info.platform.as_str(), mem_mb = v.resources.mem_total_mb, "worker connected");
+        for job in changed {
+            self.persist_job(&job);
+        }
+        self.emit(Event::Device { device: Box::new(v) });
+        self.kick();
+        Ok((id, conn_id))
+    }
+
+    pub fn worker_message(&self, device_id: &str, conn_id: u64, msg: WorkerMsg) {
+        let now = now_ms();
+        let mut inner = self.lock();
+        let inner = &mut *inner;
+        let Some(dev) = inner.devices.get_mut(device_id) else { return };
+        if dev.conn.as_ref().map(|c| c.id) != Some(conn_id) {
+            return; // a superseded connection
+        }
+        dev.last_seen_ms = now;
+
+        match msg {
+            WorkerMsg::Hello { .. } => {}
+            WorkerMsg::Telemetry { resources, .. } => {
+                dev.resources = resources;
+                let v = view(inner, inner.devices.get(device_id).unwrap());
+                let _ = self.db().touch_device(device_id, now);
+                self.emit(Event::Device { device: Box::new(v) });
+                self.kick();
+            }
+            WorkerMsg::JobStarted { job_id, .. } => {
+                if let Some(e) = owned(&mut inner.jobs, &job_id, device_id) {
+                    if e.job.state == JobState::Assigned {
+                        e.job.state = JobState::Running;
+                        e.job.started_ms = Some(now);
+                        let job = e.job.clone();
+                        self.persist_job(&job);
+                    }
+                }
+            }
+            WorkerMsg::JobOutput { job_id, mut chunk } => {
+                let Some(e) = owned(&mut inner.jobs, &job_id, device_id) else { return };
+                if e.log_bytes >= self.config.log_cap_bytes {
+                    if !e.log_truncated {
+                        e.log_truncated = true;
+                        warn!(job = %job_id, "log cap reached; dropping further output");
+                    }
+                    return;
+                }
+                e.log_bytes += chunk.data.len();
+                chunk.seq = e.next_seq;
+                e.next_seq += 1;
+                if let Err(err) = self.db().append_log(&job_id, &chunk) {
+                    warn!(%err, "storing log failed");
+                }
+                self.emit(Event::Log { job_id, chunk });
+            }
+            WorkerMsg::JobExited { job_id, outcome } => {
+                let Some(e) = owned(&mut inner.jobs, &job_id, device_id) else { return };
+                let mut state = outcome.final_state();
+                if e.cancel_requested && !matches!(state, JobState::Succeeded) {
+                    state = JobState::Cancelled;
+                }
+                e.job.state = state;
+                e.job.finished_ms = Some(now);
+                e.job.exit_code = outcome.exit_code;
+                e.job.peak_mem_mb = outcome.peak_mem_mb;
+                e.job.pending_reason = None;
+                e.job.error = match &outcome.reason {
+                    ExitReason::SpawnFailed { message } => Some(message.clone()),
+                    ExitReason::TimedOut => Some("timed out".into()),
+                    ExitReason::MemoryExceeded => Some(format!(
+                        "exceeded its memory limit of {} MB",
+                        e.job.spec.limits.max_mem_mb.unwrap_or_default()
+                    )),
+                    ExitReason::Exited if outcome.exit_code != Some(0) => {
+                        Some(format!("exited with code {}", outcome.exit_code.map_or("?".into(), |c| c.to_string())))
+                    }
+                    _ => None,
+                };
+                let job = e.job.clone();
+                info!(job = %job_id, state = job.state.as_str(), "job finished");
+                self.persist_job(&job);
+                self.kick();
+            }
+            WorkerMsg::JobRejected { job_id, reason } => {
+                let Some(e) = owned(&mut inner.jobs, &job_id, device_id) else { return };
+                warn!(job = %job_id, device = device_id, %reason, "worker rejected job");
+                e.job.state = JobState::Queued;
+                e.job.device_id = None;
+                e.job.pending_reason = Some(format!("rejected by a device: {reason}"));
+                e.avoid = Some((device_id.to_string(), now));
+                let job = e.job.clone();
+                self.persist_job(&job);
+                self.kick();
+            }
+        }
+    }
+
+    pub fn worker_disconnected(&self, device_id: &str, conn_id: u64) {
+        let now = now_ms();
+        let mut inner = self.lock();
+        let Some(dev) = inner.devices.get_mut(device_id) else { return };
+        if dev.conn.as_ref().map(|c| c.id) != Some(conn_id) {
+            return;
+        }
+        dev.conn = None;
+        dev.connected_ms = None;
+        let mut changed = Vec::new();
+        for e in inner.jobs.values_mut() {
+            if e.job.state.is_active() && e.job.device_id.as_deref() == Some(device_id) && e.orphaned_ms.is_none() {
+                e.job.state = JobState::Orphaned;
+                e.orphaned_ms = Some(now);
+                e.job.pending_reason = Some("device disconnected; waiting for it to return".into());
+                changed.push(e.job.clone());
+            }
+        }
+        let v = view(&inner, inner.devices.get(device_id).unwrap());
+        drop(inner);
+        info!(device = device_id, orphaned = changed.len(), "worker disconnected");
+        for job in changed {
+            self.persist_job(&job);
+        }
+        self.emit(Event::Device { device: Box::new(v) });
+        self.kick();
+    }
+
+    // ----- scheduling -------------------------------------------------------
+
+    /// Run forever: place queued jobs, expire orphans, notice silent workers.
+    pub async fn run(self: Arc<Self>) {
+        loop {
+            self.tick(now_ms());
+            tokio::select! {
+                _ = self.wake.notified() => {}
+                _ = tokio::time::sleep(std::time::Duration::from_millis(1000)) => {}
+            }
+        }
+    }
+
+    pub fn tick(&self, now: i64) {
+        let silent: Vec<(DeviceId, u64)> = {
+            let inner = self.lock();
+            inner
+                .devices
+                .values()
+                .filter_map(|d| d.conn.as_ref().map(|c| (d, c.id)))
+                .filter(|(d, _)| now - d.last_seen_ms > self.config.offline_after_ms)
+                .map(|(d, c)| (d.info.device_id.clone(), c))
+                .collect()
+        };
+        for (id, conn) in silent {
+            warn!(device = %id, "no heartbeat; treating as disconnected");
+            self.worker_disconnected(&id, conn);
+        }
+
+        let mut changed = Vec::new();
+        {
+            let mut inner = self.lock();
+            let inner = &mut *inner;
+
+            for e in inner.jobs.values_mut() {
+                if e.job.state == JobState::Orphaned
+                    && e.orphaned_ms.is_some_and(|t| now - t >= self.config.orphan_grace_ms)
+                {
+                    lost(e, now, "its device did not come back");
+                    changed.push(e.job.clone());
+                }
+            }
+
+            let mut queued: Vec<JobId> =
+                inner.jobs.values().filter(|e| e.job.state == JobState::Queued).map(|e| e.job.id.clone()).collect();
+            queued.sort_by_key(|id| inner.jobs[id].job.created_ms);
+
+            for job_id in queued {
+                let placement = {
+                    let e = &inner.jobs[&job_id];
+                    let avoid = e.avoid.as_ref().filter(|(_, t)| now - t < 10_000).map(|(d, _)| d.as_str());
+                    let cands = candidates(inner);
+                    scheduler::place(&e.job.spec, &cands, now, avoid)
+                };
+                let e = inner.jobs.get_mut(&job_id).unwrap();
+                match placement {
+                    Ok(dev_id) => {
+                        let conn = inner.devices.get(&dev_id).and_then(|d| d.conn.as_ref()).unwrap();
+                        e.job.state = JobState::Assigned;
+                        e.job.device_id = Some(dev_id.clone());
+                        e.job.pending_reason = None;
+                        e.placed_ms = now;
+                        let _ = conn.tx.send(CoordMsg::StartJob {
+                            job_id: job_id.clone(),
+                            attempt: e.job.attempt,
+                            spec: e.job.spec.clone(),
+                        });
+                        info!(job = %job_id, device = %dev_id, mem_mb = e.job.spec.resources.mem_mb, "job placed");
+                        changed.push(e.job.clone());
+                    }
+                    Err(reason) => {
+                        if e.job.pending_reason.as_deref() != Some(reason.as_str()) {
+                            e.job.pending_reason = Some(reason);
+                            changed.push(e.job.clone());
+                        }
+                    }
+                }
+            }
+        }
+        for job in changed {
+            self.persist_job(&job);
+        }
+    }
+}
+
+fn validate(spec: &JobSpec) -> Result<()> {
+    match &spec.kind {
+        JobKind::Command { program, .. } if program.trim().is_empty() => bail!("command program is empty"),
+        JobKind::Shell { script } if script.trim().is_empty() => bail!("shell script is empty"),
+        JobKind::Agent { agent, prompt, .. } if agent.trim().is_empty() || prompt.trim().is_empty() => {
+            bail!("agent jobs need an agent and a prompt")
+        }
+        _ => {}
+    }
+    if spec.backend == BackendKind::Docker && spec.image.as_deref().is_none_or(|i| i.trim().is_empty()) {
+        bail!("docker jobs need an image");
+    }
+    if spec.resources.mem_mb == 0 {
+        bail!("resources.mem_mb must be at least 1");
+    }
+    Ok(())
+}
+
+/// Device lost a job: run it again elsewhere if it has retries left.
+fn lost(e: &mut JobEntry, now: i64, why: &str) {
+    e.orphaned_ms = None;
+    if e.cancel_requested {
+        e.job.state = JobState::Cancelled;
+        e.job.finished_ms = Some(now);
+        e.job.pending_reason = None;
+    } else if e.job.attempt <= e.job.spec.max_retries {
+        e.job.attempt += 1;
+        e.job.state = JobState::Queued;
+        e.job.device_id = None;
+        e.job.started_ms = None;
+        e.job.pending_reason = Some(format!("re-queued (attempt {}) because {why}", e.job.attempt));
+    } else {
+        e.job.state = JobState::Failed;
+        e.job.finished_ms = Some(now);
+        e.job.pending_reason = None;
+        e.job.error = Some(format!("lost: {why}, and no retries are left"));
+    }
+}
+
+fn owned<'a>(jobs: &'a mut HashMap<JobId, JobEntry>, job_id: &str, device_id: &str) -> Option<&'a mut JobEntry> {
+    jobs.get_mut(job_id).filter(|e| e.job.state.is_active() && e.job.device_id.as_deref() == Some(device_id))
+}
+
+fn find_device<'a>(inner: &'a Inner, id_or_name: &str) -> Option<&'a DeviceEntry> {
+    inner.devices.get(id_or_name).or_else(|| inner.devices.values().find(|d| d.info.name.eq_ignore_ascii_case(id_or_name)))
+}
+
+fn active_on(inner: &Inner, device_id: &str) -> Vec<ActiveJob> {
+    inner
+        .jobs
+        .values()
+        .filter(|e| e.job.state.is_active() && e.job.device_id.as_deref() == Some(device_id))
+        .map(|e| ActiveJob { mem_mb: e.job.spec.resources.mem_mb, cpu: e.job.spec.resources.cpu, placed_ms: e.placed_ms })
+        .collect()
+}
+
+fn candidates(inner: &Inner) -> Vec<Candidate<'_>> {
+    inner
+        .devices
+        .values()
+        .map(|d| Candidate {
+            info: &d.info,
+            resources: &d.resources,
+            online: d.conn.is_some(),
+            draining: d.draining,
+            active: active_on(inner, &d.info.device_id),
+        })
+        .collect()
+}
+
+fn view(inner: &Inner, d: &DeviceEntry) -> DeviceView {
+    let c = Candidate {
+        info: &d.info,
+        resources: &d.resources,
+        online: d.conn.is_some(),
+        draining: d.draining,
+        active: active_on(inner, &d.info.device_id),
+    };
+    let cap = scheduler::capacity(&c, now_ms());
+    let mut running_jobs: Vec<JobId> = inner
+        .jobs
+        .values()
+        .filter(|e| e.job.state.is_active() && e.job.device_id.as_deref() == Some(d.info.device_id.as_str()))
+        .map(|e| e.job.id.clone())
+        .collect();
+    running_jobs.sort();
+    DeviceView {
+        info: d.info.clone(),
+        resources: d.resources.clone(),
+        online: d.conn.is_some(),
+        draining: d.draining,
+        last_seen_ms: d.last_seen_ms,
+        connected_ms: d.connected_ms,
+        running_jobs,
+        reserved_mb: cap.committed_mb,
+        schedulable_mb: if d.conn.is_some() { cap.schedulable_mb } else { 0 },
+    }
+}
