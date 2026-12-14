@@ -1,0 +1,8 @@
+﻿/target
+/swiftdl/
+node_modules/
+/.weft/
+/mobile/.expo/
+/mobile/dist/
+*.log
+.claude/
