@@ -14,15 +14,24 @@
 //!   minus reservations of jobs placed in the last few seconds whose memory may
 //!   not show up yet. This catches memory used by things Weft does not run
 //!   (a browser on the laptop, apps on the phone).
+//!
+//! The owner's sharing limits ([`weft_proto::Share`]) cap both: a device that
+//! shares 6 GB never has more than 6 GB of reservations, whatever is free.
+//! CPU reservations are capped the same way, and a job that states the disk
+//! it needs only goes where that much is free and shared.
 
 use weft_proto::{DeviceId, DeviceInfo, JobSpec, Resources};
 
 /// Jobs placed this recently may not show in a device's telemetry yet.
 pub const RAMP_MS: i64 = 15_000;
 
+/// Disk always left free on a device, whatever its sharing limit says.
+pub const DISK_FLOOR_MB: u64 = 1024;
+
 pub struct ActiveJob {
     pub mem_mb: u64,
     pub cpu: f32,
+    pub disk_mb: u64,
     pub placed_ms: i64,
 }
 
@@ -40,23 +49,41 @@ pub struct Capacity {
     pub committed_mb: u64,
     pub committed_cpu: f32,
     pub running: u32,
+    /// Memory Weft may ever use here: RAM above the reserve, within the share.
     pub usable_mb: u64,
+    /// CPU cores Weft may reserve here.
+    pub cpus: f32,
+    /// Disk that can still be promised to jobs; `None` if the device does
+    /// not report its disk.
+    pub schedulable_disk_mb: Option<u64>,
 }
 
 pub fn capacity(c: &Candidate, now_ms: i64) -> Capacity {
+    let share = &c.resources.share;
     let reserve = c.info.reserve_mb;
-    let usable_mb = c.resources.mem_total_mb.saturating_sub(reserve);
+    let usable_mb = c.resources.mem_total_mb.saturating_sub(reserve).min(share.mem_mb.unwrap_or(u64::MAX));
     let committed_mb: u64 = c.active.iter().map(|j| j.mem_mb).sum();
     let committed_cpu: f32 = c.active.iter().map(|j| j.cpu).sum();
+    let committed_disk: u64 = c.active.iter().map(|j| j.disk_mb).sum();
     let ramping: u64 = c.active.iter().filter(|j| now_ms - j.placed_ms < RAMP_MS).map(|j| j.mem_mb).sum();
     let by_commit = usable_mb.saturating_sub(committed_mb);
     let by_live = c.resources.mem_available_mb.saturating_sub(reserve).saturating_sub(ramping);
+    let cpus = (c.resources.cpu_cores.max(1) as f32).min(share.cpus.unwrap_or(f32::MAX)).max(0.0);
+    let schedulable_disk_mb = (c.resources.disk_total_mb > 0).then(|| {
+        let free = c.resources.disk_available_mb.saturating_sub(DISK_FLOOR_MB).saturating_sub(committed_disk);
+        match share.disk_mb {
+            Some(limit) => free.min(limit.saturating_sub(share.disk_used_mb.max(committed_disk))),
+            None => free,
+        }
+    });
     Capacity {
         schedulable_mb: by_commit.min(by_live),
         committed_mb,
         committed_cpu,
         running: c.active.len() as u32,
         usable_mb,
+        cpus,
+        schedulable_disk_mb,
     }
 }
 
@@ -93,6 +120,7 @@ pub fn place(spec: &JobSpec, candidates: &[Candidate], now_ms: i64, avoid: Optio
         return Err("no devices online".into());
     }
     let need_mem = spec.resources.mem_mb;
+    let need_disk = spec.resources.disk_mb;
     let mut best: Option<(&Candidate, Capacity)> = None;
     let mut matched = 0;
     let mut largest_usable = 0u64;
@@ -123,10 +151,17 @@ pub fn place(spec: &JobSpec, candidates: &[Candidate], now_ms: i64, avoid: Optio
             busy_reason.get_or_insert_with(|| format!("{} is at its job limit", c.info.name));
             continue;
         }
-        let cores = c.resources.cpu_cores.max(1) as f32;
-        let need_cpu = spec.resources.cpu.min(cores);
+        let cores = cap.cpus;
+        let need_cpu = spec.resources.cpu.min(cores.max(0.1));
         if cap.committed_cpu + need_cpu > cores + 0.01 {
             busy_reason.get_or_insert_with(|| format!("{} has no free CPU", c.info.name));
+            continue;
+        }
+        if need_disk > 0
+            && let Some(disk) = cap.schedulable_disk_mb
+            && disk < need_disk
+        {
+            busy_reason.get_or_insert_with(|| format!("{} has {disk} MB of shared disk left, needs {need_disk} MB", c.info.name));
             continue;
         }
         if cap.schedulable_mb < need_mem {
@@ -228,7 +263,7 @@ mod tests {
                 resources: &ra,
                 online: true,
                 draining: false,
-                active: vec![ActiveJob { mem_mb: 10_000, cpu: 1.0, placed_ms: -100_000 }],
+                active: vec![ActiveJob { mem_mb: 10_000, cpu: 1.0, disk_mb: 0, placed_ms: -100_000 }],
             },
             Candidate { info: &b, resources: &rb, online: true, draining: false, active: vec![] },
         ];
@@ -251,7 +286,7 @@ mod tests {
             resources: &r,
             online: true,
             draining: false,
-            active: vec![ActiveJob { mem_mb: 4000, cpu: 1.0, placed_ms: 0 }],
+            active: vec![ActiveJob { mem_mb: 4000, cpu: 1.0, disk_mb: 0, placed_ms: 0 }],
         };
         assert_eq!(capacity(&c, 1_000).schedulable_mb, 15_000 - 512 - 4000);
         assert_eq!(capacity(&c, RAMP_MS + 1).schedulable_mb, 16_000 - 512 - 4000);
@@ -293,7 +328,7 @@ mod tests {
         let r = res(8_000, 8_000);
         let mut rb = res(8_000, 8_000);
         rb.cpu_cores = 2;
-        let busy = || vec![ActiveJob { mem_mb: 10, cpu: 1.0, placed_ms: -100_000 }];
+        let busy = || vec![ActiveJob { mem_mb: 10, cpu: 1.0, disk_mb: 0, placed_ms: -100_000 }];
         let cands = vec![
             Candidate { info: &a, resources: &r, online: true, draining: false, active: busy() },
             Candidate { info: &b, resources: &rb, online: true, draining: false, active: busy() },
@@ -318,5 +353,54 @@ mod tests {
         ];
         let err = place(&spec(2000), &cands, 0, None).unwrap_err();
         assert_eq!(err, "waiting for 2000 MB of free memory (most room: 488 MB on a)");
+    }
+
+    #[test]
+    fn sharing_limits_cap_memory_cpu_and_disk() {
+        let (a, b) = (info("a", Platform::Linux), info("b", Platform::Linux));
+        // "a" is the bigger machine, but its owner shares only 2 GB and 2 cores.
+        let mut ra = res(32_000, 30_000);
+        ra.share.mem_mb = Some(2_000);
+        ra.share.cpus = Some(2.0);
+        let rb = res(8_000, 7_000);
+        let cand = |r: &Resources, i: &DeviceInfo, active: Vec<ActiveJob>| {
+            capacity(&Candidate { info: i, resources: r, online: true, draining: false, active }, 0)
+        };
+        assert_eq!(cand(&ra, &a, vec![]).usable_mb, 2_000);
+        assert_eq!(cand(&ra, &a, vec![]).schedulable_mb, 2_000);
+        assert_eq!(cand(&ra, &a, vec![]).cpus, 2.0);
+
+        let old = |mem, cpu| ActiveJob { mem_mb: mem, cpu, disk_mb: 0, placed_ms: -100_000 };
+        let cands = vec![
+            Candidate { info: &a, resources: &ra, online: true, draining: false, active: vec![] },
+            Candidate { info: &b, resources: &rb, online: true, draining: false, active: vec![] },
+        ];
+        // Without the share "a" would win (30 GB free); with it "b" has more headroom.
+        assert_eq!(place(&spec(1_000), &cands, 0, None).unwrap(), "b");
+        let mut pinned = spec(1_500);
+        pinned.placement.device = Some("a".into());
+        assert_eq!(place(&pinned, &cands, 0, None).unwrap(), "a");
+        pinned.resources.mem_mb = 2_500;
+        assert!(place(&pinned, &cands, 0, None).unwrap_err().contains("2000 MB usable"));
+
+        // Two cores shared, both reserved: no room for a third.
+        let cands = vec![Candidate { info: &a, resources: &ra, online: true, draining: false, active: vec![old(100, 1.0), old(100, 1.0)] }];
+        assert!(place(&spec(100), &cands, 0, None).unwrap_err().contains("no free CPU"));
+
+        // Disk: 50 GB free, 10 GB shared, 9 GB already used by workspaces.
+        let mut rd = res(8_000, 8_000);
+        rd.disk_total_mb = 100_000;
+        rd.disk_available_mb = 50_000;
+        rd.share.disk_mb = Some(10_000);
+        rd.share.disk_used_mb = 9_000;
+        assert_eq!(cand(&rd, &b, vec![]).schedulable_disk_mb, Some(1_000));
+        let mut big = spec(100);
+        big.resources.disk_mb = 2_000;
+        let cands = vec![Candidate { info: &b, resources: &rd, online: true, draining: false, active: vec![] }];
+        assert!(place(&big, &cands, 0, None).unwrap_err().contains("shared disk"));
+        big.resources.disk_mb = 500;
+        assert_eq!(place(&big, &cands, 0, None).unwrap(), "b");
+        // A device that does not report disk is not held to disk requests.
+        assert_eq!(cand(&res(8_000, 8_000), &b, vec![]).schedulable_disk_mb, None);
     }
 }

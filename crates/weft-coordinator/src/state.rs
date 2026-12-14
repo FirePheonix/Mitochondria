@@ -713,7 +713,12 @@ fn active_on(inner: &Inner, device_id: &str) -> Vec<ActiveJob> {
         .jobs
         .values()
         .filter(|e| e.job.state.is_active() && e.job.device_id.as_deref() == Some(device_id))
-        .map(|e| ActiveJob { mem_mb: e.job.spec.resources.mem_mb, cpu: e.job.spec.resources.cpu, placed_ms: e.placed_ms })
+        .map(|e| ActiveJob {
+            mem_mb: e.job.spec.resources.mem_mb,
+            cpu: e.job.spec.resources.cpu,
+            disk_mb: e.job.spec.resources.disk_mb,
+            placed_ms: e.placed_ms,
+        })
         .collect()
 }
 
@@ -757,5 +762,6 @@ fn view(inner: &Inner, d: &DeviceEntry) -> DeviceView {
         running_jobs,
         reserved_mb: cap.committed_mb,
         schedulable_mb: if d.conn.is_some() { cap.schedulable_mb } else { 0 },
+        schedulable_disk_mb: if d.conn.is_some() { cap.schedulable_disk_mb } else { None },
     }
 }

@@ -111,6 +111,28 @@ pub struct Resources {
     pub accepting: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub not_accepting_reason: Option<String>,
+    /// What the owner lets Weft use here (the sharing sliders).
+    #[serde(default)]
+    pub share: Share,
+}
+
+/// The owner's limits on what Weft may use on a device. Unset means "anything
+/// above the device's own reserve". They travel with every heartbeat, so a
+/// slider change takes effect within seconds.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Share {
+    /// Most memory Weft's jobs may use together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mem_mb: Option<u64>,
+    /// Most CPU cores Weft's jobs may reserve together.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cpus: Option<f32>,
+    /// Most disk Weft's workspaces may take up.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub disk_mb: Option<u64>,
+    /// Disk Weft's workspaces take up right now.
+    #[serde(default)]
+    pub disk_used_mb: u64,
 }
 
 fn yes() -> bool {
@@ -200,6 +222,13 @@ pub struct ResourceRequest {
     pub mem_mb: u64,
     #[serde(default = "one")]
     pub cpu: f32,
+    /// Disk the job's workspace is expected to need (0: not stated).
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub disk_mb: u64,
+}
+
+fn is_zero(v: &u64) -> bool {
+    *v == 0
 }
 
 fn one() -> f32 {
@@ -208,7 +237,7 @@ fn one() -> f32 {
 
 impl Default for ResourceRequest {
     fn default() -> Self {
-        ResourceRequest { mem_mb: 256, cpu: 1.0 }
+        ResourceRequest { mem_mb: 256, cpu: 1.0, disk_mb: 0 }
     }
 }
 
@@ -518,6 +547,9 @@ pub struct DeviceView {
     pub reserved_mb: u64,
     /// What the scheduler could still place here right now.
     pub schedulable_mb: u64,
+    /// Disk the scheduler could still promise to jobs here (None: unknown).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedulable_disk_mb: Option<u64>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]

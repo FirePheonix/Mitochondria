@@ -138,6 +138,8 @@ impl Probe {
             battery,
             accepting,
             not_accepting_reason,
+            // Filled in by the worker, which owns the sharing settings.
+            share: Default::default(),
         }
     }
 
