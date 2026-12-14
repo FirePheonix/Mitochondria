@@ -86,6 +86,19 @@ struct RunArgs {
     /// Never offer the Docker backend.
     #[arg(long)]
     no_docker: bool,
+    /// Most memory Weft's jobs may use together, e.g. 6G or 1500M (default:
+    /// everything above the reserve).
+    #[arg(long, value_parser = parse_size_mb)]
+    share_mem: Option<u64>,
+    /// Most CPU cores Weft's jobs may reserve.
+    #[arg(long)]
+    share_cpus: Option<f32>,
+    /// Most disk Weft's job workspaces may use, e.g. 20G.
+    #[arg(long, value_parser = parse_size_mb)]
+    share_disk: Option<u64>,
+    /// Hours to keep a finished job's workspace before removing it.
+    #[arg(long, default_value_t = 24.0)]
+    keep_workspaces_hours: f64,
     /// Simulate a device with this much memory (MB).
     #[arg(long)]
     sim_mem_mb: Option<u64>,
@@ -103,6 +116,23 @@ struct RunArgs {
 fn parse_agent(s: &str) -> Result<(String, PathBuf), String> {
     let (k, p) = s.split_once('=').ok_or("expected kind=path")?;
     Ok((k.trim().to_string(), PathBuf::from(p.trim())))
+}
+
+/// "6G", "6GB", "1500M", "1.5g" or a plain number of MB.
+fn parse_size_mb(s: &str) -> Result<u64, String> {
+    let t = s.trim().to_ascii_lowercase();
+    let t = t.strip_suffix('b').unwrap_or(&t);
+    let (num, mult) = match t.chars().last() {
+        Some('t') => (&t[..t.len() - 1], 1024.0 * 1024.0),
+        Some('g') => (&t[..t.len() - 1], 1024.0),
+        Some('m') => (&t[..t.len() - 1], 1.0),
+        _ => (t, 1.0),
+    };
+    let v: f64 = num.trim().parse().map_err(|_| format!("not a size: {s} (try 6G or 1500M)"))?;
+    if v <= 0.0 {
+        return Err("size must be positive".into());
+    }
+    Ok((v * mult).round() as u64)
 }
 
 fn parse_platform(s: &str) -> Result<Platform, String> {
@@ -130,8 +160,11 @@ fn config(a: RunArgs) -> WorkerConfig {
     c.agents = a.agents;
     c.docker = !a.no_docker;
     c.sim = Simulation { mem_mb: a.sim_mem_mb, cpus: a.sim_cpus, battery: a.sim_battery, platform: a.sim_platform };
+    c.sharing = weft_worker::Sharing { mem_mb: a.share_mem, cpus: a.share_cpus, disk_mb: a.share_disk, paused: false };
+    c.keep_workspaces = std::time::Duration::from_secs_f64(a.keep_workspaces_hours.max(0.0) * 3600.0);
     c
 }
+
 
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
@@ -151,6 +184,14 @@ async fn main() -> anyhow::Result<()> {
             println!("memory     {} MB total, {} MB available", r.mem_total_mb, r.mem_available_mb);
             println!("reserve    {} MB", c.reserve_mb.unwrap_or_else(|| platform::default_reserve_mb(probe.platform(), r.mem_total_mb)));
             println!("disk       {} MB free of {} MB", r.disk_available_mb, r.disk_total_mb);
+            let s = &c.sharing;
+            let opt = |v: Option<u64>| v.map(|m| format!("{m} MB")).unwrap_or_else(|| "no limit".into());
+            println!(
+                "sharing    memory {}, cpus {}, disk {}",
+                opt(s.mem_mb),
+                s.cpus.map(|c| c.to_string()).unwrap_or_else(|| "all".into()),
+                opt(s.disk_mb)
+            );
             if let Some(b) = &r.battery {
                 println!("battery    {:.0}%{}", b.percent, if b.charging { " (charging)" } else { "" });
             }
@@ -176,5 +217,17 @@ async fn main() -> anyhow::Result<()> {
             });
             handle.task.await?
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn sizes() {
+        assert_eq!(super::parse_size_mb("6G"), Ok(6144));
+        assert_eq!(super::parse_size_mb("1.5gb"), Ok(1536));
+        assert_eq!(super::parse_size_mb("1500M"), Ok(1500));
+        assert_eq!(super::parse_size_mb("800"), Ok(800));
+        assert!(super::parse_size_mb("lots").is_err());
     }
 }

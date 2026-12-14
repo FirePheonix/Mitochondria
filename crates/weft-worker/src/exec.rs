@@ -38,12 +38,22 @@ impl Emitter {
     }
 }
 
+/// Why the worker stops a running job early.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Stop {
+    /// Cancelled by a user, or dropped by the coordinator.
+    Cancel,
+    /// Weft's jobs together went over the memory this device shares, and
+    /// this job was the one furthest over its reservation.
+    OverShare { used_mb: u64, share_mb: u64 },
+}
+
 pub fn workspace_dir(data_dir: &Path, job_id: &str) -> PathBuf {
     data_dir.join("workspaces").join(job_id)
 }
 
 /// Run a job to completion. `cancel` fires to stop it early.
-pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, cancel: oneshot::Receiver<()>) -> JobOutcome {
+pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, cancel: oneshot::Receiver<Stop>) -> JobOutcome {
     let started = Instant::now();
     let em = Emitter { job_id: job_id.clone(), seq: Arc::new(AtomicU64::new(0)), out: ctx.out.clone() };
     let fail = |message: String| JobOutcome {
@@ -61,12 +71,19 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, canc
         }
     };
 
-    let mut cmd = match build_command(&job_id, &spec, &ws, &ctx) {
+    let cmd = match build_command(&job_id, &spec, &ws, &ctx) {
         Ok(c) => c,
         Err(e) => {
             em.emit(Stream::System, format!("{e}\n"));
             return fail(e);
         }
+    };
+    // A kernel-enforced memory cap a little above the job's limit (Docker
+    // applies its own --memory).
+    let cap_mb = spec.limits.max_mem_mb.filter(|_| spec.backend == BackendKind::Process).map(platform::kernel_cap_mb);
+    let (mut cmd, scoped) = match cap_mb {
+        Some(cap) => platform::memory_scope(cmd, cap),
+        None => (cmd, false),
     };
     for k in &spec.unset_env {
         cmd.env_remove(k);
@@ -89,7 +106,7 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, canc
             return fail(msg);
         }
     };
-    platform::adopt(&child);
+    let guard = platform::adopt(&child, cap_mb, scoped);
     let pid = child.id().unwrap_or(0);
     let _ = ctx.out.send(WorkerMsg::JobStarted { job_id: job_id.clone(), pid: Some(pid) });
     em.emit(Stream::System, format!("started pid {pid} in {}\n", ws.display()));
@@ -117,7 +134,15 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, canc
                 let code = status.ok().and_then(|s| s.code());
                 break (ExitReason::Exited, code);
             }
-            _ = &mut cancel => {
+            why = &mut cancel => {
+                if let Ok(Stop::OverShare { used_mb, share_mb }) = why {
+                    em.emit(Stream::System, format!(
+                        "Weft's jobs here are using {used_mb} MB, over the {share_mb} MB this device shares, \
+                         and this job is the furthest over its reservation; stopping the process tree\n"
+                    ));
+                    stop(&job_id, &spec, pid, &mut child).await;
+                    break (ExitReason::MemoryExceeded, None);
+                }
                 em.emit(Stream::System, "cancelled; stopping the process tree\n");
                 stop(&job_id, &spec, pid, &mut child).await;
                 break (ExitReason::Cancelled, None);
@@ -133,7 +158,14 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, canc
                 peak = peak.max(used);
                 if let Some(max) = spec.limits.max_mem_mb
                     && used > max {
-                        em.emit(Stream::System, format!("using {used} MB, over its {max} MB limit; stopping the process tree\n"));
+                        match cap_mb {
+                            // The kernel already refused it memory; it is on its way out.
+                            Some(cap) if guard.kernel_refused() => em.emit(
+                                Stream::System,
+                                format!("hit its kernel memory cap of {cap} MB (limit {max} MB); stopping the process tree\n"),
+                            ),
+                            _ => em.emit(Stream::System, format!("using {used} MB, over its {max} MB limit; stopping the process tree\n")),
+                        }
                         stop(&job_id, &spec, pid, &mut child).await;
                         break (ExitReason::MemoryExceeded, None);
                     }
@@ -141,7 +173,16 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, canc
         }
     };
 
-    // Let the readers drain what the process wrote before it ended.
+    let reason = match (reason, cap_mb) {
+        (ExitReason::Exited, Some(cap)) if guard.hit_kernel_limit(exit_code, peak) => {
+            em.emit(Stream::System, format!("hit its kernel memory cap of {cap} MB\n"));
+            ExitReason::MemoryExceeded
+        }
+        (r, _) => r,
+    };
+    // Background processes the job left behind end with it; then let the
+    // readers drain what was written.
+    guard.end();
     for r in readers.into_iter().flatten() {
         let _ = tokio::time::timeout(Duration::from_secs(3), r).await;
     }

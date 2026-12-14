@@ -11,20 +11,25 @@ pub mod net;
 pub mod platform;
 pub mod stress;
 pub mod telemetry;
+pub mod workspaces;
 
-use std::collections::{HashMap, VecDeque};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
-use std::time::Duration;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use futures_util::{SinkExt, StreamExt};
 use tokio::sync::{mpsc, oneshot, watch};
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{info, warn};
-use weft_proto::{AgentInfo, BackendKind, CoordMsg, DeviceInfo, JobId, PROTOCOL_VERSION, WorkerMsg, WorkspaceSpec, agents};
+use serde::{Deserialize, Serialize};
+use weft_proto::{
+    AgentInfo, BackendKind, CoordMsg, DeviceInfo, JobId, PROTOCOL_VERSION, Resources, Share, WorkerMsg, WorkspaceSpec, agents,
+};
 
-use crate::exec::ExecCtx;
+use crate::exec::{ExecCtx, Stop};
 use crate::telemetry::{Policy, ProcSnapshot, Probe, Simulation};
 
 #[derive(Clone, Debug)]
@@ -48,6 +53,50 @@ pub struct WorkerConfig {
     /// Extra or overriding agent CLIs: kind -> executable.
     pub agents: Vec<(String, PathBuf)>,
     pub docker: bool,
+    /// What the owner lets Weft use on this device.
+    pub sharing: Sharing,
+    /// How long a finished job's workspace is kept before it is removed.
+    pub keep_workspaces: Duration,
+}
+
+/// The owner's sharing settings (the sliders in the desktop and phone apps).
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+pub struct Sharing {
+    /// Most memory Weft's jobs may use together. None: everything above the
+    /// device's reserve.
+    #[serde(default)]
+    pub mem_mb: Option<u64>,
+    /// Most CPU cores Weft's jobs may reserve.
+    #[serde(default)]
+    pub cpus: Option<f32>,
+    /// Most disk Weft's workspaces may take up.
+    #[serde(default)]
+    pub disk_mb: Option<u64>,
+    /// Take no new work (running jobs finish).
+    #[serde(default)]
+    pub paused: bool,
+}
+
+/// Settings that can change while the worker runs.
+#[derive(Clone, Debug, Default)]
+pub struct Settings {
+    pub sharing: Option<Sharing>,
+    pub policy: Option<Policy>,
+    pub max_jobs: Option<u32>,
+}
+
+/// What the worker is doing, for apps that embed it.
+#[derive(Clone, Debug, Default, PartialEq, Serialize)]
+pub struct Status {
+    /// starting, discovering, pairing, connecting, connected, offline, stopped, failed
+    pub state: String,
+    pub coordinator: Option<String>,
+    pub device_id: Option<String>,
+    pub name: Option<String>,
+    pub running_jobs: usize,
+    pub jobs_mem_mb: u64,
+    pub disk_used_mb: u64,
+    pub error: Option<String>,
 }
 
 impl WorkerConfig {
@@ -68,32 +117,39 @@ impl WorkerConfig {
             allow_path_workspaces: false,
             agents: vec![],
             docker: true,
+            sharing: Sharing::default(),
+            keep_workspaces: Duration::from_secs(24 * 3600),
         }
     }
 }
 
-/// Control a running worker (tests and the CLI's local demos).
+/// Control a running worker (embedding apps, tests, the CLI's demos).
 #[derive(Debug)]
 pub enum Control {
     /// Drop the connection and stay offline for a while; jobs keep running.
     Disconnect(Duration),
+    /// Change sharing, battery policy or job slots without restarting.
+    Reconfigure(Settings),
     /// Stop every job and exit.
     Shutdown,
 }
 
 pub struct WorkerHandle {
     pub ctl: mpsc::UnboundedSender<Control>,
+    pub status: watch::Receiver<Status>,
     pub task: tokio::task::JoinHandle<Result<()>>,
 }
 
 pub fn spawn(cfg: WorkerConfig) -> WorkerHandle {
     let (ctl, rx) = mpsc::unbounded_channel();
-    WorkerHandle { ctl, task: tokio::spawn(run(cfg, rx)) }
+    let (status_tx, status) = watch::channel(Status { state: "starting".into(), ..Default::default() });
+    WorkerHandle { ctl, status, task: tokio::spawn(run_with_status(cfg, rx, status_tx)) }
 }
 
 struct Slot {
-    cancel: Option<oneshot::Sender<()>>,
+    cancel: Option<oneshot::Sender<Stop>>,
     pid: Option<u32>,
+    reserved_mb: u64,
 }
 
 /// Everything waiting to reach the coordinator.
@@ -141,6 +197,10 @@ struct Worker {
     agent_paths: HashMap<String, PathBuf>,
     heartbeat: Duration,
     shutting_down: bool,
+    status: watch::Sender<Status>,
+    disk_used_mb: Arc<AtomicU64>,
+    sweeping: Arc<AtomicBool>,
+    last_sweep: Option<Instant>,
 }
 
 enum SessionEnd {
@@ -149,7 +209,25 @@ enum SessionEnd {
     Shutdown,
 }
 
-pub async fn run(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Control>) -> Result<()> {
+pub async fn run(cfg: WorkerConfig, ctl: mpsc::UnboundedReceiver<Control>) -> Result<()> {
+    let (status, _) = watch::channel(Status::default());
+    run_with_status(cfg, ctl, status).await
+}
+
+pub async fn run_with_status(
+    cfg: WorkerConfig,
+    ctl: mpsc::UnboundedReceiver<Control>,
+    status: watch::Sender<Status>,
+) -> Result<()> {
+    let result = run_inner(cfg, ctl, &status).await;
+    status.send_modify(|s| {
+        s.state = if result.is_ok() { "stopped".into() } else { "failed".into() };
+        s.error = result.as_ref().err().map(|e| format!("{e:#}"));
+    });
+    result
+}
+
+async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Control>, status: &watch::Sender<Status>) -> Result<()> {
     std::fs::create_dir_all(&cfg.data_dir).with_context(|| format!("cannot create {}", cfg.data_dir.display()))?;
     if let Ok(abs) = std::path::absolute(&cfg.data_dir) {
         cfg.data_dir = abs;
@@ -159,17 +237,27 @@ pub async fn run(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Control
         None => load_or_create(&cfg.data_dir.join("device-id"), weft_proto::new_id)?,
     };
 
+    status.send_modify(|s| {
+        s.device_id = Some(device_id.clone());
+        s.name = Some(cfg.name.clone().unwrap_or_else(hostname));
+    });
+
     if cfg.coordinator.is_none() {
         info!("looking for a coordinator on the LAN…");
+        status.send_modify(|s| s.state = "discovering".into());
         loop {
             if let Some(addr) = net::discover(Duration::from_secs(5)).await? {
                 info!(%addr, "found a coordinator");
                 cfg.coordinator = Some(addr);
                 break;
             }
+            if let Ok(Control::Shutdown) = ctl.try_recv() {
+                return Ok(());
+            }
         }
     }
     let addr = cfg.coordinator.clone().unwrap();
+    status.send_modify(|s| s.coordinator = Some(addr.clone()));
 
     let token_file = cfg.data_dir.join("token");
     if cfg.pair_only && cfg.pair_code.is_none() {
@@ -178,6 +266,7 @@ pub async fn run(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Control
     let token = match (&cfg.token, &cfg.pair_code) {
         (Some(t), _) => t.clone(),
         (None, Some(code)) => {
+            status.send_modify(|s| s.state = "pairing".into());
             let name = cfg.name.clone().unwrap_or_else(hostname);
             let t = net::pair(&addr, code, &name).await?;
             write_private(&token_file, &t)?;
@@ -248,6 +337,7 @@ pub async fn run(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Control
     });
 
     platform::acquire_wake_lock();
+    platform::set_total_memory_cap(cfg.sharing.mem_mb.map(platform::kernel_cap_mb));
     let (out_tx, out_rx) = mpsc::unbounded_channel();
     let mut w = Worker {
         cfg,
@@ -262,8 +352,13 @@ pub async fn run(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Control
         agent_paths,
         heartbeat: Duration::from_secs(2),
         shutting_down: false,
+        status: status.clone(),
+        disk_used_mb: Arc::new(AtomicU64::new(0)),
+        sweeping: Arc::new(AtomicBool::new(false)),
+        last_sweep: None,
     };
     platform::notify_status(0);
+    w.housekeeping();
 
     let result = w.connect_loop(&addr, &mut ctl).await;
     platform::release_wake_lock();
@@ -280,6 +375,7 @@ impl Worker {
             if self.shutting_down && self.jobs.is_empty() {
                 return Ok(());
             }
+            self.set_state("connecting");
             let end = match tokio_tungstenite::connect_async(url.as_str()).await {
                 Ok((ws, _)) => {
                     backoff = Duration::from_millis(500);
@@ -297,6 +393,7 @@ impl Worker {
                     self.offline(Duration::from_secs(2), ctl).await;
                     return Ok(());
                 }
+                SessionEnd::Offline(d) if d.is_zero() => continue,
                 SessionEnd::Offline(d) => d,
                 SessionEnd::Lost => {
                     let jitter = Duration::from_millis(weft_proto::now_ms() as u64 % 250);
@@ -305,6 +402,7 @@ impl Worker {
                     d
                 }
             };
+            self.set_state("offline");
             if self.offline(pause, ctl).await {
                 self.stop_all();
                 self.offline(Duration::from_secs(2), ctl).await;
@@ -318,16 +416,126 @@ impl Worker {
     async fn offline(&mut self, d: Duration, ctl: &mut mpsc::UnboundedReceiver<Control>) -> bool {
         let sleep = tokio::time::sleep(d);
         tokio::pin!(sleep);
+        let mut tick = tokio::time::interval(Duration::from_secs(1));
         loop {
             tokio::select! {
                 _ = &mut sleep => return false,
-                Some(m) = self.out_rx.recv() => self.track(m),
+                _ = tick.tick() => self.housekeeping(),
+                Some(m) = self.out_rx.recv() => {
+                    if let Some(id) = exited_id(&m) && let Some(s) = self.jobs.get_mut(&id) {
+                        // Keep the slot (the coordinator must hear the result)
+                        // but it no longer holds memory.
+                        s.pid = None;
+                    }
+                    self.track(m)
+                }
                 c = ctl.recv() => match c {
                     Some(Control::Shutdown) => { self.shutting_down = true; return true; }
+                    Some(Control::Reconfigure(s)) => { self.reconfigure(s); }
                     Some(Control::Disconnect(_)) => {}
                     None => {}
                 },
             }
+        }
+    }
+
+    fn set_state(&self, state: &str) {
+        self.status.send_if_modified(|s| {
+            let changed = s.state != state;
+            s.state = state.to_string();
+            changed
+        });
+    }
+
+    /// Apply new settings. Returns true if the coordinator must hear a new
+    /// device description (a reconnect, which running jobs survive).
+    fn reconfigure(&mut self, s: Settings) -> bool {
+        let mut reconnect = false;
+        if let Some(sharing) = s.sharing {
+            if sharing.mem_mb != self.cfg.sharing.mem_mb {
+                platform::set_total_memory_cap(sharing.mem_mb.map(platform::kernel_cap_mb));
+            }
+            info!(?sharing, "sharing settings changed");
+            self.cfg.sharing = sharing;
+            self.last_sweep = None;
+        }
+        if let Some(p) = s.policy {
+            self.cfg.policy = p;
+        }
+        if let Some(n) = s.max_jobs.map(|n| n.max(1))
+            && n != self.info.max_concurrent_jobs
+        {
+            self.cfg.max_jobs = n;
+            self.info.max_concurrent_jobs = n;
+            reconnect = true;
+        }
+        reconnect
+    }
+
+    /// The device's resources as the coordinator should see them: hardware
+    /// telemetry plus the owner's sharing limits.
+    fn resources(&mut self) -> Resources {
+        let jobs_mem = self.jobs_mem_mb();
+        let mut r = self.probe.resources(jobs_mem, &self.cfg.policy);
+        let s = &self.cfg.sharing;
+        r.share = Share { mem_mb: s.mem_mb, cpus: s.cpus, disk_mb: s.disk_mb, disk_used_mb: self.disk_used_mb.load(Ordering::Relaxed) };
+        if s.paused && r.accepting {
+            r.accepting = false;
+            r.not_accepting_reason = Some("sharing is paused".into());
+        }
+        self.status.send_modify(|st| {
+            st.running_jobs = self.jobs.len();
+            st.jobs_mem_mb = jobs_mem;
+            st.disk_used_mb = r.share.disk_used_mb;
+        });
+        r
+    }
+
+    /// Periodic upkeep, connected or not: keep jobs within the shared memory
+    /// and workspaces within the shared disk.
+    fn housekeeping(&mut self) {
+        self.enforce_memory_share();
+        let due = self.last_sweep.is_none_or(|t| t.elapsed() > Duration::from_secs(30));
+        if due && !self.sweeping.swap(true, Ordering::AcqRel) {
+            self.last_sweep = Some(Instant::now());
+            let root = self.cfg.data_dir.join("workspaces");
+            let running: HashSet<String> = self.jobs.keys().cloned().collect();
+            let (budget, keep) = (self.cfg.sharing.disk_mb, self.cfg.keep_workspaces);
+            let (used, busy) = (self.disk_used_mb.clone(), self.sweeping.clone());
+            tokio::task::spawn_blocking(move || {
+                let s = workspaces::sweep(&root, &running, budget, keep);
+                if s.removed > 0 {
+                    info!(removed = s.removed, freed_mb = s.freed_mb, used_mb = s.used_mb, "cleaned up old workspaces");
+                }
+                used.store(s.used_mb, Ordering::Relaxed);
+                busy.store(false, Ordering::Release);
+            });
+        }
+    }
+
+    /// If Weft's jobs together use more memory than the device shares, stop
+    /// the one furthest over its own reservation.
+    fn enforce_memory_share(&mut self) {
+        let Some(share) = self.cfg.sharing.mem_mb else { return };
+        let snap = self.procs.borrow().clone();
+        let usage: Vec<(JobId, u64, u64)> = self
+            .jobs
+            .iter()
+            .filter(|(_, s)| s.cancel.is_some())
+            .filter_map(|(id, s)| s.pid.map(|pid| (id.clone(), snap.tree_mem_mb(pid), s.reserved_mb)))
+            .collect();
+        let total: u64 = usage.iter().map(|u| u.1).sum();
+        if total <= share {
+            return;
+        }
+        let Some((victim, used, reserved)) =
+            usage.into_iter().max_by_key(|(_, used, reserved)| (used.saturating_sub(*reserved), *used))
+        else {
+            return;
+        };
+        warn!(job = %victim, used, reserved, total, share, "jobs are over the shared memory; stopping one");
+        if let Some(c) = self.jobs.get_mut(&victim).and_then(|s| s.cancel.take()) {
+            let _ = c.send(Stop::OverShare { used_mb: total, share_mb: share });
         }
     }
 
@@ -343,7 +551,7 @@ impl Worker {
     fn stop_all(&mut self) {
         for slot in self.jobs.values_mut() {
             if let Some(c) = slot.cancel.take() {
-                let _ = c.send(());
+                let _ = c.send(Stop::Cancel);
             }
         }
     }
@@ -360,7 +568,7 @@ impl Worker {
             + Unpin,
     {
         let (mut sink, mut stream) = ws.split();
-        let resources = self.probe.resources(self.jobs_mem_mb(), &self.cfg.policy);
+        let resources = self.resources();
         let hello = WorkerMsg::Hello {
             protocol: PROTOCOL_VERSION,
             token: self.token.clone(),
@@ -387,6 +595,7 @@ impl Worker {
             _ => return Ok(SessionEnd::Lost),
         }
         info!(running = self.jobs.len(), queued = self.outbox.q.len(), "connected to the coordinator");
+        self.set_state("connected");
 
         // Deliver what piled up while offline, in order. The Hello listed
         // jobs whose results are in here, so the coordinator still owns them.
@@ -407,7 +616,8 @@ impl Worker {
         loop {
             tokio::select! {
                 _ = tick.tick() => {
-                    let resources = self.probe.resources(self.jobs_mem_mb(), &self.cfg.policy);
+                    self.housekeeping();
+                    let resources = self.resources();
                     let m = WorkerMsg::Telemetry { resources, running_jobs: self.jobs.keys().cloned().collect() };
                     if sink.send(text(&m)).await.is_err() { return Ok(SessionEnd::Lost); }
                 }
@@ -447,6 +657,16 @@ impl Worker {
                         let _ = sink.close().await;
                         return Ok(SessionEnd::Offline(d));
                     }
+                    Some(Control::Reconfigure(s)) => {
+                        if self.reconfigure(s) {
+                            let _ = sink.close().await;
+                            return Ok(SessionEnd::Offline(Duration::ZERO));
+                        }
+                        // Let the coordinator see the new limits right away.
+                        let resources = self.resources();
+                        let m = WorkerMsg::Telemetry { resources, running_jobs: self.jobs.keys().cloned().collect() };
+                        if sink.send(text(&m)).await.is_err() { return Ok(SessionEnd::Lost); }
+                    }
                     Some(Control::Shutdown) => {
                         self.shutting_down = true;
                         return Ok(SessionEnd::Shutdown);
@@ -465,7 +685,10 @@ impl Worker {
                 }
                 info!(job = %job_id, attempt, what = %spec.kind.summary(), "starting job");
                 let (cancel_tx, cancel_rx) = oneshot::channel();
-                self.jobs.insert(job_id.clone(), Slot { cancel: Some(cancel_tx), pid: None });
+                self.jobs.insert(
+                    job_id.clone(),
+                    Slot { cancel: Some(cancel_tx), pid: None, reserved_mb: spec.resources.mem_mb },
+                );
                 platform::notify_status(self.jobs.len());
                 let ctx = ExecCtx {
                     data_dir: self.cfg.data_dir.clone(),
@@ -485,7 +708,7 @@ impl Worker {
             CoordMsg::CancelJob { job_id } | CoordMsg::DropJob { job_id } => {
                 if let Some(c) = self.jobs.get_mut(&job_id).and_then(|s| s.cancel.take()) {
                     info!(job = %job_id, "stopping job");
-                    let _ = c.send(());
+                    let _ = c.send(Stop::Cancel);
                 }
                 None
             }
@@ -499,6 +722,9 @@ impl Worker {
         }
         if self.jobs.len() as u32 >= self.info.max_concurrent_jobs {
             return Some("at its job limit".into());
+        }
+        if self.cfg.sharing.paused {
+            return Some("sharing is paused".into());
         }
         if !self.info.backends.contains(&spec.backend) {
             return Some(format!("no {:?} backend", spec.backend).to_lowercase());

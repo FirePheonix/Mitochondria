@@ -197,7 +197,7 @@ fn read_battery() -> Option<Battery> {
         let text = String::from_utf8_lossy(&out.stdout);
         let line = text.lines().find(|l| l.contains('%'))?;
         let pct = line.split('%').next()?.rsplit(|c: char| !c.is_ascii_digit()).next()?.parse().ok()?;
-        return Some(Battery { percent: pct, charging: !line.contains("discharging") });
+        Some(Battery { percent: pct, charging: !line.contains("discharging") })
     }
     #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {

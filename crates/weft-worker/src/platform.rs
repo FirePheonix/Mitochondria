@@ -113,33 +113,169 @@ pub fn prepare(cmd: &mut tokio::process::Command) {
     }
 }
 
-/// Tie a spawned job to the worker's lifetime. On Windows every job joins one
-/// kill-on-close Job Object, so if the worker process dies for any reason the
-/// kernel ends all of its jobs' processes too.
-pub fn adopt(child: &tokio::process::Child) {
+/// The hard memory cap the kernel enforces for a job whose nominal limit is
+/// `limit_mb`. The worker's once-a-second sampler stops a job at its nominal
+/// limit; the kernel cap sits a little above it and catches spikes faster
+/// than the sampler can see them.
+pub fn kernel_cap_mb(limit_mb: u64) -> u64 {
+    limit_mb + (limit_mb / 4).max(128)
+}
+
+/// A job's hold on its processes, from spawn until it is reported finished.
+///
+/// On Windows each job gets its own kill-on-close Job Object, nested inside
+/// the worker's one: the kernel caps its memory (when the job has a limit),
+/// and ending the job ends every process it started. On Linux the job leads
+/// its own process group, optionally inside a systemd scope with `MemoryMax`.
+pub struct JobGuard {
+    pid: u32,
+    cap_mb: Option<u64>,
+    /// Running inside a cgroup-limited systemd scope (Linux).
+    scoped: bool,
     #[cfg(windows)]
-    {
-        if let (Some(job), Some(handle)) = (winjob::get(), child.raw_handle()) {
+    job: Option<winjob::Owned>,
+}
+
+impl JobGuard {
+    /// Did the job die because it hit its kernel memory cap?
+    pub fn hit_kernel_limit(&self, exit_code: Option<i32>, peak_rss_mb: u64) -> bool {
+        let Some(cap) = self.cap_mb else { return false };
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            let _ = (exit_code, peak_rss_mb);
+            return job.peak_commit_mb() + 4 >= cap;
+        }
+        // The cgroup OOM killer sends SIGKILL (no exit code); the last sample
+        // before it was close to the cap.
+        self.scoped && exit_code.is_none() && peak_rss_mb * 10 >= cap * 7
+    }
+
+    /// Has the kernel already refused the job memory at its cap? (Windows
+    /// can tell while the process is still alive; Linux only after the OOM
+    /// killer has acted.)
+    pub fn kernel_refused(&self) -> bool {
+        #[cfg(windows)]
+        if let (Some(job), Some(cap)) = (&self.job, self.cap_mb) {
+            return job.peak_commit_mb() + 4 >= cap;
+        }
+        false
+    }
+
+    /// End every process the job started that is still running (a job's
+    /// background processes do not outlive it).
+    pub fn end(&self) {
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            job.terminate();
+        }
+        #[cfg(unix)]
+        if self.pid != 0 {
             unsafe {
-                windows_sys::Win32::System::JobObjects::AssignProcessToJobObject(job, handle as _);
+                libc::kill(-(self.pid as i32), libc::SIGKILL);
             }
         }
+        let _ = self.pid;
+    }
+}
+
+/// Tie a spawned job to the worker's lifetime and give it its own kernel
+/// container. On Windows every job joins the worker's kill-on-close Job
+/// Object, so if the worker dies for any reason the kernel ends all of its
+/// jobs' processes too (Linux and Android get the same from `PDEATHSIG`).
+pub fn adopt(child: &tokio::process::Child, cap_mb: Option<u64>, scoped: bool) -> JobGuard {
+    let pid = child.id().unwrap_or(0);
+    #[cfg(windows)]
+    {
+        let mut job = None;
+        if let Some(handle) = child.raw_handle() {
+            unsafe {
+                if let Some(worker_job) = winjob::get() {
+                    windows_sys::Win32::System::JobObjects::AssignProcessToJobObject(worker_job, handle as _);
+                }
+                // Nested inside the worker's job (Windows 8+).
+                job = winjob::Owned::new(cap_mb).filter(|j| j.assign(handle as _));
+            }
+        }
+        JobGuard { pid, cap_mb: if job.is_some() { cap_mb } else { None }, scoped, job }
     }
     #[cfg(not(windows))]
     {
         let _ = child;
+        JobGuard { pid, cap_mb: if scoped { cap_mb } else { None }, scoped }
     }
+}
+
+/// Cap the memory of all of Weft's jobs together, in the kernel (Windows).
+/// Elsewhere the worker enforces the share by sampling.
+pub fn set_total_memory_cap(cap_mb: Option<u64>) {
+    #[cfg(windows)]
+    winjob::set_worker_cap(cap_mb);
+    #[cfg(not(windows))]
+    let _ = cap_mb;
+}
+
+/// Run `cmd` inside a systemd user scope with a cgroup memory limit, when
+/// this is a Linux desktop with a systemd user session. Returns the command
+/// to run and whether it was wrapped.
+pub fn memory_scope(cmd: tokio::process::Command, cap_mb: u64) -> (tokio::process::Command, bool) {
+    #[cfg(target_os = "linux")]
+    {
+        if !is_termux() && systemd_scopes_available() {
+            let std = cmd.as_std();
+            let args = scope_args(cap_mb, std.get_program(), std.get_args());
+            let mut wrapped = tokio::process::Command::new("systemd-run");
+            wrapped.args(args);
+            return (wrapped, true);
+        }
+    }
+    let _ = cap_mb;
+    (cmd, false)
+}
+
+/// `systemd-run` arguments that run a program in a memory-limited scope. The
+/// scope execs the program in place, so it stays the worker's child with the
+/// same pid and process group.
+pub fn scope_args<'a>(
+    cap_mb: u64,
+    program: &'a std::ffi::OsStr,
+    args: impl Iterator<Item = &'a std::ffi::OsStr>,
+) -> Vec<std::ffi::OsString> {
+    let mut v: Vec<std::ffi::OsString> = ["--user", "--scope", "--quiet", "--collect", "-p"].iter().map(Into::into).collect();
+    v.push(format!("MemoryMax={cap_mb}M").into());
+    v.push("-p".into());
+    v.push("MemorySwapMax=0".into());
+    v.push("--".into());
+    v.push(program.to_os_string());
+    v.extend(args.map(|a| a.to_os_string()));
+    v
+}
+
+#[cfg(target_os = "linux")]
+fn systemd_scopes_available() -> bool {
+    static OK: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *OK.get_or_init(|| {
+        which("systemd-run").is_some()
+            && std::process::Command::new("systemd-run")
+                .args(["--user", "--scope", "--quiet", "--collect", "-p", "MemoryMax=64M", "--", "true"])
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                .status()
+                .is_ok_and(|s| s.success())
+    })
 }
 
 #[cfg(windows)]
 mod winjob {
     use std::sync::OnceLock;
 
-    use windows_sys::Win32::Foundation::HANDLE;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
     use windows_sys::Win32::System::JobObjects::{
-        CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-        JobObjectExtendedLimitInformation, SetInformationJobObject,
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_JOB_MEMORY, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, QueryInformationJobObject,
+        SetInformationJobObject, TerminateJobObject,
     };
+
+    const MB: usize = 1024 * 1024;
 
     struct Job(HANDLE);
     unsafe impl Send for Job {}
@@ -147,24 +283,92 @@ mod winjob {
 
     static JOB: OnceLock<Option<Job>> = OnceLock::new();
 
+    unsafe fn set_limits(h: HANDLE, cap_mb: Option<u64>) -> bool {
+        unsafe {
+            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            if let Some(cap) = cap_mb {
+                info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_JOB_MEMORY;
+                info.JobMemoryLimit = cap as usize * MB;
+            }
+            SetInformationJobObject(
+                h,
+                JobObjectExtendedLimitInformation,
+                &info as *const _ as *const _,
+                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+            ) != 0
+        }
+    }
+
+    /// The worker's own job: every job process is in it.
     pub fn get() -> Option<HANDLE> {
         JOB.get_or_init(|| unsafe {
             let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
             if h.is_null() {
                 return None;
             }
-            let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
-            let ok = SetInformationJobObject(
-                h,
-                JobObjectExtendedLimitInformation,
-                &info as *const _ as *const _,
-                std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
-            );
-            (ok != 0).then_some(Job(h))
+            set_limits(h, None).then_some(Job(h))
         })
         .as_ref()
         .map(|j| j.0)
+    }
+
+    pub fn set_worker_cap(cap_mb: Option<u64>) {
+        if let Some(h) = get() {
+            unsafe {
+                set_limits(h, cap_mb);
+            }
+        }
+    }
+
+    /// One job's own Job Object; closing it ends the job's processes.
+    pub struct Owned(HANDLE);
+    unsafe impl Send for Owned {}
+    unsafe impl Sync for Owned {}
+
+    impl Owned {
+        pub fn new(cap_mb: Option<u64>) -> Option<Owned> {
+            unsafe {
+                let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if h.is_null() {
+                    return None;
+                }
+                let job = Owned(h);
+                set_limits(h, cap_mb).then_some(job)
+            }
+        }
+
+        pub fn assign(&self, process: HANDLE) -> bool {
+            unsafe { AssignProcessToJobObject(self.0, process) != 0 }
+        }
+
+        pub fn peak_commit_mb(&self) -> u64 {
+            unsafe {
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                let ok = QueryInformationJobObject(
+                    self.0,
+                    JobObjectExtendedLimitInformation,
+                    &mut info as *mut _ as *mut _,
+                    std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32,
+                    std::ptr::null_mut(),
+                );
+                if ok == 0 { 0 } else { (info.PeakJobMemoryUsed / MB) as u64 }
+            }
+        }
+
+        pub fn terminate(&self) {
+            unsafe {
+                TerminateJobObject(self.0, 1);
+            }
+        }
+    }
+
+    impl Drop for Owned {
+        fn drop(&mut self) {
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
     }
 }
 
@@ -228,6 +432,19 @@ mod tests {
         assert_eq!(default_reserve_mb(Platform::Android, 3000), 1536);
         assert_eq!(default_reserve_mb(Platform::Linux, 16384), 2048);
         assert_eq!(default_reserve_mb(Platform::Linux, 2048), 512);
+    }
+
+    #[test]
+    fn scope_wraps_the_program_unchanged() {
+        use std::ffi::OsStr;
+        let a = scope_args(1280, OsStr::new("node"), [OsStr::new("app.js"), OsStr::new("--x")].into_iter());
+        let s: Vec<String> = a.iter().map(|x| x.to_string_lossy().into_owned()).collect();
+        assert_eq!(
+            s.join(" "),
+            "--user --scope --quiet --collect -p MemoryMax=1280M -p MemorySwapMax=0 -- node app.js --x"
+        );
+        assert_eq!(kernel_cap_mb(400), 528);
+        assert_eq!(kernel_cap_mb(4000), 5000);
     }
 
     #[test]
