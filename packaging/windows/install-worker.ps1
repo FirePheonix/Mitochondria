@@ -1,0 +1,45 @@
+# Run the Weft worker in the background on Windows: a Scheduled Task that
+# starts at logon as you (so agents see your logins and PATH), hidden, and
+# restarts on failure.
+#
+#   cargo build --release -p weft-worker
+#   .\packaging\windows\install-worker.ps1 -Coordinator 192.168.1.20:7070 -Pair 123456
+#   .\packaging\windows\install-worker.ps1 -Uninstall
+param(
+    [string]$Coordinator,
+    [string]$Pair,
+    [int]$MaxJobs = 4,
+    [switch]$Uninstall
+)
+$ErrorActionPreference = "Stop"
+$name = "Weft Worker"
+$dir = Join-Path $env:LOCALAPPDATA "Weft"
+$exe = Join-Path $dir "weft-worker.exe"
+
+if ($Uninstall) {
+    Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
+    "Removed the '$name' task. State in $env:USERPROFILE\.weft\worker is kept."
+    return
+}
+
+$built = Join-Path $PSScriptRoot "..\..\target\release\weft-worker.exe"
+if (-not (Test-Path $built)) { throw "Build first: cargo build --release -p weft-worker" }
+New-Item -ItemType Directory -Force $dir | Out-Null
+Copy-Item $built $exe -Force
+
+$workerArgs = @("--max-jobs", "$MaxJobs")
+if ($Coordinator) { $workerArgs += @("--coordinator", $Coordinator) }
+if ($Pair) {
+    # Pair once in the foreground so the token is saved before the task starts.
+    & $exe @workerArgs --pair $Pair --pair-only
+    if ($LASTEXITCODE -ne 0) { throw "Pairing failed; check the code and address." }
+}
+
+$action = New-ScheduledTaskAction -Execute $exe -Argument ($workerArgs -join " ")
+$trigger = New-ScheduledTaskTrigger -AtLogOn -User $env:USERNAME
+$settings = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries `
+    -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit (New-TimeSpan -Seconds 0) -Hidden
+Register-ScheduledTask -TaskName $name -Action $action -Trigger $trigger -Settings $settings -Force | Out-Null
+Start-ScheduledTask -TaskName $name
+"Installed and started '$name' ($exe $($workerArgs -join ' '))."

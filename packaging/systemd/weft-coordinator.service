@@ -1,0 +1,24 @@
+# systemd user service for the Weft coordinator.
+#
+#   install -Dm755 target/release/weft-coordinator ~/.local/bin/weft-coordinator
+#   install -Dm644 packaging/systemd/weft-coordinator.service ~/.config/systemd/user/
+#   systemctl --user enable --now weft-coordinator
+#   journalctl --user -u weft-coordinator    # shows the admin token and a pairing code
+#
+# Listens on 0.0.0.0:7070. On a machine with Tailscale, other devices reach it
+# at its 100.x address or MagicDNS name from any network.
+
+[Unit]
+Description=Weft coordinator
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/weft-coordinator --listen 0.0.0.0:7070
+Environment=RUST_LOG=info
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=default.target
