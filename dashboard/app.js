@@ -113,7 +113,7 @@ function devState(d) {
 function platformIcon(p) {
   return { android: "phone", macos: "apple", windows: "laptop", linux: "server" }[p] || "monitor";
 }
-const ACTIVE = new Set(["assigned", "running", "orphaned"]);
+const ACTIVE = new Set(["assigned", "running", "paused", "orphaned"]);
 const FAILED = new Set(["failed", "timed_out", "memory_exceeded", "cancelled"]);
 function jobGroup(j) {
   if (ACTIVE.has(j.state)) return "running";
@@ -136,6 +136,7 @@ function jobStatus(j) {
     case "running": return ["blue spin", "loader"];
     case "assigned": return ["blue spin", "loader"];
     case "orphaned": return ["amber", "unplug"];
+    case "paused": return ["amber", "clock"];
     case "queued": return ["grey", "clock"];
     case "succeeded": return ["green", "check"];
     case "cancelled": return ["grey", "xcircle"];
@@ -386,6 +387,7 @@ function jobDetail(j) {
     </div></div></div>
     <div class="d-foot">
       <button class="btn" data-action="rerun">${icon("rerun")} Run again</button>
+      ${j.state === "paused" ? `<button class="btn" data-action="resume">Resume</button>` : `<button class="btn" data-action="pause" ${j.state === "running" ? "" : "disabled"}>Pause</button>`}
       <button class="btn danger" data-action="cancel" ${j.state === "queued" || running ? "" : "disabled"}>Cancel</button>
     </div>`;
 }
@@ -594,6 +596,10 @@ document.addEventListener("click", async (e) => {
     } else if (a === "cancel") {
       const j = await api(`/api/jobs/${S.sel.id}/cancel`, { method: "POST", body: "{}" });
       S.jobs.set(j.id, j); render();
+    } else if (a === "pause" || a === "resume") {
+      const j = await api(`/api/jobs/${S.sel.id}/${a}`, { method: "POST", body: "{}" });
+      S.jobs.set(j.id, j); render();
+      toast(a === "pause" ? "Pausing… the job keeps its memory and frees its CPU" : "Resuming…");
     } else if (a === "rerun") {
       const old = S.jobs.get(S.sel.id);
       const j = await api("/api/jobs", { method: "POST", body: JSON.stringify(old.spec) });
