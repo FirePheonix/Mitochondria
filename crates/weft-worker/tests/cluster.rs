@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use weft_coordinator::{Config, Coordinator, spawn_local};
 use weft_proto::{AgentRequest, Job, JobKind, JobSpec, JobState, Platform, Stream};
 use weft_worker::telemetry::{Policy, Simulation};
-use weft_worker::{Control, WorkerConfig, WorkerHandle};
+use weft_worker::{Control, Settings, Sharing, WorkerConfig, WorkerHandle};
 
 const TOKEN: &str = "test-token-0123456789";
 const STRESS: &str = env!("CARGO_BIN_EXE_weft-worker");
@@ -97,6 +97,113 @@ fn stress(mb: u64, secs: u64, reserve_mb: u64) -> JobSpec {
     });
     s.resources.mem_mb = reserve_mb;
     s
+}
+
+fn ramp(mut s: JobSpec, secs: u64) -> JobSpec {
+    if let JobKind::Command { args, .. } = &mut s.kind {
+        args.extend(["--ramp-secs".into(), secs.to_string()]);
+    }
+    s
+}
+
+fn all_logs(k: &Cluster, id: &str) -> String {
+    k.c.logs(id, None, 10_000).unwrap().into_iter().map(|c| c.data).collect()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn honours_what_each_device_shares_and_applies_changes_live() {
+    let mut k = cluster(30_000).await;
+    // "big" has the most memory but its owner shares only 600 MB; "small"
+    // shares all of its 1400 MB.
+    let mut big = k.device("big", 4000);
+    big.sharing.mem_mb = Some(600);
+    let small = k.device("small", 1400);
+    let w_big = k.start(big).await;
+    let w_small = k.start(small).await;
+    let c = k.c.clone();
+    wait("share reported", 5, || c.device("big").is_some_and(|d| d.resources.share.mem_mb == Some(600))).await;
+    assert_eq!(k.c.device("big").unwrap().schedulable_mb, 600);
+
+    // Three 500 MB jobs: two fit on "small", only one within big's share.
+    let jobs: Vec<Job> = (0..3).map(|_| k.c.submit(stress(1, 8, 500)).unwrap()).collect();
+    let mut on: HashMap<String, usize> = HashMap::new();
+    for j in &jobs {
+        *on.entry(k.state(&j.id, JobState::Running, 15).await.device_id.unwrap()).or_default() += 1;
+    }
+    assert_eq!((on.get("dev-small"), on.get("dev-big")), (Some(&2), Some(&1)), "{on:?}");
+    let fourth = k.c.submit(stress(1, 2, 500)).unwrap();
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let waiting = k.c.job(&fourth.id).unwrap();
+    assert_eq!(waiting.state, JobState::Queued);
+    assert!(waiting.pending_reason.as_deref().unwrap_or("").contains("waiting for 500 MB"), "{waiting:?}");
+
+    // The owner moves big's slider to 2 GB: the waiting job goes there now.
+    let more = Sharing { mem_mb: Some(2000), ..Default::default() };
+    w_big.ctl.send(Control::Reconfigure(Settings { sharing: Some(more), ..Default::default() })).unwrap();
+    let placed = k.state(&fourth.id, JobState::Running, 10).await;
+    assert_eq!(placed.device_id.as_deref(), Some("dev-big"));
+
+    // Pausing sharing on "small": new work for it waits, and says why.
+    let paused = Sharing { paused: true, ..Default::default() };
+    w_small.ctl.send(Control::Reconfigure(Settings { sharing: Some(paused), ..Default::default() })).unwrap();
+    wait("small paused", 5, || c.device("small").is_some_and(|d| !d.resources.accepting)).await;
+    let mut pinned = stress(1, 1, 100);
+    pinned.placement.device = Some("small".into());
+    let pinned = k.c.submit(pinned).unwrap();
+    tokio::time::sleep(Duration::from_millis(600)).await;
+    let p = k.c.job(&pinned.id).unwrap();
+    assert!(p.pending_reason.as_deref().unwrap_or("").contains("sharing is paused"), "{p:?}");
+    w_small.ctl.send(Control::Reconfigure(Settings { sharing: Some(Sharing::default()), ..Default::default() })).unwrap();
+    assert_eq!(k.finished(&pinned.id, 20).await.state, JobState::Succeeded);
+
+    // Fewer job slots is a new device description: the worker reconnects,
+    // and its running jobs carry on.
+    w_big.ctl.send(Control::Reconfigure(Settings { max_jobs: Some(1), ..Default::default() })).unwrap();
+    wait("slots updated", 10, || c.device("big").is_some_and(|d| d.online && d.info.max_concurrent_jobs == 1)).await;
+    for j in jobs.iter().chain([&fourth]) {
+        assert_eq!(k.finished(&j.id, 30).await.state, JobState::Succeeded);
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn stops_the_job_that_pushes_a_device_over_its_share() {
+    let mut k = cluster(30_000).await;
+    let mut cfg = k.device("box", 4000);
+    cfg.sharing.mem_mb = Some(300);
+    let _w = k.start(cfg).await;
+
+    // Both reserve 100 MB. One stays within it; the other keeps growing.
+    let calm = k.c.submit(stress(40, 20, 100)).unwrap();
+    k.state(&calm.id, JobState::Running, 10).await;
+    let greedy = k.c.submit(ramp(stress(400, 20, 100), 8)).unwrap();
+
+    let g = k.finished(&greedy.id, 30).await;
+    assert_eq!(g.state, JobState::MemoryExceeded, "{g:?}");
+    assert!(all_logs(&k, &greedy.id).contains("over the 300 MB this device shares"));
+    // The well-behaved job is untouched.
+    assert_eq!(k.c.job(&calm.id).unwrap().state, JobState::Running);
+    k.c.cancel(&calm.id).unwrap();
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_kernel_caps_a_sudden_memory_spike() {
+    let mut k = cluster(30_000).await;
+    let cfg = k.device("box", 4000);
+    let _w = k.start(cfg).await;
+
+    // Grabs 900 MB at once, far over its 150 MB limit, faster than the
+    // once-a-second sampler can react. On Windows the job's own Job Object
+    // stops it at 278 MB; elsewhere the sampler stops it a moment later.
+    let mut spike = stress(900, 30, 100);
+    spike.limits.max_mem_mb = Some(150);
+    let spike = k.c.submit(spike).unwrap();
+    let done = k.finished(&spike.id, 30).await;
+    assert_eq!(done.state, JobState::MemoryExceeded, "{done:?}");
+    if cfg!(windows) {
+        let logs = all_logs(&k, &spike.id);
+        assert!(logs.contains("kernel memory cap of 278 MB"), "{logs}");
+        assert!(!logs.contains("holding 900 MB"), "{logs}");
+    }
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
