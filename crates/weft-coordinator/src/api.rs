@@ -1,0 +1,297 @@
+//! HTTP API, live event stream, worker WebSocket and the embedded dashboard.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use axum::extract::ws::{Message, WebSocket, WebSocketUpgrade};
+use axum::extract::{Path, Query, Request, State};
+use axum::http::{HeaderMap, StatusCode, header};
+use axum::middleware::{self, Next};
+use axum::response::{Html, IntoResponse, Response};
+use axum::routing::{get, post};
+use axum::{Json, Router};
+use futures_util::{SinkExt, StreamExt};
+use serde::Deserialize;
+use serde_json::json;
+use tokio::sync::{broadcast, mpsc};
+use tracing::{debug, warn};
+use weft_proto::{AgentRequest, CoordMsg, Event, JobSpec, JobState, PairRequest, PairResponse, WorkerMsg};
+
+use crate::state::Coordinator;
+
+type Shared = Arc<Coordinator>;
+
+pub struct ApiError(StatusCode, String);
+
+impl IntoResponse for ApiError {
+    fn into_response(self) -> Response {
+        (self.0, Json(json!({ "error": self.1 }))).into_response()
+    }
+}
+
+fn bad(e: impl std::fmt::Display) -> ApiError {
+    ApiError(StatusCode::BAD_REQUEST, e.to_string())
+}
+
+fn not_found(what: &str) -> ApiError {
+    ApiError(StatusCode::NOT_FOUND, format!("no such {what}"))
+}
+
+type ApiResult<T> = Result<Json<T>, ApiError>;
+
+pub fn router(c: Shared) -> Router {
+    let protected = Router::new()
+        .route("/api/cluster", get(cluster))
+        .route("/api/devices", get(devices))
+        .route("/api/devices/{id}", get(device).delete(forget_device))
+        .route("/api/devices/{id}/drain", post(drain))
+        .route("/api/jobs", get(list_jobs).post(submit))
+        .route("/api/jobs/{id}", get(job))
+        .route("/api/jobs/{id}/cancel", post(cancel))
+        .route("/api/jobs/{id}/logs", get(logs))
+        .route("/api/agents", post(spawn_agent))
+        .route("/api/pair/code", post(new_pairing_code))
+        .route("/api/events", get(events))
+        .route_layer(middleware::from_fn_with_state(c.clone(), auth));
+
+    Router::new()
+        .merge(protected)
+        .route("/api/health", get(health))
+        .route("/api/pair", post(pair))
+        .route("/ws/worker", get(worker_ws))
+        .route("/", get(dashboard))
+        .route("/app.js", get(dashboard_js))
+        .route("/app.css", get(dashboard_css))
+        .with_state(c)
+}
+
+// ----- auth ----------------------------------------------------------------
+
+#[derive(Deserialize)]
+struct TokenQuery {
+    token: Option<String>,
+}
+
+async fn auth(State(c): State<Shared>, Query(q): Query<TokenQuery>, headers: HeaderMap, req: Request, next: Next) -> Response {
+    let bearer = headers
+        .get(header::AUTHORIZATION)
+        .and_then(|v| v.to_str().ok())
+        .and_then(|v| v.strip_prefix("Bearer "))
+        .map(str::to_string);
+    match bearer.or(q.token) {
+        Some(t) if c.check_token(t.trim()) => next.run(req).await,
+        _ => ApiError(StatusCode::UNAUTHORIZED, "missing or invalid token".into()).into_response(),
+    }
+}
+
+// ----- handlers ----------------------------------------------------------------
+
+async fn health() -> Json<serde_json::Value> {
+    Json(json!({ "ok": true, "service": "weft-coordinator", "version": env!("CARGO_PKG_VERSION") }))
+}
+
+async fn pair(State(c): State<Shared>, Json(req): Json<PairRequest>) -> ApiResult<PairResponse> {
+    let name = req.client_name.unwrap_or_else(|| "client".into());
+    let token = c.pair(&req.code, &name).map_err(|e| ApiError(StatusCode::FORBIDDEN, e.to_string()))?;
+    Ok(Json(PairResponse { token }))
+}
+
+async fn new_pairing_code(State(c): State<Shared>) -> Json<serde_json::Value> {
+    let (code, expires_ms) = c.new_pairing_code();
+    Json(json!({ "code": code, "expires_ms": expires_ms }))
+}
+
+async fn cluster(State(c): State<Shared>) -> Json<weft_proto::ClusterSummary> {
+    Json(c.summary())
+}
+
+async fn devices(State(c): State<Shared>) -> Json<Vec<weft_proto::DeviceView>> {
+    Json(c.devices())
+}
+
+async fn device(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<weft_proto::DeviceView> {
+    c.device(&id).map(Json).ok_or_else(|| not_found("device"))
+}
+
+async fn forget_device(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<serde_json::Value> {
+    c.forget_device(&id).map_err(bad)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
+struct DrainBody {
+    #[serde(default = "yes")]
+    drain: bool,
+}
+
+fn yes() -> bool {
+    true
+}
+
+async fn drain(State(c): State<Shared>, Path(id): Path<String>, body: Option<Json<DrainBody>>) -> ApiResult<weft_proto::DeviceView> {
+    let drain = body.map(|b| b.drain).unwrap_or(true);
+    c.set_draining(&id, drain).map(Json).map_err(bad)
+}
+
+#[derive(Deserialize)]
+struct JobsQuery {
+    state: Option<String>,
+    limit: Option<usize>,
+}
+
+async fn list_jobs(State(c): State<Shared>, Query(q): Query<JobsQuery>) -> ApiResult<Vec<weft_proto::Job>> {
+    let state = match q.state.as_deref() {
+        None | Some("") => None,
+        Some(s) => Some(JobState::parse(s).ok_or_else(|| bad(format!("unknown state {s}")))?),
+    };
+    Ok(Json(c.jobs(state, q.limit.unwrap_or(200).min(5000))))
+}
+
+async fn submit(State(c): State<Shared>, Json(spec): Json<JobSpec>) -> ApiResult<weft_proto::Job> {
+    c.submit(spec).map(Json).map_err(bad)
+}
+
+async fn spawn_agent(State(c): State<Shared>, Json(req): Json<AgentRequest>) -> ApiResult<weft_proto::Job> {
+    c.submit(req.into_spec()).map(Json).map_err(bad)
+}
+
+async fn job(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<weft_proto::Job> {
+    c.job(&id).map(Json).ok_or_else(|| not_found("job"))
+}
+
+async fn cancel(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<weft_proto::Job> {
+    c.cancel(&id).map(Json).map_err(|e| ApiError(StatusCode::NOT_FOUND, e.to_string()))
+}
+
+#[derive(Deserialize)]
+struct LogsQuery {
+    after: Option<u64>,
+    limit: Option<usize>,
+}
+
+async fn logs(State(c): State<Shared>, Path(id): Path<String>, Query(q): Query<LogsQuery>) -> ApiResult<Vec<weft_proto::LogChunk>> {
+    if c.job(&id).is_none() {
+        return Err(not_found("job"));
+    }
+    c.logs(&id, q.after, q.limit.unwrap_or(1000).min(10_000)).map(Json).map_err(bad)
+}
+
+// ----- live events -----------------------------------------------------------
+
+#[derive(Deserialize)]
+struct EventsQuery {
+    /// Only events about this job.
+    job: Option<String>,
+}
+
+async fn events(State(c): State<Shared>, Query(q): Query<EventsQuery>, ws: WebSocketUpgrade) -> Response {
+    let rx = c.subscribe();
+    ws.on_upgrade(move |socket| pump_events(socket, rx, q.job))
+}
+
+async fn pump_events(mut socket: WebSocket, mut rx: broadcast::Receiver<Event>, job: Option<String>) {
+    loop {
+        tokio::select! {
+            ev = rx.recv() => match ev {
+                Ok(ev) => {
+                    if let Some(want) = &job {
+                        let about = match &ev {
+                            Event::Job { job } => &job.id,
+                            Event::Log { job_id, .. } => job_id,
+                            Event::Device { .. } => continue,
+                        };
+                        if about != want { continue; }
+                    }
+                    let Ok(text) = serde_json::to_string(&ev) else { continue };
+                    if socket.send(Message::Text(text.into())).await.is_err() { return; }
+                }
+                Err(broadcast::error::RecvError::Lagged(n)) => {
+                    let note = json!({ "type": "lagged", "missed": n }).to_string();
+                    if socket.send(Message::Text(note.into())).await.is_err() { return; }
+                }
+                Err(broadcast::error::RecvError::Closed) => return,
+            },
+            msg = socket.recv() => match msg {
+                Some(Ok(Message::Close(_))) | None | Some(Err(_)) => return,
+                _ => {}
+            },
+        }
+    }
+}
+
+// ----- workers -----------------------------------------------------------------
+
+async fn worker_ws(State(c): State<Shared>, ws: WebSocketUpgrade) -> Response {
+    ws.max_message_size(16 << 20).on_upgrade(move |socket| worker_session(c, socket))
+}
+
+async fn worker_session(c: Shared, socket: WebSocket) {
+    let (mut sink, mut stream) = socket.split();
+
+    let hello = match tokio::time::timeout(Duration::from_secs(10), stream.next()).await {
+        Ok(Some(Ok(Message::Text(t)))) => match serde_json::from_str::<WorkerMsg>(&t) {
+            Ok(m) => m,
+            Err(e) => {
+                warn!(error = %e, "bad hello from worker");
+                return;
+            }
+        },
+        _ => return,
+    };
+
+    let (tx, mut rx) = mpsc::unbounded_channel::<CoordMsg>();
+    let (device_id, conn_id) = match c.worker_connected(hello, tx) {
+        Ok(v) => v,
+        Err(refusal) => {
+            warn!(reason = %refusal.0, "refused worker");
+            let msg = serde_json::to_string(&CoordMsg::Refused { reason: refusal.0 }).unwrap_or_default();
+            let _ = sink.send(Message::Text(msg.into())).await;
+            let _ = sink.close().await;
+            return;
+        }
+    };
+
+    let writer = tokio::spawn(async move {
+        while let Some(msg) = rx.recv().await {
+            let last = matches!(msg, CoordMsg::Refused { .. });
+            let Ok(text) = serde_json::to_string(&msg) else { continue };
+            if sink.send(Message::Text(text.into())).await.is_err() {
+                break;
+            }
+            if last {
+                let _ = sink.close().await;
+                break;
+            }
+        }
+    });
+
+    while let Some(msg) = stream.next().await {
+        match msg {
+            Ok(Message::Text(t)) => match serde_json::from_str::<WorkerMsg>(&t) {
+                Ok(m) => c.worker_message(&device_id, conn_id, m),
+                Err(e) => debug!(error = %e, "unparseable worker message"),
+            },
+            Ok(Message::Close(_)) | Err(_) => break,
+            _ => {}
+        }
+        if writer.is_finished() {
+            break;
+        }
+    }
+    writer.abort();
+    c.worker_disconnected(&device_id, conn_id);
+}
+
+// ----- dashboard -----------------------------------------------------------------
+
+async fn dashboard() -> Html<&'static str> {
+    Html(include_str!("../../../dashboard/index.html"))
+}
+
+async fn dashboard_js() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../../../dashboard/app.js"))
+}
+
+async fn dashboard_css() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../../dashboard/app.css"))
+}
