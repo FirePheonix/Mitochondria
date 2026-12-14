@@ -1,1 +1,61 @@
-﻿<!DOCTYPE html><title>Weft</title><link rel="stylesheet" href="/app.css"><script type="module" src="/app.js"></script>
+﻿<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Weft</title>
+<meta name="color-scheme" content="light dark">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2318181b'/%3E%3Cpath d='M8 11h16M8 16h16M8 21h16M12 7v18M20 7v18' stroke='%23fff' stroke-width='2' stroke-linecap='round' opacity='.9'/%3E%3C/svg%3E">
+<script>
+  // Theme before first paint: saved choice, else the system's.
+  (function () {
+    var t = localStorage.getItem("weft-theme");
+    var dark = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+    document.documentElement.dataset.theme = dark ? "dark" : "light";
+  })();
+</script>
+<link rel="stylesheet" href="/app.css">
+</head>
+<body>
+<div class="app" id="app">
+  <aside class="sidebar">
+    <div class="side-top">
+      <div class="brand">
+        <span class="logo"><svg viewBox="0 0 32 32"><rect width="32" height="32" rx="8"/><path d="M8 11h16M8 16h16M8 21h16M12 7v18M20 7v18"/></svg></span>
+        Weft
+      </div>
+      <button class="sq-btn" id="theme-btn" title="Toggle theme"></button>
+      <button class="sq-btn bordered" id="new-btn" title="New job (N)"></button>
+    </div>
+    <nav class="nav" id="nav"></nav>
+    <div class="side-bottom">
+      <div class="net">
+        <div class="net-head"><span>Cluster memory</span><span class="limit" id="conn-pill">Connecting</span></div>
+        <div class="net-speed"><b id="mem-free">–</b><span id="mem-unit">GB free</span></div>
+        <svg id="mem-graph" viewBox="0 0 200 34" preserveAspectRatio="none"></svg>
+        <div class="net-foot" id="mem-foot">–</div>
+      </div>
+      <button class="nav-item" id="pair-btn"><span class="ni-icon" data-icon="link"></span><span class="ni-label">Add a device</span></button>
+    </div>
+  </aside>
+
+  <main class="main">
+    <header class="header">
+      <div class="h-title"><span class="h-icon" id="h-icon"></span><span id="h-title">Devices</span><span class="h-count" id="h-count"></span></div>
+      <div class="h-actions" id="h-actions"></div>
+      <label class="search-btn"><span data-icon="search"></span><input id="search" placeholder="Search" autocomplete="off"><kbd>/</kbd></label>
+    </header>
+    <div class="body">
+      <section class="list" id="list"></section>
+      <aside class="detail" id="detail" hidden></aside>
+    </div>
+  </main>
+</div>
+
+<div class="scrim" id="scrim" hidden></div>
+<div class="dialog" id="dialog" hidden></div>
+<div class="toast" id="toast" hidden></div>
+
+<script type="module" src="/app.js"></script>
+</body>
+</html>
