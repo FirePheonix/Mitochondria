@@ -1,4 +1,4 @@
-﻿[package]
+[package]
 name = "weft-worker"
 version = "0.1.0"
 edition = "2024"
@@ -21,3 +21,6 @@ weft-proto = { version = "0.1.0", path = "../weft-proto" }
 
 [target."cfg(unix)".dependencies]
 libc = "0.2.191"
+
+[dev-dependencies]
+weft-coordinator = { path = "../weft-coordinator" }
