@@ -21,7 +21,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, bail};
 use futures_util::{SinkExt, StreamExt};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{mpsc, watch};
 use tokio_tungstenite::tungstenite::Message;
 use tracing::{info, warn};
 use serde::{Deserialize, Serialize};
@@ -29,7 +29,7 @@ use weft_proto::{
     AgentInfo, BackendKind, CoordMsg, DeviceInfo, JobId, PROTOCOL_VERSION, Resources, Share, WorkerMsg, WorkspaceSpec, agents,
 };
 
-use crate::exec::{ExecCtx, Stop};
+use crate::exec::{ExecCtx, JobCtl, Stop};
 use crate::telemetry::{Policy, ProcSnapshot, Probe, Simulation};
 
 #[derive(Clone, Debug)]
@@ -147,9 +147,21 @@ pub fn spawn(cfg: WorkerConfig) -> WorkerHandle {
 }
 
 struct Slot {
-    cancel: Option<oneshot::Sender<Stop>>,
+    ctl: mpsc::UnboundedSender<JobCtl>,
+    /// A stop has been sent; it is on its way out.
+    stopping: bool,
+    paused: bool,
     pid: Option<u32>,
     reserved_mb: u64,
+}
+
+impl Slot {
+    fn stop(&mut self, why: Stop) {
+        if !self.stopping {
+            self.stopping = true;
+            let _ = self.ctl.send(JobCtl::Stop(why));
+        }
+    }
 }
 
 /// Everything waiting to reach the coordinator.
@@ -521,7 +533,7 @@ impl Worker {
         let usage: Vec<(JobId, u64, u64)> = self
             .jobs
             .iter()
-            .filter(|(_, s)| s.cancel.is_some())
+            .filter(|(_, s)| !s.stopping)
             .filter_map(|(id, s)| s.pid.map(|pid| (id.clone(), snap.tree_mem_mb(pid), s.reserved_mb)))
             .collect();
         let total: u64 = usage.iter().map(|u| u.1).sum();
@@ -534,25 +546,37 @@ impl Worker {
             return;
         };
         warn!(job = %victim, used, reserved, total, share, "jobs are over the shared memory; stopping one");
-        if let Some(c) = self.jobs.get_mut(&victim).and_then(|s| s.cancel.take()) {
-            let _ = c.send(Stop::OverShare { used_mb: total, share_mb: share });
+        if let Some(s) = self.jobs.get_mut(&victim) {
+            s.stop(Stop::OverShare { used_mb: total, share_mb: share });
         }
     }
 
     /// Note job-level facts from executor messages, then queue them.
     fn track(&mut self, m: WorkerMsg) {
-        if let WorkerMsg::JobStarted { job_id, pid } = &m
-            && let Some(s) = self.jobs.get_mut(job_id) {
-                s.pid = *pid;
-            }
+        self.note(&m);
         self.outbox.push(m);
+    }
+
+    /// Facts about jobs carried by executor messages.
+    fn note(&mut self, m: &WorkerMsg) {
+        match m {
+            WorkerMsg::JobStarted { job_id, pid } => {
+                if let Some(s) = self.jobs.get_mut(job_id) {
+                    s.pid = *pid;
+                }
+            }
+            WorkerMsg::JobPaused { job_id, paused } => {
+                if let Some(s) = self.jobs.get_mut(job_id) {
+                    s.paused = *paused;
+                }
+            }
+            _ => {}
+        }
     }
 
     fn stop_all(&mut self) {
         for slot in self.jobs.values_mut() {
-            if let Some(c) = slot.cancel.take() {
-                let _ = c.send(Stop::Cancel);
-            }
+            slot.stop(Stop::Cancel);
         }
     }
 
@@ -575,6 +599,7 @@ impl Worker {
             device: self.info.clone(),
             resources,
             running_jobs: self.jobs.keys().cloned().collect(),
+            paused_jobs: self.jobs.iter().filter(|(_, s)| s.paused).map(|(id, _)| id.clone()).collect(),
         };
         sink.send(text(&hello)).await?;
 
@@ -622,8 +647,7 @@ impl Worker {
                     if sink.send(text(&m)).await.is_err() { return Ok(SessionEnd::Lost); }
                 }
                 Some(m) = self.out_rx.recv() => {
-                    if let WorkerMsg::JobStarted { job_id, pid } = &m
-                        && let Some(s) = self.jobs.get_mut(job_id) { s.pid = *pid; }
+                    self.note(&m);
                     let exited = exited_id(&m);
                     if sink.send(text(&m)).await.is_err() {
                         self.outbox.push(m);
@@ -684,10 +708,10 @@ impl Worker {
                     return Some(WorkerMsg::JobRejected { job_id, reason });
                 }
                 info!(job = %job_id, attempt, what = %spec.kind.summary(), "starting job");
-                let (cancel_tx, cancel_rx) = oneshot::channel();
+                let (ctl_tx, ctl_rx) = mpsc::unbounded_channel();
                 self.jobs.insert(
                     job_id.clone(),
-                    Slot { cancel: Some(cancel_tx), pid: None, reserved_mb: spec.resources.mem_mb },
+                    Slot { ctl: ctl_tx, stopping: false, paused: false, pid: None, reserved_mb: spec.resources.mem_mb },
                 );
                 platform::notify_status(self.jobs.len());
                 let ctx = ExecCtx {
@@ -699,16 +723,30 @@ impl Worker {
                 };
                 let out = self.out_tx.clone();
                 tokio::spawn(async move {
-                    let outcome = exec::run(job_id.clone(), attempt, spec, ctx, cancel_rx).await;
+                    let outcome = exec::run(job_id.clone(), attempt, spec, ctx, ctl_rx).await;
                     info!(job = %job_id, reason = ?outcome.reason, code = ?outcome.exit_code, "job ended");
                     let _ = out.send(WorkerMsg::JobExited { job_id, outcome });
                 });
                 None
             }
             CoordMsg::CancelJob { job_id } | CoordMsg::DropJob { job_id } => {
-                if let Some(c) = self.jobs.get_mut(&job_id).and_then(|s| s.cancel.take()) {
+                if let Some(s) = self.jobs.get_mut(&job_id).filter(|s| !s.stopping) {
                     info!(job = %job_id, "stopping job");
-                    let _ = c.send(Stop::Cancel);
+                    s.stop(Stop::Cancel);
+                }
+                None
+            }
+            CoordMsg::PauseJob { job_id } => {
+                if let Some(s) = self.jobs.get(&job_id).filter(|s| !s.stopping) {
+                    info!(job = %job_id, "pausing job");
+                    let _ = s.ctl.send(JobCtl::Pause);
+                }
+                None
+            }
+            CoordMsg::ResumeJob { job_id } => {
+                if let Some(s) = self.jobs.get(&job_id).filter(|s| !s.stopping) {
+                    info!(job = %job_id, "resuming job");
+                    let _ = s.ctl.send(JobCtl::Resume);
                 }
                 None
             }

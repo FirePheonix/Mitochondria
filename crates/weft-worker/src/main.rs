@@ -31,6 +31,9 @@ enum Cmd {
         /// Threads to keep busy.
         #[arg(long, default_value_t = 0)]
         busy: u32,
+        /// Print "tick N" this often (ms) while holding.
+        #[arg(long, default_value_t = 0)]
+        tick_ms: u64,
     },
     /// Print what this device would report, then exit.
     Info {
@@ -170,8 +173,8 @@ fn config(a: RunArgs) -> WorkerConfig {
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
     match cli.cmd {
-        Some(Cmd::Stress { mb, secs, ramp_secs, busy }) => {
-            weft_worker::stress::run(mb, secs, ramp_secs, busy);
+        Some(Cmd::Stress { mb, secs, ramp_secs, busy, tick_ms }) => {
+            weft_worker::stress::run(mb, secs, ramp_secs, busy, tick_ms);
             Ok(())
         }
         Some(Cmd::Info { run }) => {

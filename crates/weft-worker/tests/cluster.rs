@@ -106,6 +106,55 @@ fn ramp(mut s: JobSpec, secs: u64) -> JobSpec {
     s
 }
 
+fn ticks(k: &Cluster, id: &str) -> usize {
+    k.output(id).matches("tick ").count()
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn pauses_and_resumes_a_job_on_another_device() {
+    let mut k = cluster(30_000).await;
+    let cfg = k.device("laptop", 4000);
+    let w = k.start(cfg).await;
+
+    let mut spec = JobSpec::new(JobKind::Command {
+        program: STRESS.into(),
+        args: ["stress", "--mb", "1", "--secs", "60", "--tick-ms", "100"].map(String::from).to_vec(),
+    });
+    spec.limits.timeout_secs = Some(4);
+    let job = k.c.submit(spec).unwrap();
+    k.state(&job.id, JobState::Running, 10).await;
+    wait("first ticks", 10, || ticks(&k, &job.id) >= 3).await;
+    let started = Instant::now();
+
+    k.c.set_paused(&job.id, true).unwrap();
+    k.state(&job.id, JobState::Paused, 5).await;
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let frozen_at = ticks(&k, &job.id);
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert!(ticks(&k, &job.id) <= frozen_at + 1, "a paused job kept running");
+    // A paused job keeps its memory but gives back its CPU.
+    let reserved = k.c.device("laptop").unwrap().reserved_mb;
+    assert_eq!(reserved, 256);
+
+    // Still paused after the device's connection drops and comes back.
+    w.ctl.send(Control::Disconnect(Duration::from_millis(800))).unwrap();
+    k.state(&job.id, JobState::Orphaned, 5).await;
+    k.state(&job.id, JobState::Paused, 10).await;
+    assert!(k.c.set_paused(&job.id, true).is_ok(), "pausing a paused job is a no-op");
+
+    // Paused well past its 4 s timeout: the clock only counts running time.
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    assert_eq!(k.c.job(&job.id).unwrap().state, JobState::Paused);
+    k.c.set_paused(&job.id, false).unwrap();
+    k.state(&job.id, JobState::Running, 5).await;
+    wait("ticks after resume", 5, || ticks(&k, &job.id) > frozen_at + 3).await;
+
+    let done = k.finished(&job.id, 15).await;
+    assert_eq!(done.state, JobState::TimedOut, "{done:?}");
+    assert!(started.elapsed() > Duration::from_secs(6), "the timeout counted paused time");
+    assert!(k.c.set_paused(&job.id, true).is_err(), "a finished job cannot be paused");
+}
+
 fn all_logs(k: &Cluster, id: &str) -> String {
     k.c.logs(id, None, 10_000).unwrap().into_iter().map(|c| c.data).collect()
 }

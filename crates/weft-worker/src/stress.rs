@@ -4,8 +4,9 @@
 use std::time::{Duration, Instant};
 
 /// Allocate `mb` megabytes (touching every page so it is resident), growing
-/// over `ramp_secs`, keep `busy` threads spinning, and hold for `secs`.
-pub fn run(mb: u64, secs: u64, ramp_secs: u64, busy: u32) {
+/// over `ramp_secs`, keep `busy` threads spinning, and hold for `secs`,
+/// printing "tick N" every `tick_ms` if set (visible progress).
+pub fn run(mb: u64, secs: u64, ramp_secs: u64, busy: u32, tick_ms: u64) {
     let stop = Instant::now() + Duration::from_secs(secs);
     let mut spinners = Vec::new();
     for _ in 0..busy {
@@ -38,8 +39,15 @@ pub fn run(mb: u64, secs: u64, ramp_secs: u64, busy: u32) {
             std::thread::sleep(pause);
         }
     }
+    let mut tick = 0u64;
     while Instant::now() < stop {
-        std::thread::sleep(Duration::from_millis(100));
+        if tick_ms > 0 {
+            tick += 1;
+            println!("tick {tick}");
+            std::thread::sleep(Duration::from_millis(tick_ms));
+        } else {
+            std::thread::sleep(Duration::from_millis(100));
+        }
     }
     std::hint::black_box(&blocks);
     for s in spinners {

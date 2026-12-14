@@ -161,6 +161,33 @@ impl JobGuard {
         false
     }
 
+    /// Freeze (or thaw) every process of the job: SIGSTOP/SIGCONT to its
+    /// process group on Linux, macOS and Android; on Windows every thread of
+    /// every process in its Job Object is suspended (or resumed).
+    pub fn set_frozen(&self, frozen: bool) -> bool {
+        if self.pid == 0 {
+            return false;
+        }
+        #[cfg(unix)]
+        unsafe {
+            let sig = if frozen { libc::SIGSTOP } else { libc::SIGCONT };
+            libc::kill(-(self.pid as i32), sig) == 0 || libc::kill(self.pid as i32, sig) == 0
+        }
+        #[cfg(windows)]
+        {
+            let pids = match &self.job {
+                Some(job) => job.pids(),
+                None => vec![self.pid],
+            };
+            winjob::freeze(&pids, frozen)
+        }
+        #[cfg(not(any(unix, windows)))]
+        {
+            let _ = frozen;
+            false
+        }
+    }
+
     /// End every process the job started that is still running (a job's
     /// background processes do not outlive it).
     pub fn end(&self) {
@@ -268,12 +295,50 @@ fn systemd_scopes_available() -> bool {
 mod winjob {
     use std::sync::OnceLock;
 
-    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, TH32CS_SNAPTHREAD, THREADENTRY32, Thread32First, Thread32Next,
+    };
     use windows_sys::Win32::System::JobObjects::{
         AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_JOB_MEMORY, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation, QueryInformationJobObject,
-        SetInformationJobObject, TerminateJobObject,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectBasicProcessIdList, JobObjectExtendedLimitInformation,
+        QueryInformationJobObject, SetInformationJobObject, TerminateJobObject,
     };
+    use windows_sys::Win32::System::Threading::{OpenThread, ResumeThread, SuspendThread, THREAD_SUSPEND_RESUME};
+
+    /// Suspend or resume every thread of these processes.
+    pub fn freeze(pids: &[u32], frozen: bool) -> bool {
+        unsafe {
+            let snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+            if snap == INVALID_HANDLE_VALUE {
+                return false;
+            }
+            let mut te: THREADENTRY32 = std::mem::zeroed();
+            te.dwSize = std::mem::size_of::<THREADENTRY32>() as u32;
+            let mut touched = 0;
+            if Thread32First(snap, &mut te) != 0 {
+                loop {
+                    if pids.contains(&te.th32OwnerProcessID) {
+                        let h = OpenThread(THREAD_SUSPEND_RESUME, 0, te.th32ThreadID);
+                        if !h.is_null() {
+                            if frozen {
+                                SuspendThread(h);
+                            } else {
+                                ResumeThread(h);
+                            }
+                            CloseHandle(h);
+                            touched += 1;
+                        }
+                    }
+                    if Thread32Next(snap, &mut te) == 0 {
+                        break;
+                    }
+                }
+            }
+            CloseHandle(snap);
+            touched > 0
+        }
+    }
 
     const MB: usize = 1024 * 1024;
 
@@ -353,6 +418,28 @@ mod winjob {
                     std::ptr::null_mut(),
                 );
                 if ok == 0 { 0 } else { (info.PeakJobMemoryUsed / MB) as u64 }
+            }
+        }
+
+        /// Every process currently in this job.
+        pub fn pids(&self) -> Vec<u32> {
+            // JOBOBJECT_BASIC_PROCESS_ID_LIST: two u32 counts, then the ids.
+            let mut buf = vec![0usize; 1 + 4096];
+            unsafe {
+                let ok = QueryInformationJobObject(
+                    self.0,
+                    JobObjectBasicProcessIdList,
+                    buf.as_mut_ptr() as *mut _,
+                    (buf.len() * std::mem::size_of::<usize>()) as u32,
+                    std::ptr::null_mut(),
+                );
+                if ok == 0 {
+                    return vec![];
+                }
+                let counts = buf.as_ptr() as *const u32;
+                let n = *counts.add(1) as usize;
+                let ids = (buf.as_ptr() as *const u8).add(8) as *const usize;
+                std::slice::from_raw_parts(ids, n.min(4096)).iter().map(|&p| p as u32).collect()
             }
         }
 

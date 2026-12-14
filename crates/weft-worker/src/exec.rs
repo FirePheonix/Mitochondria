@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use tokio::io::{AsyncRead, AsyncReadExt};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::{mpsc, watch};
 use weft_proto::{BackendKind, ExitReason, JobKind, JobOutcome, JobSpec, LogChunk, Stream, WorkerMsg, WorkspaceSpec, agents, now_ms};
 
 use crate::platform;
@@ -48,12 +48,20 @@ pub enum Stop {
     OverShare { used_mb: u64, share_mb: u64 },
 }
 
+/// What the worker can tell a running job.
+#[derive(Debug, Clone, PartialEq)]
+pub enum JobCtl {
+    Stop(Stop),
+    Pause,
+    Resume,
+}
+
 pub fn workspace_dir(data_dir: &Path, job_id: &str) -> PathBuf {
     data_dir.join("workspaces").join(job_id)
 }
 
 /// Run a job to completion. `cancel` fires to stop it early.
-pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, cancel: oneshot::Receiver<Stop>) -> JobOutcome {
+pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut ctl: mpsc::UnboundedReceiver<JobCtl>) -> JobOutcome {
     let started = Instant::now();
     let em = Emitter { job_id: job_id.clone(), seq: Arc::new(AtomicU64::new(0)), out: ctx.out.clone() };
     let fail = |message: String| JobOutcome {
@@ -116,15 +124,13 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, canc
         child.stderr.take().map(|s| tokio::spawn(pump(s, Stream::Stderr, em.clone()))),
     ];
 
+    // The timeout counts running time only: the clock stops while paused.
     let timeout = spec.limits.timeout_secs.map(Duration::from_secs);
-    let deadline = async {
-        match timeout {
-            Some(t) => tokio::time::sleep(t).await,
-            None => std::future::pending().await,
-        }
-    };
+    let mut remaining = timeout;
+    let mut running_since = Instant::now();
+    let mut paused = false;
+    let deadline = tokio::time::sleep(remaining.unwrap_or(Duration::from_secs(10 * 365 * 86_400)));
     tokio::pin!(deadline);
-    let mut cancel = cancel;
     let mut procs = ctx.procs.clone();
     let mut peak = 0u64;
 
@@ -134,8 +140,35 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, canc
                 let code = status.ok().and_then(|s| s.code());
                 break (ExitReason::Exited, code);
             }
-            why = &mut cancel => {
-                if let Ok(Stop::OverShare { used_mb, share_mb }) = why {
+            c = ctl.recv() => {
+                let why = match c {
+                    Some(JobCtl::Pause) | Some(JobCtl::Resume) => {
+                        let freeze = c == Some(JobCtl::Pause);
+                        if freeze == paused {
+                            continue;
+                        }
+                        if !set_frozen(&job_id, &spec, &guard, freeze).await {
+                            em.emit(Stream::System, format!("could not {} the process tree\n", if freeze { "pause" } else { "resume" }));
+                            continue;
+                        }
+                        paused = freeze;
+                        if freeze {
+                            remaining = remaining.map(|r| r.saturating_sub(running_since.elapsed()));
+                            em.emit(Stream::System, "paused\n");
+                        } else {
+                            running_since = Instant::now();
+                            if let Some(r) = remaining {
+                                deadline.as_mut().reset(tokio::time::Instant::now() + r);
+                            }
+                            em.emit(Stream::System, "resumed\n");
+                        }
+                        let _ = ctx.out.send(WorkerMsg::JobPaused { job_id: job_id.clone(), paused });
+                        continue;
+                    }
+                    Some(JobCtl::Stop(s)) => s,
+                    None => Stop::Cancel,
+                };
+                if let Stop::OverShare { used_mb, share_mb } = why {
                     em.emit(Stream::System, format!(
                         "Weft's jobs here are using {used_mb} MB, over the {share_mb} MB this device shares, \
                          and this job is the furthest over its reservation; stopping the process tree\n"
@@ -147,7 +180,7 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, canc
                 stop(&job_id, &spec, pid, &mut child).await;
                 break (ExitReason::Cancelled, None);
             }
-            _ = &mut deadline => {
+            _ = &mut deadline, if timeout.is_some() && !paused => {
                 em.emit(Stream::System, format!("timed out after {}s; stopping the process tree\n", timeout.unwrap_or_default().as_secs()));
                 stop(&job_id, &spec, pid, &mut child).await;
                 break (ExitReason::TimedOut, None);
@@ -192,6 +225,16 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, canc
         peak_mem_mb: (peak > 0).then_some(peak),
         duration_ms: started.elapsed().as_millis() as u64,
     }
+}
+
+async fn set_frozen(job_id: &str, spec: &JobSpec, guard: &platform::JobGuard, frozen: bool) -> bool {
+    if spec.backend == BackendKind::Docker {
+        let mut c = tokio::process::Command::new("docker");
+        c.args([if frozen { "pause" } else { "unpause" }, &container_name(job_id)]).stdout(Stdio::null()).stderr(Stdio::null());
+        platform::prepare(&mut c);
+        return c.status().await.is_ok_and(|s| s.success());
+    }
+    guard.set_frozen(frozen)
 }
 
 async fn stop(job_id: &str, spec: &JobSpec, pid: u32, child: &mut tokio::process::Child) {
