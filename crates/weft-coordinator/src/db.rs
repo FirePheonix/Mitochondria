@@ -1,0 +1,248 @@
+//! SQLite persistence: devices, jobs, job logs, API tokens.
+//!
+//! The coordinator keeps live state in memory and writes through to SQLite so
+//! job history survives restarts and running jobs can be re-attached when
+//! their workers reconnect.
+
+use std::path::Path;
+
+use anyhow::Result;
+use rusqlite::{Connection, OptionalExtension, params};
+use weft_proto::{DeviceInfo, Job, JobState, LogChunk, Stream};
+
+pub struct Db {
+    conn: Connection,
+}
+
+const SCHEMA: &str = r#"
+PRAGMA journal_mode = WAL;
+PRAGMA synchronous = NORMAL;
+CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tokens (
+    token TEXT PRIMARY KEY,
+    name TEXT NOT NULL,
+    created_ms INTEGER NOT NULL
+);
+CREATE TABLE IF NOT EXISTS devices (
+    id TEXT PRIMARY KEY,
+    info TEXT NOT NULL,
+    last_seen_ms INTEGER NOT NULL,
+    draining INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS jobs (
+    id TEXT PRIMARY KEY,
+    state TEXT NOT NULL,
+    created_ms INTEGER NOT NULL,
+    body TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS jobs_created ON jobs(created_ms);
+CREATE TABLE IF NOT EXISTS job_logs (
+    job_id TEXT NOT NULL,
+    seq INTEGER NOT NULL,
+    stream TEXT NOT NULL,
+    data TEXT NOT NULL,
+    ts_ms INTEGER NOT NULL,
+    PRIMARY KEY (job_id, seq)
+);
+"#;
+
+impl Db {
+    pub fn open(path: &Path) -> Result<Db> {
+        if let Some(dir) = path.parent() {
+            std::fs::create_dir_all(dir)?;
+        }
+        let conn = Connection::open(path)?;
+        conn.execute_batch(SCHEMA)?;
+        Ok(Db { conn })
+    }
+
+    pub fn open_in_memory() -> Result<Db> {
+        let conn = Connection::open_in_memory()?;
+        conn.execute_batch(SCHEMA)?;
+        Ok(Db { conn })
+    }
+
+    pub fn kv_get(&self, key: &str) -> Result<Option<String>> {
+        Ok(self.conn.query_row("SELECT value FROM kv WHERE key = ?1", [key], |r| r.get(0)).optional()?)
+    }
+
+    pub fn kv_set(&self, key: &str, value: &str) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO kv (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![key, value],
+        )?;
+        Ok(())
+    }
+
+    pub fn add_token(&self, token: &str, name: &str, now: i64) -> Result<()> {
+        self.conn.execute("INSERT OR REPLACE INTO tokens (token, name, created_ms) VALUES (?1, ?2, ?3)", params![token, name, now])?;
+        Ok(())
+    }
+
+    pub fn tokens(&self) -> Result<Vec<(String, String)>> {
+        let mut st = self.conn.prepare("SELECT token, name FROM tokens")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn save_device(&self, info: &DeviceInfo, last_seen_ms: i64, draining: bool) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO devices (id, info, last_seen_ms, draining) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(id) DO UPDATE SET info = excluded.info, last_seen_ms = excluded.last_seen_ms, draining = excluded.draining",
+            params![info.device_id, serde_json::to_string(info)?, last_seen_ms, draining as i64],
+        )?;
+        Ok(())
+    }
+
+    pub fn touch_device(&self, id: &str, last_seen_ms: i64) -> Result<()> {
+        self.conn.execute("UPDATE devices SET last_seen_ms = ?2 WHERE id = ?1", params![id, last_seen_ms])?;
+        Ok(())
+    }
+
+    pub fn forget_device(&self, id: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM devices WHERE id = ?1", [id])?;
+        Ok(())
+    }
+
+    pub fn devices(&self) -> Result<Vec<(DeviceInfo, i64, bool)>> {
+        let mut st = self.conn.prepare("SELECT info, last_seen_ms, draining FROM devices")?;
+        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (info, seen, draining) = row?;
+            if let Ok(info) = serde_json::from_str(&info) {
+                out.push((info, seen, draining != 0));
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn save_job(&self, job: &Job) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO jobs (id, state, created_ms, body) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT(id) DO UPDATE SET state = excluded.state, body = excluded.body",
+            params![job.id, job.state.as_str(), job.created_ms, serde_json::to_string(job)?],
+        )?;
+        Ok(())
+    }
+
+    /// Every job, oldest first.
+    pub fn jobs(&self) -> Result<Vec<Job>> {
+        let mut st = self.conn.prepare("SELECT body FROM jobs ORDER BY created_ms")?;
+        let rows = st.query_map([], |r| r.get::<_, String>(0))?;
+        let mut out = Vec::new();
+        for row in rows {
+            if let Ok(job) = serde_json::from_str::<Job>(&row?) {
+                out.push(job);
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn delete_finished_before(&self, cutoff_ms: i64) -> Result<usize> {
+        let terminal: Vec<&str> = [
+            JobState::Succeeded,
+            JobState::Failed,
+            JobState::Cancelled,
+            JobState::TimedOut,
+            JobState::MemoryExceeded,
+        ]
+        .iter()
+        .map(|s| s.as_str())
+        .collect();
+        let list = terminal.iter().map(|s| format!("'{s}'")).collect::<Vec<_>>().join(",");
+        self.conn.execute(
+            &format!("DELETE FROM job_logs WHERE job_id IN (SELECT id FROM jobs WHERE created_ms < ?1 AND state IN ({list}))"),
+            [cutoff_ms],
+        )?;
+        Ok(self.conn.execute(&format!("DELETE FROM jobs WHERE created_ms < ?1 AND state IN ({list})"), [cutoff_ms])?)
+    }
+
+    pub fn append_log(&self, job_id: &str, chunk: &LogChunk) -> Result<()> {
+        let stream = match chunk.stream {
+            Stream::Stdout => "stdout",
+            Stream::Stderr => "stderr",
+            Stream::System => "system",
+        };
+        self.conn.execute(
+            "INSERT OR IGNORE INTO job_logs (job_id, seq, stream, data, ts_ms) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![job_id, chunk.seq as i64, stream, chunk.data, chunk.ts_ms],
+        )?;
+        Ok(())
+    }
+
+    pub fn last_log_seq(&self, job_id: &str) -> Result<Option<u64>> {
+        let v: Option<i64> = self.conn.query_row("SELECT MAX(seq) FROM job_logs WHERE job_id = ?1", [job_id], |r| r.get(0))?;
+        Ok(v.map(|v| v as u64))
+    }
+
+    pub fn logs(&self, job_id: &str, after_seq: Option<u64>, limit: usize) -> Result<Vec<LogChunk>> {
+        let mut st = self.conn.prepare(
+            "SELECT seq, stream, data, ts_ms FROM job_logs WHERE job_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3",
+        )?;
+        let after = after_seq.map(|s| s as i64).unwrap_or(-1);
+        let rows = st.query_map(params![job_id, after, limit as i64], |r| {
+            let stream: String = r.get(1)?;
+            Ok(LogChunk {
+                seq: r.get::<_, i64>(0)? as u64,
+                stream: match stream.as_str() {
+                    "stderr" => Stream::Stderr,
+                    "system" => Stream::System,
+                    _ => Stream::Stdout,
+                },
+                data: r.get(2)?,
+                ts_ms: r.get(3)?,
+            })
+        })?;
+        Ok(rows.collect::<Result<_, _>>()?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use weft_proto::JobSpec;
+
+    #[test]
+    fn jobs_and_logs_roundtrip() {
+        let db = Db::open_in_memory().unwrap();
+        let job = Job {
+            id: "j1".into(),
+            spec: JobSpec::shell("echo hi"),
+            state: JobState::Queued,
+            device_id: None,
+            attempt: 1,
+            created_ms: 5,
+            started_ms: None,
+            finished_ms: None,
+            exit_code: None,
+            error: None,
+            peak_mem_mb: None,
+            pending_reason: None,
+        };
+        db.save_job(&job).unwrap();
+        let mut done = job.clone();
+        done.state = JobState::Succeeded;
+        db.save_job(&done).unwrap();
+        assert_eq!(db.jobs().unwrap(), vec![done]);
+
+        for seq in 0..5 {
+            db.append_log("j1", &LogChunk { seq, stream: Stream::Stdout, data: format!("{seq}"), ts_ms: 0 }).unwrap();
+        }
+        let tail = db.logs("j1", Some(2), 10).unwrap();
+        assert_eq!(tail.iter().map(|c| c.seq).collect::<Vec<_>>(), vec![3, 4]);
+        assert_eq!(db.delete_finished_before(10).unwrap(), 1);
+        assert!(db.logs("j1", None, 10).unwrap().is_empty());
+    }
+
+    #[test]
+    fn kv_and_tokens() {
+        let db = Db::open_in_memory().unwrap();
+        assert_eq!(db.kv_get("a").unwrap(), None);
+        db.kv_set("a", "1").unwrap();
+        db.kv_set("a", "2").unwrap();
+        assert_eq!(db.kv_get("a").unwrap().as_deref(), Some("2"));
+        db.add_token("t", "phone", 1).unwrap();
+        assert_eq!(db.tokens().unwrap(), vec![("t".to_string(), "phone".to_string())]);
+    }
+}
