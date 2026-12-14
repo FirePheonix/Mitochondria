@@ -131,13 +131,12 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, canc
                 if changed.is_err() { continue; }
                 let used = procs.borrow().tree_mem_mb(pid);
                 peak = peak.max(used);
-                if let Some(max) = spec.limits.max_mem_mb {
-                    if used > max {
+                if let Some(max) = spec.limits.max_mem_mb
+                    && used > max {
                         em.emit(Stream::System, format!("using {used} MB, over its {max} MB limit; stopping the process tree\n"));
                         stop(&job_id, &spec, pid, &mut child).await;
                         break (ExitReason::MemoryExceeded, None);
                     }
-                }
             }
         }
     };

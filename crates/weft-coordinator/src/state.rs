@@ -481,14 +481,13 @@ impl Coordinator {
                 self.kick();
             }
             WorkerMsg::JobStarted { job_id, .. } => {
-                if let Some(e) = owned(&mut inner.jobs, &job_id, device_id) {
-                    if e.job.state == JobState::Assigned {
+                if let Some(e) = owned(&mut inner.jobs, &job_id, device_id)
+                    && e.job.state == JobState::Assigned {
                         e.job.state = JobState::Running;
                         e.job.started_ms = Some(now);
                         let job = e.job.clone();
                         self.persist_job(&job);
                     }
-                }
             }
             WorkerMsg::JobOutput { job_id, mut chunk } => {
                 let Some(e) = owned(&mut inner.jobs, &job_id, device_id) else { return };

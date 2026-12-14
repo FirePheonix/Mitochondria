@@ -15,6 +15,8 @@ struct Cli {
     run: RunArgs,
 }
 
+// Parsed once at startup; the size difference does not matter.
+#[allow(clippy::large_enum_variant)]
 #[derive(Subcommand)]
 enum Cmd {
     /// Hold memory and burn CPU for a while (a synthetic workload).

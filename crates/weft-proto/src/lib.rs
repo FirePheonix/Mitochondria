@@ -440,6 +440,8 @@ impl JobOutcome {
 // ---------------------------------------------------------------------------
 
 /// Worker → coordinator.
+// Messages are built, sent once and dropped; boxing the large variant buys nothing.
+#[allow(clippy::large_enum_variant)]
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum WorkerMsg {
@@ -477,6 +479,7 @@ pub enum WorkerMsg {
 }
 
 /// Coordinator → worker.
+#[allow(clippy::large_enum_variant)]
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum CoordMsg {

@@ -145,11 +145,10 @@ impl Probe {
         if let Some(p) = self.sim.battery {
             return Some(Battery { percent: p, charging: false });
         }
-        if let Some((at, b)) = &self.battery_cache {
-            if at.elapsed() < Duration::from_secs(30) {
+        if let Some((at, b)) = &self.battery_cache
+            && at.elapsed() < Duration::from_secs(30) {
                 return b.clone();
             }
-        }
         let b = read_battery();
         self.battery_cache = Some((Instant::now(), b.clone()));
         b

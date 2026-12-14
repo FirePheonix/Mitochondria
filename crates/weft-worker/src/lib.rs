@@ -333,11 +333,10 @@ impl Worker {
 
     /// Note job-level facts from executor messages, then queue them.
     fn track(&mut self, m: WorkerMsg) {
-        if let WorkerMsg::JobStarted { job_id, pid } = &m {
-            if let Some(s) = self.jobs.get_mut(job_id) {
+        if let WorkerMsg::JobStarted { job_id, pid } = &m
+            && let Some(s) = self.jobs.get_mut(job_id) {
                 s.pid = *pid;
             }
-        }
         self.outbox.push(m);
     }
 
@@ -413,9 +412,8 @@ impl Worker {
                     if sink.send(text(&m)).await.is_err() { return Ok(SessionEnd::Lost); }
                 }
                 Some(m) = self.out_rx.recv() => {
-                    if let WorkerMsg::JobStarted { job_id, pid } = &m {
-                        if let Some(s) = self.jobs.get_mut(job_id) { s.pid = *pid; }
-                    }
+                    if let WorkerMsg::JobStarted { job_id, pid } = &m
+                        && let Some(s) = self.jobs.get_mut(job_id) { s.pid = *pid; }
                     let exited = exited_id(&m);
                     if sink.send(text(&m)).await.is_err() {
                         self.outbox.push(m);
@@ -433,9 +431,8 @@ impl Worker {
                             return Ok(SessionEnd::Lost);
                         }
                         Ok(m) => {
-                            if let Some(reply) = self.handle(m) {
-                                if sink.send(text(&reply)).await.is_err() { return Ok(SessionEnd::Lost); }
-                            }
+                            if let Some(reply) = self.handle(m)
+                                && sink.send(text(&reply)).await.is_err() { return Ok(SessionEnd::Lost); }
                         }
                         Err(e) => warn!(error = %e, "unparseable coordinator message"),
                     },

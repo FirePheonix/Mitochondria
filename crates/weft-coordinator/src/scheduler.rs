@@ -62,16 +62,14 @@ pub fn capacity(c: &Candidate, now_ms: i64) -> Capacity {
 
 /// Can this device run the job at all (ignoring current load)?
 pub fn eligible(spec: &JobSpec, info: &DeviceInfo) -> Result<(), String> {
-    if let Some(want) = &spec.placement.device {
-        if !want.eq_ignore_ascii_case(&info.device_id) && !want.eq_ignore_ascii_case(&info.name) {
+    if let Some(want) = &spec.placement.device
+        && !want.eq_ignore_ascii_case(&info.device_id) && !want.eq_ignore_ascii_case(&info.name) {
             return Err("not the requested device".into());
         }
-    }
-    if let Some(p) = spec.placement.platform {
-        if p != info.platform {
+    if let Some(p) = spec.placement.platform
+        && p != info.platform {
             return Err(format!("needs platform {}", p.as_str()));
         }
-    }
     for tag in &spec.placement.tags {
         if !info.tags.iter().any(|t| t.eq_ignore_ascii_case(tag)) {
             return Err(format!("needs tag {tag}"));
@@ -80,11 +78,10 @@ pub fn eligible(spec: &JobSpec, info: &DeviceInfo) -> Result<(), String> {
     if !info.backends.contains(&spec.backend) {
         return Err(format!("no {:?} backend", spec.backend).to_lowercase());
     }
-    if let Some(agent) = spec.required_agent() {
-        if !info.agents.iter().any(|a| a.kind.eq_ignore_ascii_case(agent)) {
+    if let Some(agent) = spec.required_agent()
+        && !info.agents.iter().any(|a| a.kind.eq_ignore_ascii_case(agent)) {
             return Err(format!("{agent} is not installed"));
         }
-    }
     Ok(())
 }
 
