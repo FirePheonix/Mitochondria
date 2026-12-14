@@ -1,3 +1,420 @@
-fn main() {
-    println!("Hello, world!");
+mod client;
+mod mcp;
+
+use std::io::Write;
+
+use anyhow::{Result, bail};
+use clap::{Parser, Subcommand};
+use weft_proto::{AgentRequest, DeviceView, Job, JobKind, JobSpec, JobState, PairRequest, PairResponse, Platform, Stream, WorkspaceSpec};
+
+use client::{Client, Profile, normalize_url};
+
+/// weft: run commands and coding agents across all your devices.
+#[derive(Parser)]
+#[command(name = "weft", version)]
+struct Cli {
+    #[command(subcommand)]
+    cmd: Cmd,
+}
+
+#[derive(clap::Args, Clone, Default)]
+struct Place {
+    /// Run on this device (name or id).
+    #[arg(long, short)]
+    device: Option<String>,
+    /// Run on a device with this platform (linux, macos, windows, android).
+    #[arg(long)]
+    platform: Option<String>,
+    /// Require a device tag (repeatable).
+    #[arg(long = "tag")]
+    tags: Vec<String>,
+    /// Memory to reserve (MB).
+    #[arg(long)]
+    mem: Option<u64>,
+    /// CPU cores to reserve.
+    #[arg(long)]
+    cpu: Option<f32>,
+    /// Kill the job after this many seconds.
+    #[arg(long)]
+    timeout: Option<u64>,
+    /// Kill the job if its processes use more than this much memory (MB).
+    #[arg(long)]
+    max_mem: Option<u64>,
+    /// Clone this git repository into the workspace first.
+    #[arg(long)]
+    repo: Option<String>,
+    /// Set an environment variable (KEY=VALUE, repeatable).
+    #[arg(long = "env", short = 'e')]
+    env: Vec<String>,
+    /// Remove an inherited environment variable (repeatable).
+    #[arg(long = "unset-env")]
+    unset_env: Vec<String>,
+    /// Re-run elsewhere at most this many times if the device is lost.
+    #[arg(long)]
+    retries: Option<u32>,
+    /// Submit and print the job id without waiting.
+    #[arg(long)]
+    detach: bool,
+}
+
+#[derive(Subcommand)]
+enum Cmd {
+    /// Save the coordinator address and token.
+    Login {
+        #[arg(long)]
+        url: String,
+        #[arg(long)]
+        token: String,
+    },
+    /// Pair this machine with a coordinator using its 6-digit code.
+    Pair {
+        #[arg(long)]
+        url: String,
+        code: String,
+    },
+    /// Cluster overview: devices, capacity and jobs.
+    Status,
+    /// List devices.
+    Devices {
+        #[arg(long)]
+        json: bool,
+    },
+    /// Run a command on some device. One argument runs through the shell.
+    Run {
+        #[command(flatten)]
+        place: Place,
+        #[arg(trailing_var_arg = true, required = true)]
+        command: Vec<String>,
+    },
+    /// Spawn a coding agent (claude, codex, opencode, gemini, aider…) with a prompt.
+    Agent {
+        agent: String,
+        prompt: String,
+        #[command(flatten)]
+        place: Place,
+        /// Extra arguments passed to the agent CLI.
+        #[arg(last = true)]
+        args: Vec<String>,
+    },
+    /// List jobs, newest first.
+    Jobs {
+        #[arg(long)]
+        state: Option<String>,
+        #[arg(long, default_value_t = 25)]
+        limit: usize,
+        #[arg(long)]
+        json: bool,
+    },
+    /// Show one job.
+    Job { id: String },
+    /// Print a job's output; -f to follow it live.
+    Logs {
+        id: String,
+        #[arg(long, short)]
+        follow: bool,
+    },
+    /// Cancel a job.
+    Cancel { id: String },
+    /// Stop placing new work on a device (running jobs finish).
+    Drain {
+        device: String,
+        /// Resume placing work there.
+        #[arg(long)]
+        undo: bool,
+    },
+    /// Print a fresh pairing code for adding a device or phone.
+    PairCode,
+    /// Serve the Model Context Protocol on stdio for agents.
+    Mcp,
+}
+
+#[tokio::main]
+async fn main() {
+    let cli = Cli::parse();
+    match run(cli).await {
+        Ok(code) => std::process::exit(code),
+        Err(e) => {
+            eprintln!("weft: {e:#}");
+            std::process::exit(2);
+        }
+    }
+}
+
+async fn run(cli: Cli) -> Result<i32> {
+    match cli.cmd {
+        Cmd::Login { url, token } => {
+            let p = Profile { url: normalize_url(&url), token };
+            let c = Client::new(&p);
+            let s = c.summary().await?;
+            p.save()?;
+            println!("Logged in to {} ({} of {} devices online).", c.base, s.devices_online, s.devices_total);
+            Ok(0)
+        }
+        Cmd::Pair { url, code } => {
+            let base = normalize_url(&url);
+            let name = format!("weft-cli@{}", std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "host".into()));
+            let resp = reqwest::Client::new()
+                .post(format!("{base}/api/pair"))
+                .json(&PairRequest { code, client_name: Some(name) })
+                .send()
+                .await?;
+            if !resp.status().is_success() {
+                bail!("pairing refused: {}", resp.text().await.unwrap_or_default());
+            }
+            let token = resp.json::<PairResponse>().await?.token;
+            Profile { url: base.clone(), token }.save()?;
+            println!("Paired with {base}.");
+            Ok(0)
+        }
+        cmd => {
+            let c = Client::new(&Profile::load()?);
+            dispatch(&c, cmd).await
+        }
+    }
+}
+
+async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
+    match cmd {
+        Cmd::Status => {
+            let s = c.summary().await?;
+            println!(
+                "{} of {} devices online · {} cores · {} free of {} · {} reserved by jobs",
+                s.devices_online,
+                s.devices_total,
+                s.cpu_cores,
+                gb(s.mem_available_mb),
+                gb(s.mem_total_mb),
+                gb(s.mem_reserved_mb)
+            );
+            println!("jobs: {} queued, {} running, {} finished\n", s.jobs_queued, s.jobs_running, s.jobs_finished);
+            print_devices(&c.devices().await?);
+            Ok(0)
+        }
+        Cmd::Devices { json } => {
+            let d = c.devices().await?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&d)?);
+            } else {
+                print_devices(&d);
+            }
+            Ok(0)
+        }
+        Cmd::Run { place, command } => {
+            let kind = if command.len() == 1 {
+                JobKind::Shell { script: command[0].clone() }
+            } else {
+                JobKind::Command { program: command[0].clone(), args: command[1..].to_vec() }
+            };
+            let mut spec = JobSpec::new(kind);
+            apply(&mut spec, &place)?;
+            submit_and_follow(c, &spec, place.detach).await
+        }
+        Cmd::Agent { agent, prompt, place, args } => {
+            let req = AgentRequest {
+                agent,
+                prompt,
+                args,
+                device: None,
+                repo: None,
+                mem_mb: None,
+                timeout_secs: None,
+                env: Default::default(),
+                unset_env: vec![],
+            };
+            let mut spec = req.into_spec();
+            let default_mem = spec.resources.mem_mb;
+            apply(&mut spec, &place)?;
+            if place.mem.is_none() {
+                spec.resources.mem_mb = default_mem;
+            }
+            submit_and_follow(c, &spec, place.detach).await
+        }
+        Cmd::Jobs { state, limit, json } => {
+            let jobs = c.jobs(state.as_deref(), limit).await?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&jobs)?);
+                return Ok(0);
+            }
+            println!("{:<13} {:<16} {:<14} {:>7}  WHAT", "ID", "STATE", "DEVICE", "MEM");
+            for j in jobs {
+                println!(
+                    "{:<13} {:<16} {:<14} {:>7}  {}",
+                    j.id,
+                    j.state.as_str(),
+                    j.device_id.as_deref().unwrap_or("-"),
+                    format!("{}M", j.spec.resources.mem_mb),
+                    trunc(&j.spec.kind.summary(), 60)
+                );
+            }
+            Ok(0)
+        }
+        Cmd::Job { id } => {
+            print_job(&c.job(&id).await?);
+            Ok(0)
+        }
+        Cmd::Logs { id, follow } => {
+            if follow {
+                let job = c.follow(&id, print_chunk).await?;
+                Ok(exit_code(&job))
+            } else {
+                for chunk in c.logs(&id, None).await? {
+                    print_chunk(&chunk);
+                }
+                Ok(0)
+            }
+        }
+        Cmd::Cancel { id } => {
+            let j = c.cancel(&id).await?;
+            println!("{} {}", j.id, j.state.as_str());
+            Ok(0)
+        }
+        Cmd::Drain { device, undo } => {
+            let d: DeviceView = c.post(&format!("/api/devices/{device}/drain"), &serde_json::json!({ "drain": !undo })).await?;
+            println!("{} is {}", d.info.name, if d.draining { "draining" } else { "accepting work" });
+            Ok(0)
+        }
+        Cmd::PairCode => {
+            let v: serde_json::Value = c.post("/api/pair/code", &serde_json::json!({})).await?;
+            println!("Pairing code: {}  (valid 10 minutes)", v["code"].as_str().unwrap_or("?"));
+            let addr = c.base.trim_start_matches("http://").trim_start_matches("https://");
+            println!("On the new device: weft-worker --coordinator {addr} --pair {}", v["code"].as_str().unwrap_or("?"));
+            Ok(0)
+        }
+        Cmd::Mcp => {
+            mcp::serve(c.clone()).await?;
+            Ok(0)
+        }
+        Cmd::Login { .. } | Cmd::Pair { .. } => unreachable!(),
+    }
+}
+
+fn apply(spec: &mut JobSpec, p: &Place) -> Result<()> {
+    spec.placement.device = p.device.clone();
+    if let Some(pl) = &p.platform {
+        spec.placement.platform = Some(Platform::parse(pl).ok_or_else(|| anyhow::anyhow!("unknown platform {pl}"))?);
+    }
+    spec.placement.tags = p.tags.clone();
+    if let Some(m) = p.mem {
+        spec.resources.mem_mb = m;
+    }
+    if let Some(cpu) = p.cpu {
+        spec.resources.cpu = cpu;
+    }
+    spec.limits.timeout_secs = p.timeout;
+    spec.limits.max_mem_mb = p.max_mem;
+    if let Some(url) = &p.repo {
+        spec.workspace = WorkspaceSpec::Git { url: url.clone(), rev: None };
+    }
+    for kv in &p.env {
+        let (k, v) = kv.split_once('=').ok_or_else(|| anyhow::anyhow!("--env expects KEY=VALUE"))?;
+        spec.env.insert(k.to_string(), v.to_string());
+    }
+    spec.unset_env = p.unset_env.clone();
+    if let Some(r) = p.retries {
+        spec.max_retries = r;
+    }
+    Ok(())
+}
+
+async fn submit_and_follow(c: &Client, spec: &JobSpec, detach: bool) -> Result<i32> {
+    let job = c.submit(spec).await?;
+    if detach {
+        println!("{}", job.id);
+        return Ok(0);
+    }
+    eprintln!("weft: job {} submitted ({} MB)", job.id, job.spec.resources.mem_mb);
+    let job = c.follow(&job.id, print_chunk).await?;
+    eprintln!(
+        "weft: job {} {} on {}{}",
+        job.id,
+        job.state.as_str(),
+        job.device_id.as_deref().unwrap_or("-"),
+        job.error.as_ref().map(|e| format!(" ({e})")).unwrap_or_default()
+    );
+    Ok(exit_code(&job))
+}
+
+fn exit_code(job: &Job) -> i32 {
+    match job.state {
+        JobState::Succeeded => 0,
+        _ => job.exit_code.filter(|c| *c != 0).unwrap_or(1),
+    }
+}
+
+fn print_chunk(chunk: &weft_proto::LogChunk) {
+    match chunk.stream {
+        Stream::Stdout => {
+            print!("{}", chunk.data);
+            let _ = std::io::stdout().flush();
+        }
+        Stream::Stderr => eprint!("{}", chunk.data),
+        Stream::System => eprint!("\x1b[2m[weft] {}\x1b[0m", chunk.data),
+    }
+}
+
+fn print_devices(devices: &[DeviceView]) {
+    println!("{:<16} {:<8} {:<8} {:>5} {:>17} {:>11} {:>5} {:<8} AGENTS", "DEVICE", "STATE", "OS", "CPU", "MEMORY FREE/TOTAL", "SCHEDULABLE", "JOBS", "BATTERY");
+    for d in devices {
+        let state = if !d.online {
+            "offline"
+        } else if d.draining {
+            "draining"
+        } else if !d.resources.accepting {
+            "paused"
+        } else {
+            "online"
+        };
+        let battery = d
+            .resources
+            .battery
+            .as_ref()
+            .map(|b| format!("{:.0}%{}", b.percent, if b.charging { "+" } else { "" }))
+            .unwrap_or_else(|| "-".into());
+        let agents: Vec<&str> = d.info.agents.iter().map(|a| a.kind.as_str()).collect();
+        println!(
+            "{:<16} {:<8} {:<8} {:>5} {:>17} {:>11} {:>5} {:<8} {}",
+            trunc(&d.info.name, 16),
+            state,
+            d.info.platform.as_str(),
+            d.resources.cpu_cores,
+            format!("{}/{}", gb(d.resources.mem_available_mb), gb(d.resources.mem_total_mb)),
+            gb(d.schedulable_mb),
+            d.running_jobs.len(),
+            battery,
+            if agents.is_empty() { "-".into() } else { agents.join(",") }
+        );
+        if let Some(why) = &d.resources.not_accepting_reason {
+            println!("{:<16} └ {why}", "");
+        }
+    }
+}
+
+fn print_job(j: &Job) {
+    println!("id         {}", j.id);
+    println!("state      {}", j.state.as_str());
+    println!("what       {}", j.spec.kind.summary());
+    println!("device     {}", j.device_id.as_deref().unwrap_or("-"));
+    println!("attempt    {}", j.attempt);
+    println!("reserved   {} MB, {} cpu", j.spec.resources.mem_mb, j.spec.resources.cpu);
+    if let Some(p) = j.peak_mem_mb {
+        println!("peak mem   {p} MB");
+    }
+    if let Some(c) = j.exit_code {
+        println!("exit code  {c}");
+    }
+    if let Some(e) = &j.error {
+        println!("error      {e}");
+    }
+    if let Some(r) = &j.pending_reason {
+        println!("waiting    {r}");
+    }
+}
+
+fn gb(mb: u64) -> String {
+    if mb >= 1024 { format!("{:.1}G", mb as f64 / 1024.0) } else { format!("{mb}M") }
+}
+
+fn trunc(s: &str, n: usize) -> String {
+    let s = s.replace('\n', " ");
+    if s.chars().count() <= n { s } else { format!("{}…", s.chars().take(n - 1).collect::<String>()) }
 }
