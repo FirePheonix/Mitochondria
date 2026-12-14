@@ -68,6 +68,9 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, canc
             return fail(e);
         }
     };
+    for k in &spec.unset_env {
+        cmd.env_remove(k);
+    }
     cmd.current_dir(&ws)
         .envs(&spec.env)
         .env("WEFT_JOB_ID", &job_id)

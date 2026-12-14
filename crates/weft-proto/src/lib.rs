@@ -241,6 +241,10 @@ pub struct JobSpec {
     pub kind: JobKind,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+    /// Variables to remove from the worker's environment (e.g. an API key that
+    /// would override an agent's own login).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unset_env: Vec<String>,
     #[serde(default)]
     pub workspace: WorkspaceSpec,
     #[serde(default)]
@@ -273,6 +277,7 @@ impl JobSpec {
             name: None,
             kind,
             env: BTreeMap::new(),
+            unset_env: Vec::new(),
             workspace: WorkspaceSpec::Isolated,
             resources: ResourceRequest::default(),
             limits: Limits::default(),
@@ -552,6 +557,8 @@ pub struct AgentRequest {
     pub timeout_secs: Option<u64>,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unset_env: Vec<String>,
 }
 
 impl AgentRequest {
@@ -559,6 +566,7 @@ impl AgentRequest {
         let mut spec = JobSpec::new(JobKind::Agent { agent: self.agent.clone(), prompt: self.prompt, args: self.args });
         spec.name = Some(format!("{} agent", self.agent));
         spec.env = self.env;
+        spec.unset_env = self.unset_env;
         spec.placement.device = self.device;
         spec.workspace = match self.repo {
             Some(url) => WorkspaceSpec::Git { url, rev: None },
@@ -624,6 +632,7 @@ mod tests {
             mem_mb: None,
             timeout_secs: Some(600),
             env: BTreeMap::new(),
+            unset_env: vec![],
         };
         let spec = req.into_spec();
         assert_eq!(spec.required_agent(), Some("claude"));
