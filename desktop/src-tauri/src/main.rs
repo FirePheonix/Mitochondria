@@ -31,6 +31,37 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
+/// Open a page of Weft's own repository (downloads, docs) in the browser.
+/// Nothing else: the window must not become a way to launch arbitrary URLs.
+#[tauri::command]
+fn open_url(url: String) -> Result<(), String> {
+    const REPO: &str = "https://github.com/FirePheonix/agent-distib-compute";
+    let ok = url == REPO || url.strip_prefix(REPO).is_some_and(|rest| rest.starts_with('/'));
+    if !ok || url.chars().any(|c| c.is_whitespace() || c == '"' || c == '&' || c == '^') {
+        return Err("only links to Weft's repository can be opened".into());
+    }
+    #[cfg(windows)]
+    let mut cmd = {
+        use std::os::windows::process::CommandExt;
+        let mut c = std::process::Command::new("rundll32");
+        c.args(["url.dll,FileProtocolHandler", &url]).creation_flags(0x0800_0000);
+        c
+    };
+    #[cfg(target_os = "macos")]
+    let mut cmd = {
+        let mut c = std::process::Command::new("open");
+        c.arg(&url);
+        c
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut cmd = {
+        let mut c = std::process::Command::new("xdg-open");
+        c.arg(&url);
+        c
+    };
+    cmd.spawn().map(|_| ()).map_err(err)
+}
+
 #[tauri::command]
 async fn state(rt: State<'_, Shared>) -> Result<Snapshot, String> {
     Ok(rt.snapshot().await)
@@ -196,6 +227,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            open_url,
             state,
             host_here,
             join,

@@ -7,6 +7,9 @@ const $$ = (s, r = document) => [...r.querySelectorAll(s)];
 const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]);
 const api = (method, path, body) => invoke("api", { method, path, body: body ?? null });
 
+const REPO = "https://github.com/FirePheonix/agent-distib-compute";
+const RELEASES = `${REPO}/releases/latest/download`;
+
 // Placeholder account until Weft has sign-in.
 const PROFILE = { name: "Alex Morgan", email: "alex@weft.dev", plan: "Pro trial", left: "12 days left" };
 const initials = (n) => n.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase();
@@ -615,12 +618,12 @@ function viewAdd() {
     app: `<p class="hint">On the other computer, open Weft, choose <b>Join a network</b>, and enter:</p>
           <dl class="kv"><dt>Address</dt><dd class="mono">${esc(addr)}</dd><dt>Code</dt><dd class="mono">${c}</dd></dl>
           <p class="hint" style="margin-top:14px">It shares its CPU and memory, and can run jobs. It can't add or remove devices.</p>`,
-    worker: `<p class="hint">On the new computer (Linux, macOS or Windows), run:</p><code class="codeline">weft-worker --coordinator ${esc(addr)} --pair ${c}</code>
+    worker: `<p class="hint">On the new computer, unpack the <a href="#" data-x="releases">command-line download</a> for its system, then run:</p><code class="codeline" data-copy>weft-worker --coordinator ${esc(addr)} --pair ${c}</code>
           <p class="hint">On the same Wi-Fi you can leave out <span class="mono">--coordinator</span>.</p>`,
-    phone: `<p class="hint">In Termux on the phone, after unpacking <span class="mono">weft-android-arm64.tar.gz</span>:</p>
-          <code class="codeline">bash packaging/termux/install.sh --binary ./weft-worker --coordinator ${esc(addr)} --pair ${c}</code>
-          <p class="hint">Then set Termux's battery use to Unrestricted. Below 30% and not charging, the phone takes no new work.</p>`,
-    controller: `<p class="hint">For the Weft phone app, or the CLI on another machine:</p><code class="codeline">weft pair --url http://${esc(addr)} ${c}</code>
+    phone: `<p class="hint">Install <b>Termux</b> from F-Droid on the phone, open it, and paste this. It downloads the latest Weft for Android and pairs it:</p>
+          <code class="codeline" data-copy>pkg install -y curl && curl -fsSL ${RELEASES}/weft-android-arm64.tar.gz | tar xz && cd weft-android-arm64 && bash packaging/termux/install.sh --binary ./weft-worker --coordinator ${esc(addr)} --pair ${c}</code>
+          <p class="hint">Click the command to copy it, then send it to your phone. Afterwards set Termux's battery use to Unrestricted. Below 30% and not charging, the phone takes no new work.</p>`,
+    controller: `<p class="hint">For the Weft phone app, or the CLI on another machine:</p><code class="codeline" data-copy>weft pair --url http://${esc(addr)} ${c}</code>
           <p class="hint">A controller runs and watches jobs but lends no compute.</p>`,
   }[k];
   return `<div class="toolbar"><div class="seg">${ADD_KINDS.map(([id, label, ic]) => `<button class="${k === id ? "on" : ""}" data-add="${id}">${icon(ic)}${label}</button>`).join("")}</div></div>
@@ -852,8 +855,14 @@ document.addEventListener("click", async (e) => {
     renderDrawer();
     return renderContent(true);
   }
+  const copy = el("[data-copy]");
+  if (copy) {
+    try { await navigator.clipboard.writeText(copy.textContent.trim()); toast("Copied"); } catch (err) { fail(err); }
+    return;
+  }
   const x = el("[data-x]")?.dataset.x;
   if (!x) return;
+  if (x === "releases") { e.preventDefault(); return invoke("open_url", { url: `${REPO}/releases/latest` }).catch(() => toast(`${REPO}/releases/latest`)); }
   if (x === "new") return newJob();
   if (x === "modal-close") return closeModal();
   if (x === "needs") { S.jobsView = "list"; S.filter = "failed"; return renderContent(true); }

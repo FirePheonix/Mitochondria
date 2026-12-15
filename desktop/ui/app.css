@@ -373,3 +373,8 @@ input[type=range]:disabled { opacity: .4; }
   .dev-grid .agents { display: none; }
   .board { grid-template-columns: repeat(5, 236px); }
 }
+
+.codeline[data-copy] { cursor: copy; transition: box-shadow .12s; }
+.codeline[data-copy]:hover { box-shadow: 0 0 0 1px var(--bubble-ring); color: var(--white); }
+.hint a { color: var(--toned); text-decoration: underline; text-underline-offset: 2px; }
+.hint a:hover { color: var(--white); }
