@@ -27,6 +27,7 @@ Weft's promise: install one app on each device you own, choose how much of it to
 - **Interactive terminals** (portable-pty + xterm.js) and stdin for agents that ask questions.
 - **Result files**: download a job's workspace or chosen artifacts.
 - **Agent sessions**: notifications when an agent finishes or needs input; follow-up prompts in the same workspace.
+- **Scheduled jobs and agents** (cron, every, at): run a job or agent on a chosen device later or on a repeat, with agents able to schedule follow-ups through MCP. Plan in [scheduling.md](scheduling.md).
 - **Scheduling by idleness**: share only when the device is idle or on a charger, and on a schedule ("nights only").
 - **Phone worker without Termux**: WebAssembly jobs in a foreground service.
 
