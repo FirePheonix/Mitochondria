@@ -126,8 +126,13 @@ enum Cmd {
         #[arg(long)]
         undo: bool,
     },
-    /// Print a fresh pairing code for adding a device or phone.
-    PairCode,
+    /// Print a fresh pairing code for adding a device (default) or a controller.
+    PairCode {
+        /// What the new device may do: worker (share its compute), client
+        /// (submit and watch jobs: a phone app, the CLI) or admin.
+        #[arg(long, default_value = "worker")]
+        role: String,
+    },
     /// Serve the Model Context Protocol on stdio for agents.
     Mcp,
 }
@@ -165,7 +170,11 @@ async fn run(cli: Cli) -> Result<i32> {
             if !resp.status().is_success() {
                 bail!("pairing refused: {}", resp.text().await.unwrap_or_default());
             }
-            let token = resp.json::<PairResponse>().await?.token;
+            let paired = resp.json::<PairResponse>().await?;
+            let token = paired.token;
+            if !paired.role.can_use_api() {
+                eprintln!("note: this code gave a {} token, which cannot control jobs; ask for a client code (weft pair-code --role client).", paired.role.as_str());
+            }
             Profile { url: base.clone(), token }.save()?;
             println!("Paired with {base}.");
             Ok(0)
@@ -280,11 +289,16 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
             println!("{} is {}", d.info.name, if d.draining { "draining" } else { "accepting work" });
             Ok(0)
         }
-        Cmd::PairCode => {
-            let v: serde_json::Value = c.post("/api/pair/code", &serde_json::json!({})).await?;
-            println!("Pairing code: {}  (valid 10 minutes)", v["code"].as_str().unwrap_or("?"));
+        Cmd::PairCode { role } => {
+            let v: serde_json::Value = c.post("/api/pair/code", &serde_json::json!({ "role": role })).await?;
+            let code = v["code"].as_str().unwrap_or("?");
+            println!("Pairing code: {code}  ({role}; valid 10 minutes)");
             let addr = c.base.trim_start_matches("http://").trim_start_matches("https://");
-            println!("On the new device: weft-worker --coordinator {addr} --pair {}", v["code"].as_str().unwrap_or("?"));
+            if role == "worker" {
+                println!("On the new device: weft-worker --coordinator {addr} --pair {code}");
+            } else {
+                println!("On the new device: weft pair --url {} {code}", c.base);
+            }
             Ok(0)
         }
         Cmd::Mcp => {

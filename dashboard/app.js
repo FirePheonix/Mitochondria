@@ -512,14 +512,21 @@ function newJobDialog(deviceId) {
   draw();
 }
 
-async function pairDialog() {
+async function pairDialog(role = "worker") {
   try {
-    const { code, expires_ms } = await api("/api/pair/code", { method: "POST", body: "{}" });
+    const { code, expires_ms } = await api("/api/pair/code", { method: "POST", body: JSON.stringify({ role }) });
     const host = location.host;
+    if (role === "client") {
+      openDialog(`<h2>Pair a phone or controller</h2><p class="lede">Enter this one-time code in the Weft phone app, or run <code>weft pair --url http://${esc(host)} ${code}</code>. It can submit and watch jobs but cannot add or manage devices. It works for ten minutes, until ${new Date(expires_ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</p>
+        <div class="code-big">${code.slice(0, 3)} ${code.slice(3)}</div>
+        <div class="actions"><button class="btn" data-action="pair">Add a device instead</button><button class="btn primary" data-action="dismiss">Done</button></div>`);
+      return;
+    }
     openDialog(`<h2>Add a device</h2><p class="lede">Run a worker on the new device with this one-time code. It works for ten minutes, until ${new Date(expires_ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</p>
       <div class="code-big">${code.slice(0, 3)} ${code.slice(3)}</div>
       <div class="field"><label>Laptop or desktop (Linux, macOS, Windows)</label><code class="codeline">weft-worker --coordinator ${esc(host)} --pair ${code}</code></div>
       <div class="field"><label>Android phone, in Termux</label><code class="codeline">termux-wake-lock; ./weft-worker --coordinator ${esc(host)} --pair ${code} --min-battery 30</code></div>
+      <p class="hint">Controlling jobs from a phone instead? <button class="ghost-btn" data-action="pair-client">Get a controller code</button></p>
       <p class="hint">On the same Wi-Fi you can leave out <code>--coordinator</code>: the worker finds this coordinator by itself. Across networks, use its Tailscale address.</p>
       <div class="actions"><button class="btn primary" data-action="dismiss">Done</button></div>`);
   } catch (e) { toast(e.message); }
@@ -588,6 +595,7 @@ document.addEventListener("click", async (e) => {
     else if (a === "new") newJobDialog();
     else if (a === "new-here") newJobDialog(S.sel?.id);
     else if (a === "pair") pairDialog();
+    else if (a === "pair-client") pairDialog("client");
     else if (a === "drain") {
       const d = S.devices.get(S.sel.id);
       const v = await api(`/api/devices/${d.info.device_id}/drain`, { method: "POST", body: JSON.stringify({ drain: !d.draining }) });

@@ -109,3 +109,51 @@ async fn job_lifecycle_over_rest_and_events() {
     let r = http.get(format!("{url}/api/jobs/nope/logs")).bearer_auth(TOKEN).send().await.unwrap();
     assert_eq!(r.status(), 404);
 }
+
+async fn mint(http: &reqwest::Client, url: &str, role: &str) -> String {
+    let code: Value = http
+        .post(format!("{url}/api/pair/code"))
+        .bearer_auth(TOKEN)
+        .json(&json!({ "role": role }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let r: Value = http
+        .post(format!("{url}/api/pair"))
+        .json(&json!({ "code": code["code"], "client_name": role }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(r["role"], role);
+    r["token"].as_str().unwrap().to_string()
+}
+
+#[tokio::test]
+async fn roles_limit_what_a_token_can_do() {
+    let (_c, url) = start().await;
+    let http = reqwest::Client::new();
+    let client = mint(&http, &url, "client").await;
+    let worker = mint(&http, &url, "worker").await;
+    let status = |req: reqwest::RequestBuilder| async move { req.send().await.unwrap().status().as_u16() };
+
+    // A client can use jobs and read, but not manage devices or hand out access.
+    assert_eq!(status(http.get(format!("{url}/api/cluster")).bearer_auth(&client)).await, 200);
+    assert_eq!(status(http.get(format!("{url}/api/jobs")).bearer_auth(&client)).await, 200);
+    assert_eq!(status(http.post(format!("{url}/api/pair/code")).bearer_auth(&client)).await, 403);
+    assert_eq!(status(http.post(format!("{url}/api/devices/x/drain")).bearer_auth(&client).json(&json!({ "drain": true }))).await, 403);
+    assert_eq!(status(http.delete(format!("{url}/api/devices/x")).bearer_auth(&client)).await, 403);
+
+    // A worker token cannot use the API at all.
+    assert_eq!(status(http.get(format!("{url}/api/cluster")).bearer_auth(&worker)).await, 403);
+    assert_eq!(status(http.post(format!("{url}/api/jobs")).bearer_auth(&worker).json(&json!({}))).await, 403);
+
+    // Admin still can; unknown roles are rejected.
+    assert_eq!(status(http.post(format!("{url}/api/pair/code")).bearer_auth(TOKEN)).await, 200);
+    assert_eq!(status(http.post(format!("{url}/api/pair/code")).bearer_auth(TOKEN).json(&json!({ "role": "root" }))).await, 400);
+}
