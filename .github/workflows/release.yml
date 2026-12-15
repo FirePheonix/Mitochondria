@@ -111,8 +111,11 @@ jobs:
           path: out/*
           if-no-files-found: error
 
+  android-app:
+    uses: ./.github/workflows/android-app.yml
+
   release:
-    needs: [build, desktop]
+    needs: [build, desktop, android-app]
     # Publish whatever built: one platform without a runner, or failing,
     # should not hold back the others.
     if: ${{ !cancelled() }}

@@ -1,0 +1,71 @@
+name: android app
+
+# The Weft phone app as an installable APK: the Expo app (mobile/) with the
+# Rust worker inside it, so a phone can share its CPU and memory without
+# Termux. Runs on changes, by hand, and from the release workflow.
+on:
+  push:
+    branches: [main]
+    paths: ["mobile/**", "crates/weft-worker/**", "crates/weft-proto/**", ".github/workflows/android-app.yml"]
+  workflow_dispatch:
+  workflow_call:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  apk:
+    name: apk
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: aarch64-linux-android
+      - name: Build the worker for Android
+        run: |
+          BIN="$ANDROID_NDK_LATEST_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android24-clang"
+          export CC_aarch64_linux_android="$BIN/aarch64-linux-android24-clang"
+          export AR_aarch64_linux_android="$BIN/llvm-ar"
+          cargo build --release --target aarch64-linux-android -p weft-worker
+          # Android only lets apps execute files from their native library
+          # directory, so the worker travels as a "library".
+          dest=mobile/modules/weft-worker/android/src/main/jniLibs/arm64-v8a
+          mkdir -p "$dest"
+          cp target/aarch64-linux-android/release/weft-worker "$dest/libweftworker.so"
+          ls -l "$dest"
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - name: Install
+        working-directory: mobile
+        run: npm ci
+      - name: Generate the Android project
+        working-directory: mobile
+        run: npx expo prebuild --platform android --no-install
+      - name: Build the APK
+        working-directory: mobile/android
+        run: ./gradlew assembleRelease --no-daemon
+      - name: Collect
+        run: |
+          cp mobile/android/app/build/outputs/apk/release/app-release.apk weft-android.apk
+          ls -l weft-android.apk
+          # The worker must be inside, uncompressed-extractable, for sharing to work.
+          unzip -l weft-android.apk | grep libweftworker.so
+      - uses: actions/upload-artifact@v4
+        with:
+          name: weft-android-apk
+          path: weft-android.apk
+          if-no-files-found: error
