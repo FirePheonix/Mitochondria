@@ -43,8 +43,7 @@
                 "**/libtalloc.so",
                 "**/libandroid-shmem.so"
               ]
-            },
-            "targetSdkVersion": 28
+            }
           }
         }
       ]
