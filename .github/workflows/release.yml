@@ -101,7 +101,9 @@ jobs:
         shell: bash
         run: |
           mkdir -p out
-          find desktop/src-tauri/target/release/bundle -type f \( -name '*.msi' -o -name '*-setup.exe' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' \) -exec cp {} out/ \;
+          # Only Weft's own installers: the bundle folder also holds build tools
+          # such as linuxdeploy-x86_64.AppImage.
+          find desktop/src-tauri/target/release/bundle -type f -name 'Weft*' \( -name '*.msi' -o -name '*-setup.exe' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' \) -exec cp {} out/ \;
           ls -l out
       - uses: actions/upload-artifact@v4
         with:
@@ -111,8 +113,14 @@ jobs:
 
   release:
     needs: [build, desktop]
+    # Publish whatever built: one platform without a runner, or failing,
+    # should not hold back the others.
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -122,10 +130,14 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls -l dist
+          [ -n "$(ls -A dist 2>/dev/null)" ] || { echo "nothing was built"; exit 1; }
+          # v1.2.3 is a full release (and becomes "latest", which the download
+          # links in the README point at); v1.2.3-anything is a prerelease.
+          flags=()
+          case "$TAG" in *-*) flags+=(--prerelease) ;; *) flags+=(--latest) ;; esac
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "$TAG" \
-              --notes "Prebuilt Weft binaries. See docs/testing-two-devices.md for how to try them." \
-              --prerelease --target "$GITHUB_SHA"
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Weft $TAG" \
+              --notes-file .github/release-notes.md "${flags[@]}" --target "$GITHUB_SHA"
           fi
