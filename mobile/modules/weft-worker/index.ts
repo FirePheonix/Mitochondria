@@ -10,6 +10,17 @@ export interface WorkerStatus {
   lastLine: string | null;
 }
 
+export interface BoxState {
+  /** This build carries proot, so the box can be installed. */
+  supported: boolean;
+  installed: boolean;
+  phase: "idle" | "downloading" | "verifying" | "unpacking" | "removing" | "failed";
+  bytesDone: number;
+  bytesTotal: number;
+  files: number;
+  error: string | null;
+}
+
 interface WeftWorkerNative {
   isSupported(): boolean;
   isEnabled(): boolean;
@@ -18,6 +29,11 @@ interface WeftWorkerNative {
   stop(): void;
   status(): WorkerStatus;
   logs(): string[];
+  boxState(): BoxState;
+  boxInstall(): void;
+  boxCancel(): void;
+  boxRemove(): void;
+  boxSizeMb(): Promise<number>;
   notificationsAllowed(): boolean;
   requestNotifications(): void;
   batteryUnrestricted(): boolean;
