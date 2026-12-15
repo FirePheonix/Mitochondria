@@ -85,6 +85,9 @@ pub enum BackendKind {
     Process,
     /// A Docker container with the workspace mounted at /workspace.
     Docker,
+    /// A Linux userland inside a directory (proot), for phones: the workspace
+    /// is mounted at /workspace and the job sees an ordinary Ubuntu.
+    LinuxBox,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -714,6 +717,16 @@ mod tests {
         assert_eq!(spec.workspace, WorkspaceSpec::Isolated);
         assert_eq!(spec.backend, BackendKind::Process);
         assert_eq!(spec.max_retries, 2);
+    }
+
+    #[test]
+    fn backend_names_on_the_wire() {
+        let name = |b: BackendKind| serde_json::to_string(&b).unwrap();
+        assert_eq!(name(BackendKind::Process), "\"process\"");
+        assert_eq!(name(BackendKind::Docker), "\"docker\"");
+        assert_eq!(name(BackendKind::LinuxBox), "\"linuxbox\"");
+        let spec: JobSpec = serde_json::from_str(r#"{"kind":{"type":"shell","script":"id"},"backend":"linuxbox"}"#).unwrap();
+        assert_eq!(spec.backend, BackendKind::LinuxBox);
     }
 
     #[test]
