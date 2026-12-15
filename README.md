@@ -133,6 +133,8 @@ The job goes to the device with the **most headroom left after placing it** (wor
 
 **Android phone, app.** Install [`weft-android.apk`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-android.apk). In the desktop app choose **Add a device → Weft app (laptop or phone)**, enter the address and code in the phone app, then open **This phone** and turn on **Share this phone**. The worker runs inside the app as a foreground service ("Sharing this phone" notification) and stops taking new jobs below the battery level you pick.
 
+**Linux box (phone app).** Under **This phone**, **Install the Linux box** downloads Ubuntu 24.04 (about 30 MB, checked against a pinned hash) and unpacks it inside the app, so jobs can use `apt`, `npm`, `python` and `git` on the phone with no Termux. Submit one with `weft run --linux-box "npm test"` (or `linux_box: true` through MCP); only phones with a box are considered. It runs through proot, so expect it to be slower than native. Remove it from the same card. See [docs/linux-box.md](docs/linux-box.md).
+
 **Android phone, Termux.** Install Termux (and optionally Termux:API and Termux:Boot) from F-Droid. In the desktop app, open **Add a device**, choose **Android phone**, and paste the command it shows into Termux. It looks like this:
 
 ```sh
