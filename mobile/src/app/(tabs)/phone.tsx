@@ -2,7 +2,7 @@ import * as SecureStore from "expo-secure-store";
 import { router } from "expo-router";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
-import { WeftWorker, type WorkerStatus } from "../../../modules/weft-worker";
+import { WeftWorker, type BoxState, type WorkerStatus } from "../../../modules/weft-worker";
 import { useStore } from "../../store";
 import { dur, gb, mono, useTheme } from "../../theme";
 import { Button, Dot, KV } from "../../ui";
@@ -22,6 +22,8 @@ export default function ThisPhone() {
   const [showLog, setShowLog] = useState(false);
   const [log, setLog] = useState<string[]>([]);
   const [now, setNow] = useState(() => Date.now());
+  const [box, setBox] = useState<BoxState | null>(() => WeftWorker?.boxState() ?? null);
+  const [boxMb, setBoxMb] = useState<number | null>(null);
 
   useEffect(() => {
     SecureStore.getItemAsync(SETTINGS).then((raw) => raw && setSettings(JSON.parse(raw) as Settings));
@@ -32,6 +34,7 @@ export default function ThisPhone() {
     setNow(Date.now());
     setEnabled(WeftWorker.isEnabled());
     setStatus(WeftWorker.status());
+    setBox(WeftWorker.boxState());
     setChecks({ notifications: WeftWorker.notificationsAllowed(), battery: WeftWorker.batteryUnrestricted() });
     if (showLog) setLog(WeftWorker.logs().slice(-80));
   }, [showLog]);
@@ -41,6 +44,14 @@ export default function ThisPhone() {
     const id = setInterval(poll, 1500);
     return () => { clearTimeout(first); clearInterval(id); };
   }, [poll]);
+
+  const boxInstalled = box?.installed ?? false;
+  useEffect(() => {
+    if (!boxInstalled) return;
+    let live = true;
+    WeftWorker?.boxSizeMb().then((mb) => live && setBoxMb(mb)).catch(() => {});
+    return () => { live = false; };
+  }, [boxInstalled]);
 
   const name = WeftWorker?.deviceName() ?? "This phone";
   const start = (s: Settings) => {
@@ -151,6 +162,41 @@ export default function ThisPhone() {
           {!checks.notifications ? (
             <Fix text="Allow notifications so you can see when this phone is sharing." action="Allow" onPress={() => WeftWorker?.requestNotifications()} />
           ) : null}
+        </View>
+      ) : null}
+
+      {box?.supported ? (
+        <View style={card}>
+          <Text style={label}>Linux box</Text>
+          <Text style={{ color: t.text, fontSize: 15, marginBottom: 4 }}>
+            {box.installed ? "Installed" : "Run real Linux jobs on this phone"}
+          </Text>
+          <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19 }}>
+            {box.installed
+              ? `Ubuntu with apt, npm, python and git. Takes ${boxMb === null ? "…" : `${boxMb} MB`}. Jobs that ask for the box can run here.`
+              : "Ubuntu inside the app, so jobs can use apt, npm, python and git. About 30 MB to download and 100 MB on this phone. Slower than a laptop."}
+          </Text>
+          {box.phase === "downloading" || box.phase === "verifying" || box.phase === "unpacking" ? (
+            <View style={{ marginTop: 12, gap: 8 }}>
+              <Text style={{ color: t.text, fontSize: 14 }}>
+                {box.phase === "downloading"
+                  ? `Downloading ${Math.round(box.bytesDone / 1048576)}${box.bytesTotal ? ` of ${Math.round(box.bytesTotal / 1048576)}` : ""} MB`
+                  : box.phase === "verifying" ? "Checking the download" : `Unpacking · ${box.files} files`}
+              </Text>
+              <Button title="Cancel" onPress={() => WeftWorker?.boxCancel()} />
+            </View>
+          ) : box.phase === "removing" ? (
+            <Text style={{ color: t.text, marginTop: 12 }}>Removing…</Text>
+          ) : (
+            <View style={{ marginTop: 12, gap: 8 }}>
+              {box.error ? <Text style={{ color: t.red, fontSize: 13 }}>{box.error}</Text> : null}
+              {box.installed ? (
+                <Button kind="danger" title="Remove the Linux box" onPress={() => { WeftWorker?.boxRemove(); setBoxMb(null); }} />
+              ) : (
+                <Button kind="primary" title={box.error ? "Try again" : "Install the Linux box"} onPress={() => WeftWorker?.boxInstall()} />
+              )}
+            </View>
+          )}
         </View>
       ) : null}
 
