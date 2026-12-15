@@ -167,7 +167,20 @@ pub fn judge(battery: &Option<Battery>, policy: &Policy) -> (bool, Option<String
     }
 }
 
+/// `{"percent": 64, "charging": false}`, written by whoever can see the
+/// battery when the worker can't: the Android app runs the worker as a plain
+/// process, and apps may not read /sys/class/power_supply.
+fn parse_battery_file(bytes: &[u8]) -> Option<Battery> {
+    let v: serde_json::Value = serde_json::from_slice(bytes).ok()?;
+    let percent = v.get("percent")?.as_f64()? as f32;
+    let charging = v.get("charging").and_then(|c| c.as_bool()).unwrap_or(false);
+    Some(Battery { percent, charging })
+}
+
 fn read_battery() -> Option<Battery> {
+    if let Some(path) = std::env::var_os("WEFT_BATTERY_FILE") {
+        return parse_battery_file(&std::fs::read(path).ok()?);
+    }
     if platform::is_termux() {
         let out = std::process::Command::new("termux-battery-status").output().ok()?;
         let v: serde_json::Value = serde_json::from_slice(&out.stdout).ok()?;
@@ -208,6 +221,14 @@ fn read_battery() -> Option<Battery> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn battery_file_from_the_android_app() {
+        let b = parse_battery_file(br#"{"percent": 64.0, "charging": true}"#).unwrap();
+        assert_eq!((b.percent, b.charging), (64.0, true));
+        assert!(!parse_battery_file(br#"{"percent": 12}"#).unwrap().charging);
+        assert!(parse_battery_file(b"{}").is_none());
+    }
 
     #[test]
     fn tree_memory_sums_descendants() {
