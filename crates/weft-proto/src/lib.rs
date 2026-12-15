@@ -640,6 +640,11 @@ pub struct PairResponse {
     pub token: String,
     #[serde(default = "Role::default_client")]
     pub role: Role,
+    /// For codes made for the Weft desktop app: a second, worker-only token
+    /// for the worker it runs, so one code makes a laptop both a controller
+    /// and a compute node.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub worker_token: Option<String>,
 }
 
 /// What a token may do.

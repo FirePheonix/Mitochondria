@@ -93,7 +93,7 @@ struct Inner {
     devices: HashMap<DeviceId, DeviceEntry>,
     jobs: HashMap<JobId, JobEntry>,
     tokens: HashMap<String, (String, Role)>,
-    pairing: Option<(String, i64, Role)>,
+    pairing: Option<Pairing>,
 }
 
 pub struct Coordinator {
@@ -111,6 +111,23 @@ pub struct Coordinator {
 pub struct Refusal(pub String);
 
 const PAIRING_TTL_MS: i64 = 10 * 60_000;
+
+/// The one live pairing code.
+struct Pairing {
+    code: String,
+    expires_ms: i64,
+    role: Role,
+    /// Also mint a worker token (the desktop app joins as both).
+    with_worker: bool,
+}
+
+/// What a pairing code was traded for.
+#[derive(Debug, Clone)]
+pub struct Paired {
+    pub token: String,
+    pub role: Role,
+    pub worker_token: Option<String>,
+}
 
 pub fn random_token() -> String {
     format!("{}{}", uuid::Uuid::new_v4().simple(), uuid::Uuid::new_v4().simple())
@@ -211,26 +228,37 @@ impl Coordinator {
     /// A fresh 6-digit pairing code, valid for ten minutes. The token it
     /// yields has the given role.
     pub fn new_pairing_code(&self, role: Role) -> (String, i64) {
+        self.new_pairing_code_with(role, false)
+    }
+
+    /// Like `new_pairing_code`; with `with_worker` the code also yields a
+    /// worker token, for the desktop app.
+    pub fn new_pairing_code_with(&self, role: Role, with_worker: bool) -> (String, i64) {
         let n = uuid::Uuid::new_v4().as_u128() % 1_000_000;
         let code = format!("{n:06}");
-        let expires = now_ms() + PAIRING_TTL_MS;
-        self.lock().pairing = Some((code.clone(), expires, role));
-        (code, expires)
+        let expires_ms = now_ms() + PAIRING_TTL_MS;
+        self.lock().pairing = Some(Pairing { code: code.clone(), expires_ms, role, with_worker });
+        (code, expires_ms)
     }
 
     /// Trade a pairing code for a long-lived token. Codes are single-use.
-    pub fn pair(&self, code: &str, name: &str) -> Result<(String, Role)> {
+    pub fn pair(&self, code: &str, name: &str) -> Result<Paired> {
         let mut inner = self.lock();
-        let role = match &inner.pairing {
-            Some((c, exp, role)) if ct_eq(c, code.trim()) && *exp > now_ms() => *role,
+        let (role, with_worker) = match &inner.pairing {
+            Some(p) if ct_eq(&p.code, code.trim()) && p.expires_ms > now_ms() => (p.role, p.with_worker),
             _ => bail!("invalid or expired pairing code"),
         };
         inner.pairing = None;
-        let token = random_token();
-        self.db().add_token(&token, name, role, now_ms())?;
-        inner.tokens.insert(token.clone(), (name.to_string(), role));
-        info!(client = name, role = role.as_str(), "paired a new client");
-        Ok((token, role))
+        let mut mint = |role: Role| -> Result<String> {
+            let token = random_token();
+            self.db().add_token(&token, name, role, now_ms())?;
+            inner.tokens.insert(token.clone(), (name.to_string(), role));
+            Ok(token)
+        };
+        let token = mint(role)?;
+        let worker_token = if with_worker && role != Role::Worker { Some(mint(Role::Worker)?) } else { None };
+        info!(client = name, role = role.as_str(), with_worker, "paired a new client");
+        Ok(Paired { token, role, worker_token })
     }
 
     // ----- jobs -----------------------------------------------------------

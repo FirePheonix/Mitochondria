@@ -117,23 +117,27 @@ async fn health() -> Json<serde_json::Value> {
 
 async fn pair(State(c): State<Shared>, Json(req): Json<PairRequest>) -> ApiResult<PairResponse> {
     let name = req.client_name.unwrap_or_else(|| "client".into());
-    let (token, role) = c.pair(&req.code, &name).map_err(|e| ApiError(StatusCode::FORBIDDEN, e.to_string()))?;
-    Ok(Json(PairResponse { token, role }))
+    let p = c.pair(&req.code, &name).map_err(|e| ApiError(StatusCode::FORBIDDEN, e.to_string()))?;
+    Ok(Json(PairResponse { token: p.token, role: p.role, worker_token: p.worker_token }))
 }
 
 #[derive(Deserialize, Default)]
 struct PairCodeRequest {
     /// `client` (default), `worker` or `admin`.
     role: Option<String>,
+    /// Also hand out a worker token (for the Weft desktop app).
+    #[serde(default)]
+    with_worker: bool,
 }
 
 async fn new_pairing_code(State(c): State<Shared>, body: Option<Json<PairCodeRequest>>) -> ApiResult<serde_json::Value> {
-    let role = match body.and_then(|b| b.0.role) {
+    let body = body.map(|b| b.0).unwrap_or_default();
+    let role = match body.role {
         None => Role::Client,
         Some(r) => Role::parse(&r).ok_or_else(|| bad(format!("unknown role '{r}' (admin, client or worker)")))?,
     };
-    let (code, expires_ms) = c.new_pairing_code(role);
-    Ok(Json(json!({ "code": code, "expires_ms": expires_ms, "role": role })))
+    let (code, expires_ms) = c.new_pairing_code_with(role, body.with_worker);
+    Ok(Json(json!({ "code": code, "expires_ms": expires_ms, "role": role, "with_worker": body.with_worker })))
 }
 
 async fn cluster(State(c): State<Shared>) -> Json<weft_proto::ClusterSummary> {

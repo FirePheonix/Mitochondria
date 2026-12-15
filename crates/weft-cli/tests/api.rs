@@ -157,3 +157,30 @@ async fn roles_limit_what_a_token_can_do() {
     assert_eq!(status(http.post(format!("{url}/api/pair/code")).bearer_auth(TOKEN)).await, 200);
     assert_eq!(status(http.post(format!("{url}/api/pair/code")).bearer_auth(TOKEN).json(&json!({ "role": "root" }))).await, 400);
 }
+
+#[tokio::test]
+async fn desktop_app_codes_give_a_client_and_a_worker_token() {
+    let (c, url) = start().await;
+    let http = reqwest::Client::new();
+    let code: Value = http
+        .post(format!("{url}/api/pair/code"))
+        .bearer_auth(TOKEN)
+        .json(&json!({ "role": "client", "with_worker": true }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    let r: Value = http
+        .post(format!("{url}/api/pair"))
+        .json(&json!({ "code": code["code"], "client_name": "laptop" }))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(c.token_role(r["token"].as_str().unwrap()), Some(weft_proto::Role::Client));
+    assert_eq!(c.token_role(r["worker_token"].as_str().unwrap()), Some(weft_proto::Role::Worker));
+}
