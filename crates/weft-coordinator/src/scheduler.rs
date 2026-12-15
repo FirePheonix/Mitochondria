@@ -103,7 +103,10 @@ pub fn eligible(spec: &JobSpec, info: &DeviceInfo) -> Result<(), String> {
         }
     }
     if !info.backends.contains(&spec.backend) {
-        return Err(format!("no {:?} backend", spec.backend).to_lowercase());
+        return Err(match spec.backend {
+            weft_proto::BackendKind::LinuxBox => "no Linux box installed (turn it on under This phone)".to_string(),
+            b => format!("no {b:?} backend").to_lowercase(),
+        });
     }
     if let Some(agent) = spec.required_agent()
         && !info.agents.iter().any(|a| a.kind.eq_ignore_ascii_case(agent)) {
@@ -245,6 +248,23 @@ mod tests {
         let mut s = JobSpec::shell("x");
         s.resources.mem_mb = mem;
         s
+    }
+
+    #[test]
+    fn linux_box_jobs_go_only_to_devices_that_have_one() {
+        let plain = info("laptop", Platform::Linux);
+        let mut phone = info("phone", Platform::Android);
+        let (rp, rl) = (res(8_000, 8_000), res(32_000, 30_000));
+        let mut job = spec(256);
+        job.backend = BackendKind::LinuxBox;
+        fn c<'a>(i: &'a DeviceInfo, r: &'a Resources) -> Candidate<'a> {
+            Candidate { info: i, resources: r, online: true, draining: false, active: vec![] }
+        }
+        // The laptop has far more room, but no box: the job waits and says why.
+        let err = place(&job, &[c(&plain, &rl), c(&phone, &rp)], 0, None).unwrap_err();
+        assert!(err.contains("no Linux box"), "{err}");
+        phone.backends.push(BackendKind::LinuxBox);
+        assert_eq!(place(&job, &[c(&plain, &rl), c(&phone, &rp)], 0, None).unwrap(), "phone");
     }
 
     #[test]
