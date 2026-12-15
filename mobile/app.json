@@ -38,9 +38,13 @@
             ],
             "packagingOptions": {
               "doNotStrip": [
-                "**/libweftworker.so"
+                "**/libweftworker.so",
+                "**/libproot*.so",
+                "**/libtalloc.so",
+                "**/libandroid-shmem.so"
               ]
-            }
+            },
+            "targetSdkVersion": 28
           }
         }
       ]
