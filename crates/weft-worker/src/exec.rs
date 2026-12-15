@@ -22,6 +22,7 @@ pub struct ExecCtx {
     /// Agent kind -> executable.
     pub agents: HashMap<String, PathBuf>,
     pub allow_path_workspaces: bool,
+    pub linux_box: Option<crate::linuxbox::BoxConfig>,
 }
 
 #[derive(Clone)]
@@ -89,6 +90,8 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
     // A kernel-enforced memory cap a little above the job's limit (Docker
     // applies its own --memory).
     let cap_mb = spec.limits.max_mem_mb.filter(|_| spec.backend == BackendKind::Process).map(platform::kernel_cap_mb);
+    // Inside the Linux box the workspace is /workspace, not its path on the host.
+    let ws_env = if spec.backend == BackendKind::LinuxBox { PathBuf::from("/workspace") } else { ws.clone() };
     let (mut cmd, scoped) = match cap_mb {
         Some(cap) => platform::memory_scope(cmd, cap),
         None => (cmd, false),
@@ -100,7 +103,7 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
         .envs(&spec.env)
         .env("WEFT_JOB_ID", &job_id)
         .env("WEFT_ATTEMPT", attempt.to_string())
-        .env("WEFT_WORKSPACE", &ws)
+        .env("WEFT_WORKSPACE", &ws_env)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
@@ -367,6 +370,10 @@ fn build_command(job_id: &str, spec: &JobSpec, ws: &Path, ctx: &ExecCtx) -> Resu
         let mut c = tokio::process::Command::new("docker");
         c.args(docker_args(job_id, spec, ws));
         return Ok(c);
+    }
+    if spec.backend == BackendKind::LinuxBox {
+        let b = ctx.linux_box.as_ref().filter(|b| b.is_installed()).ok_or("the Linux box isn't installed on this device")?;
+        return b.command(spec, ws);
     }
     Ok(match &spec.kind {
         JobKind::Command { program, args } => {

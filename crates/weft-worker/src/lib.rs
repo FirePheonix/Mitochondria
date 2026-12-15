@@ -54,6 +54,8 @@ pub struct WorkerConfig {
     /// Extra or overriding agent CLIs: kind -> executable.
     pub agents: Vec<(String, PathBuf)>,
     pub docker: bool,
+    /// The Linux box (phones): offered as the `linuxbox` backend once installed.
+    pub linux_box: Option<linuxbox::BoxConfig>,
     /// What the owner lets Weft use on this device.
     pub sharing: Sharing,
     /// How long a finished job's workspace is kept before it is removed.
@@ -118,6 +120,7 @@ impl WorkerConfig {
             allow_path_workspaces: false,
             agents: vec![],
             docker: true,
+            linux_box: None,
             sharing: Sharing::default(),
             keep_workspaces: Duration::from_secs(24 * 3600),
         }
@@ -310,6 +313,9 @@ async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Contr
     let mut backends = vec![BackendKind::Process];
     if cfg.docker && platform::which("docker").is_some() {
         backends.push(BackendKind::Docker);
+    }
+    if cfg.linux_box.as_ref().is_some_and(|b| b.is_installed()) {
+        backends.push(BackendKind::LinuxBox);
     }
     let mut agent_list: Vec<AgentInfo> =
         agent_paths.iter().map(|(k, p)| AgentInfo { kind: k.clone(), path: p.display().to_string() }).collect();
@@ -721,6 +727,7 @@ impl Worker {
                     procs: self.procs.clone(),
                     agents: self.agent_paths.clone(),
                     allow_path_workspaces: self.cfg.allow_path_workspaces,
+                    linux_box: self.cfg.linux_box.clone(),
                 };
                 let out = self.out_tx.clone();
                 tokio::spawn(async move {
