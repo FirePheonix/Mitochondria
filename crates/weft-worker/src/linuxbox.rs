@@ -239,7 +239,7 @@ fn unpack(archive: &Path, dst: &Path, progress: &mut impl FnMut(Progress)) -> io
                 }
             }
         }
-        if files % 500 == 0 {
+        if files.is_multiple_of(500) {
             progress(Progress::Unpacking { files });
         }
     }
