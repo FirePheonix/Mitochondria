@@ -7,6 +7,7 @@
 //! reconnects with backoff and re-attaches them.
 
 pub mod exec;
+pub mod linuxbox;
 pub mod net;
 pub mod platform;
 pub mod stress;
