@@ -68,7 +68,9 @@ jobs:
         run: |
           grep -n "targetSdkVersion" build.gradle app/build.gradle || true
           sed -i '/^android.targetSdkVersion=/d' gradle.properties
-          echo "android.targetSdkVersion=28" >> gradle.properties
+          # The generated file may not end in a newline.
+          printf '\nandroid.targetSdkVersion=28\n' >> gradle.properties
+          grep -n "targetSdkVersion\|doNotStrip" gradle.properties
 
       - name: Build the APK
         working-directory: mobile/android
