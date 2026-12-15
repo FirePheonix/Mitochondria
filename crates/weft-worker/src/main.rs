@@ -40,6 +40,39 @@ enum Cmd {
         #[command(flatten)]
         run: RunArgs,
     },
+    /// The Linux box (phones): an Ubuntu filesystem that jobs can run inside.
+    #[command(name = "box")]
+    LinuxBox {
+        #[command(subcommand)]
+        cmd: BoxCmd,
+    },
+}
+
+#[derive(Subcommand)]
+enum BoxCmd {
+    /// Check a downloaded Ubuntu Base archive and unpack it as the box.
+    Install {
+        /// The downloaded .tar.gz.
+        #[arg(long)]
+        archive: PathBuf,
+        /// Its expected SHA-256 (hex).
+        #[arg(long)]
+        sha256: String,
+        #[arg(long, env = "WEFT_BOX_DIR")]
+        dir: Option<PathBuf>,
+    },
+    /// Say whether the box is installed and how much disk it takes.
+    Status {
+        #[arg(long, env = "WEFT_BOX_DIR")]
+        dir: Option<PathBuf>,
+        #[arg(long, env = "WEFT_PROOT")]
+        proot: Option<PathBuf>,
+    },
+    /// Delete the box and everything installed into it.
+    Remove {
+        #[arg(long, env = "WEFT_BOX_DIR")]
+        dir: Option<PathBuf>,
+    },
 }
 
 #[derive(clap::Args, Clone)]
@@ -114,6 +147,15 @@ struct RunArgs {
     /// Report this platform (linux, macos, windows, android).
     #[arg(long, value_parser = parse_platform)]
     sim_platform: Option<Platform>,
+    /// proot executable: enables the Linux box backend once `box install` has run.
+    #[arg(long, env = "WEFT_PROOT")]
+    proot: Option<PathBuf>,
+    /// proot's loader (needed on Android, where proot can't exec one it writes).
+    #[arg(long, env = "WEFT_PROOT_LOADER")]
+    proot_loader: Option<PathBuf>,
+    /// Where the Linux box lives (default: `box` inside the data directory).
+    #[arg(long, env = "WEFT_BOX_DIR")]
+    box_dir: Option<PathBuf>,
 }
 
 fn parse_agent(s: &str) -> Result<(String, PathBuf), String> {
@@ -148,7 +190,10 @@ fn default_data_dir() -> PathBuf {
 }
 
 fn config(a: RunArgs) -> WorkerConfig {
-    let mut c = WorkerConfig::new(a.data_dir.unwrap_or_else(default_data_dir));
+    let data_dir = a.data_dir.unwrap_or_else(default_data_dir);
+    let box_dir = a.box_dir.unwrap_or_else(|| data_dir.join("box"));
+    let mut c = WorkerConfig::new(data_dir);
+    c.linux_box = a.proot.map(|proot| weft_worker::linuxbox::BoxConfig { dir: box_dir, proot, loader: a.proot_loader });
     c.coordinator = a.coordinator;
     c.token = a.token;
     c.pair_code = a.pair;
@@ -169,6 +214,39 @@ fn config(a: RunArgs) -> WorkerConfig {
 }
 
 
+fn box_config(dir: Option<PathBuf>, proot: Option<PathBuf>) -> weft_worker::linuxbox::BoxConfig {
+    weft_worker::linuxbox::BoxConfig { dir: dir.unwrap_or_else(|| default_data_dir().join("box")), proot: proot.unwrap_or_default(), loader: None }
+}
+
+/// `weft-worker box …`: each prints plain lines the Android app reads.
+fn box_command(cmd: BoxCmd) -> anyhow::Result<()> {
+    use weft_worker::linuxbox::Progress;
+    match cmd {
+        BoxCmd::Install { archive, sha256, dir } => {
+            let cfg = box_config(dir, None);
+            weft_worker::linuxbox::install(&cfg, &archive, &sha256, |p| match p {
+                Progress::Verifying => println!("verifying"),
+                Progress::Unpacking { files } => println!("unpacking {files}"),
+                Progress::Done { files } => println!("done {files}"),
+            })
+            .map_err(anyhow::Error::msg)?;
+            Ok(())
+        }
+        BoxCmd::Status { dir, proot } => {
+            let cfg = box_config(dir, proot);
+            println!("installed {}", cfg.is_installed());
+            println!("size_mb {}", cfg.size_mb());
+            Ok(())
+        }
+        BoxCmd::Remove { dir } => {
+            let cfg = box_config(dir, None);
+            cfg.remove()?;
+            println!("removed");
+            Ok(())
+        }
+    }
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
@@ -177,6 +255,7 @@ async fn main() -> anyhow::Result<()> {
             weft_worker::stress::run(mb, secs, ramp_secs, busy, tick_ms);
             Ok(())
         }
+        Some(Cmd::LinuxBox { cmd }) => box_command(cmd),
         Some(Cmd::Info { run }) => {
             let c = config(run);
             let mut probe = weft_worker::telemetry::Probe::new(&c.data_dir, c.sim.clone());
