@@ -6,7 +6,7 @@ name: android app
 on:
   push:
     branches: [main]
-    paths: ["mobile/**", "crates/weft-worker/**", "crates/weft-proto/**", ".github/workflows/android-app.yml"]
+    paths: ["mobile/**", "crates/weft-worker/**", "crates/weft-proto/**", "scripts/fetch-proot-android.sh", ".github/workflows/android-app.yml"]
   workflow_dispatch:
   workflow_call:
 
@@ -40,6 +40,11 @@ jobs:
           cp target/aarch64-linux-android/release/weft-worker "$dest/libweftworker.so"
           ls -l "$dest"
 
+      - name: Fetch proot for the Linux box
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq patchelf
+          bash scripts/fetch-proot-android.sh mobile/modules/weft-worker/android/src/main/jniLibs/arm64-v8a
+
       - uses: actions/setup-node@v4
         with:
           node-version: 22
@@ -63,7 +68,8 @@ jobs:
           cp mobile/android/app/build/outputs/apk/release/app-release.apk weft-android.apk
           ls -l weft-android.apk
           # The worker must be inside, uncompressed-extractable, for sharing to work.
-          unzip -l weft-android.apk | grep libweftworker.so
+          unzip -l weft-android.apk | grep -E "lib(weftworker|proot|proot-loader|talloc|android-shmem)\.so" | tee libs.txt
+          [ "$(wc -l < libs.txt)" -eq 5 ] || { echo "a native library is missing from the APK"; exit 1; }
       - uses: actions/upload-artifact@v4
         with:
           name: weft-android-apk
