@@ -35,7 +35,7 @@ Get the newest build from [Releases](https://github.com/FirePheonix/agent-distib
 | Windows | Desktop app: `Weft_*_x64-setup.exe` |
 | macOS (Apple Silicon) | Desktop app: `Weft_*_aarch64.dmg` |
 | Linux | Desktop app: `Weft_*_amd64.AppImage` or `.deb` |
-| Android (Termux) | [`weft-android-arm64.tar.gz`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-android-arm64.tar.gz) |
+| Android | App: [`weft-android.apk`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-android.apk) · Termux: [`weft-android-arm64.tar.gz`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-android-arm64.tar.gz) |
 | Command line | [`weft-linux-x86_64.tar.gz`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-linux-x86_64.tar.gz), [`weft-windows-x86_64.zip`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-windows-x86_64.zip), [`weft-macos-arm64.tar.gz`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-macos-arm64.tar.gz) |
 
 In the desktop app, one computer chooses **Start a network here** and the others choose **Join a network** with a code from **Add a device**. The installers aren't code-signed yet, so Windows SmartScreen and macOS Gatekeeper will warn the first time you open them.
@@ -131,7 +131,9 @@ The job goes to the device with the **most headroom left after placing it** (wor
 
 **Different networks.** Install [Tailscale](https://tailscale.com) on each device and use the coordinator's Tailscale address: `weft-worker --coordinator 100.101.102.103:7070 --pair <code>`. WireGuard then encrypts all traffic between devices.
 
-**Android phone.** Install Termux (and optionally Termux:API and Termux:Boot) from F-Droid. In the desktop app, open **Add a device**, choose **Android phone**, and paste the command it shows into Termux. It looks like this:
+**Android phone, app.** Install [`weft-android.apk`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-android.apk). In the desktop app choose **Add a device → Weft app (laptop or phone)**, enter the address and code in the phone app, then open **This phone** and turn on **Share this phone**. The worker runs inside the app as a foreground service ("Sharing this phone" notification) and stops taking new jobs below the battery level you pick.
+
+**Android phone, Termux.** Install Termux (and optionally Termux:API and Termux:Boot) from F-Droid. In the desktop app, open **Add a device**, choose **Android phone**, and paste the command it shows into Termux. It looks like this:
 
 ```sh
 pkg install -y curl && curl -fsSL https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-android-arm64.tar.gz | tar xz \

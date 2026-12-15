@@ -247,7 +247,7 @@ function renderOnboard(step = "choose") {
   }
   ob.innerHTML = `<div class="ob" style="max-width:600px">${head}
     <h1>Join a network</h1>
-    <p class="lede">On the computer running Weft, open <b>Add a device</b>, choose <b>Laptop with the Weft app</b>, and enter what it shows.</p>
+    <p class="lede">On the computer running Weft, open <b>Add a device</b>, choose <b>Weft app (laptop or phone)</b>, and enter what it shows.</p>
     <form class="ob-form" id="join-form">
       <div class="field"><label>Address</label><input name="address" placeholder="192.168.1.20:7070, or leave empty to search this Wi-Fi" autocomplete="off" spellcheck="false"></div>
       <div class="row2">
@@ -347,7 +347,7 @@ function renderContent(force) {
 
 function noControl(what) {
   return `<div class="empty"><span class="bubble">${icon("computer")}</span><h3>This computer only shares</h3>
-    <p>It joined with a worker-only code, so it lends its CPU and memory but can't see ${what}. To control the network from here, join again with a <b>Laptop with the Weft app</b> code.</p>
+    <p>It joined with a worker-only code, so it lends its CPU and memory but can't see ${what}. To control the network from here, join again with a <b>Weft app (laptop or phone)</b> code.</p>
     <button class="btn" data-view="computer">This computer</button></div>`;
 }
 
@@ -600,9 +600,9 @@ function bindSliders() {
 // ----- add a device ------------------------------------------------------------
 
 const ADD_KINDS = [
-  ["app", "Laptop with the Weft app", "laptop", { role: "client", with_worker: true }],
+  ["app", "Weft app (laptop or phone)", "laptop", { role: "client", with_worker: true }],
   ["worker", "Command-line worker", "terminal", { role: "worker" }],
-  ["phone", "Android phone", "phone", { role: "worker" }],
+  ["phone", "Android with Termux", "phone", { role: "worker" }],
   ["controller", "Controller only", "bot", { role: "client" }],
 ];
 
@@ -615,9 +615,9 @@ function viewAdd() {
   const code = S.code && S.code.kind === k && S.code.expires_ms > Date.now() ? S.code : null;
   const c = code?.code;
   const how = {
-    app: `<p class="hint">On the other computer, open Weft, choose <b>Join a network</b>, and enter:</p>
+    app: `<p class="hint">On the other computer, open Weft and choose <b>Join a network</b>. On an Android phone, install the <a href="#" data-x="apk">Weft app</a>. Then enter:</p>
           <dl class="kv"><dt>Address</dt><dd class="mono">${esc(addr)}</dd><dt>Code</dt><dd class="mono">${c}</dd></dl>
-          <p class="hint" style="margin-top:14px">It shares its CPU and memory, and can run jobs. It can't add or remove devices.</p>`,
+          <p class="hint" style="margin-top:14px">It shares its CPU and memory (on a phone, once you turn on <b>Share this phone</b>) and can run jobs. It can't add or remove devices.</p>`,
     worker: `<p class="hint">On the new computer, unpack the <a href="#" data-x="releases">command-line download</a> for its system, then run:</p><code class="codeline" data-copy>weft-worker --coordinator ${esc(addr)} --pair ${c}</code>
           <p class="hint">On the same Wi-Fi you can leave out <span class="mono">--coordinator</span>.</p>`,
     phone: `<p class="hint">Install <b>Termux</b> from F-Droid on the phone, open it, and paste this. It downloads the latest Weft for Android and pairs it:</p>
@@ -862,6 +862,7 @@ document.addEventListener("click", async (e) => {
   }
   const x = el("[data-x]")?.dataset.x;
   if (!x) return;
+  if (x === "apk") { e.preventDefault(); return invoke("open_url", { url: `${REPO}/releases/latest` }).catch(() => toast(`${RELEASES}/weft-android.apk`)); }
   if (x === "releases") { e.preventDefault(); return invoke("open_url", { url: `${REPO}/releases/latest` }).catch(() => toast(`${REPO}/releases/latest`)); }
   if (x === "new") return newJob();
   if (x === "modal-close") return closeModal();
