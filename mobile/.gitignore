@@ -39,3 +39,4 @@ yarn-error.*
 # generated native folders
 /ios
 /android
+/modules/weft-worker/android/src/main/jniLibs/**/*.so

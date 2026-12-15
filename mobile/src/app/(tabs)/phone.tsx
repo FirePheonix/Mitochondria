@@ -1,0 +1,192 @@
+import * as SecureStore from "expo-secure-store";
+import { router } from "expo-router";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { WeftWorker, type WorkerStatus } from "../../../modules/weft-worker";
+import { useStore } from "../../store";
+import { dur, gb, mono, useTheme } from "../../theme";
+import { Button, Dot, KV } from "../../ui";
+
+const SETTINGS = "weft-share-settings";
+const BATTERY_STEPS = [20, 30, 50] as const;
+
+interface Settings { minBattery: number; onlyCharging: boolean }
+
+export default function ThisPhone() {
+  const t = useTheme();
+  const { session, devices, signOut } = useStore();
+  const [settings, setSettings] = useState<Settings>({ minBattery: 30, onlyCharging: false });
+  const [enabled, setEnabled] = useState(() => WeftWorker?.isEnabled() ?? false);
+  const [status, setStatus] = useState<WorkerStatus | null>(() => WeftWorker?.status() ?? null);
+  const [checks, setChecks] = useState({ notifications: true, battery: true });
+  const [showLog, setShowLog] = useState(false);
+  const [log, setLog] = useState<string[]>([]);
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    SecureStore.getItemAsync(SETTINGS).then((raw) => raw && setSettings(JSON.parse(raw) as Settings));
+  }, []);
+
+  const poll = useCallback(() => {
+    if (!WeftWorker) return;
+    setNow(Date.now());
+    setEnabled(WeftWorker.isEnabled());
+    setStatus(WeftWorker.status());
+    setChecks({ notifications: WeftWorker.notificationsAllowed(), battery: WeftWorker.batteryUnrestricted() });
+    if (showLog) setLog(WeftWorker.logs().slice(-80));
+  }, [showLog]);
+
+  useEffect(() => {
+    const first = setTimeout(poll, 0);
+    const id = setInterval(poll, 1500);
+    return () => { clearTimeout(first); clearInterval(id); };
+  }, [poll]);
+
+  const name = WeftWorker?.deviceName() ?? "This phone";
+  const start = (s: Settings) => {
+    if (!WeftWorker || !session?.workerToken) return;
+    WeftWorker.start(session.url, session.workerToken, name, s.minBattery, s.onlyCharging);
+  };
+  const toggle = (on: boolean) => {
+    if (!WeftWorker) return;
+    if (on) {
+      if (!WeftWorker.notificationsAllowed()) WeftWorker.requestNotifications();
+      start(settings);
+    } else {
+      WeftWorker.stop();
+    }
+    setEnabled(on);
+    setTimeout(poll, 300);
+  };
+  const change = (next: Settings) => {
+    setSettings(next);
+    SecureStore.setItemAsync(SETTINGS, JSON.stringify(next));
+    if (enabled) start(next); // the service restarts the worker with the new limits
+  };
+
+  const me = devices.find((d) => d.info.platform === "android" && d.info.name === name);
+  const card = { backgroundColor: t.panel, borderColor: t.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, padding: 16 } as const;
+  const label = { color: t.muted, fontSize: 12, fontWeight: "600" as const, marginBottom: 8 };
+
+  if (!WeftWorker || !WeftWorker.isSupported()) {
+    return (
+      <Centered title="Sharing isn't available in this build" text="This copy of the app has no worker inside it. Install the APK from the latest Weft release to share this phone." />
+    );
+  }
+  if (!session?.workerToken) {
+    return (
+      <Centered
+        title="Pair again to share this phone"
+        text="This phone joined with a controller-only code, so it can run and watch jobs but not take any. On your computer, open Add a device, choose “Weft app (laptop or phone)”, and pair with that code."
+        action={<Button title="Pair again" kind="primary" onPress={async () => { await signOut(); router.replace("/pair"); }} />}
+      />
+    );
+  }
+
+  const st = status?.state ?? "stopped";
+  const online = me?.online;
+  const [title, text, color] = !enabled
+    ? ["Not sharing", "Turn sharing on to let your other devices run jobs here.", t.faint]
+    : st === "failed"
+      ? ["Can't share", status?.error ?? "The worker could not start.", t.red]
+      : st === "running" && online
+        ? ["Sharing this phone", me && !me.resources.accepting ? me.resources.not_accepting_reason ?? "Paused" : `${me?.running_jobs.length ?? 0} jobs running here`, me && !me.resources.accepting ? t.amber : t.green]
+        : ["Connecting…", status?.error ?? `Reaching ${session.url.replace(/^https?:\/\//, "")}`, t.amber];
+
+  return (
+    <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 16, gap: 14 }}>
+      <View style={[card, { gap: 14 }]}>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <View style={{ flex: 1, gap: 4 }}>
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+              <Dot color={color} />
+              <Text style={{ color: t.text, fontSize: 18, fontWeight: "600" }}>{title}</Text>
+            </View>
+            <Text style={{ color: t.muted, fontSize: 14, lineHeight: 20 }}>{text}</Text>
+          </View>
+          <Switch value={enabled} onValueChange={toggle} />
+        </View>
+        {enabled && me?.online ? (
+          <KV
+            rows={[
+              ["Shows up as", me.info.name],
+              ["Free memory", `${gb(me.resources.mem_available_mb)} of ${gb(me.resources.mem_total_mb)}`],
+              ["For jobs", gb(me.schedulable_mb)],
+              ["Battery", me.resources.battery ? `${Math.round(me.resources.battery.percent)}%${me.resources.battery.charging ? ", charging" : ""}` : "–"],
+              ["Up for", dur(now - (status?.startedAt || now))],
+            ]}
+          />
+        ) : null}
+      </View>
+
+      <View style={card}>
+        <Text style={label}>When to take work</Text>
+        <Text style={{ color: t.text, fontSize: 15, marginBottom: 10 }}>Stop taking new jobs below</Text>
+        <View style={{ flexDirection: "row", gap: 8 }}>
+          {BATTERY_STEPS.map((p) => (
+            <Pressable
+              key={p}
+              onPress={() => change({ ...settings, minBattery: p })}
+              style={{ flex: 1, height: 40, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: settings.minBattery === p ? t.primaryBg : t.btnBg }}
+            >
+              <Text style={{ color: settings.minBattery === p ? t.primaryText : t.text, fontWeight: "600" }}>{p}%</Text>
+            </Pressable>
+          ))}
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", marginTop: 16 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: t.text, fontSize: 15 }}>Only while charging</Text>
+            <Text style={{ color: t.muted, fontSize: 13 }}>Running jobs always finish.</Text>
+          </View>
+          <Switch value={settings.onlyCharging} onValueChange={(v) => change({ ...settings, onlyCharging: v })} />
+        </View>
+      </View>
+
+      {!checks.notifications || !checks.battery ? (
+        <View style={[card, { gap: 12 }]}>
+          <Text style={[label, { marginBottom: 0 }]}>Keep it running</Text>
+          {!checks.battery ? (
+            <Fix text="Android may pause Weft to save battery. Let it run in the background." action="Allow" onPress={() => WeftWorker?.requestBatteryUnrestricted()} />
+          ) : null}
+          {!checks.notifications ? (
+            <Fix text="Allow notifications so you can see when this phone is sharing." action="Allow" onPress={() => WeftWorker?.requestNotifications()} />
+          ) : null}
+        </View>
+      ) : null}
+
+      <View style={card}>
+        <Pressable onPress={() => { setShowLog(!showLog); if (!showLog) setLog(WeftWorker?.logs().slice(-80) ?? []); }}>
+          <Text style={{ color: t.accent, fontWeight: "600" }}>{showLog ? "Hide worker log" : "Show worker log"}</Text>
+        </Pressable>
+        {showLog ? (
+          <Text selectable style={{ marginTop: 10, color: t.text2, fontFamily: mono, fontSize: 11, lineHeight: 16 }}>
+            {log.length ? log.join("\n") : "Nothing yet."}
+          </Text>
+        ) : null}
+      </View>
+    </ScrollView>
+  );
+}
+
+function Fix({ text, action, onPress }: { text: string; action: string; onPress: () => void }) {
+  const t = useTheme();
+  return (
+    <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+      <Text style={{ flex: 1, color: t.text, fontSize: 14, lineHeight: 20 }}>{text}</Text>
+      <View style={{ width: 92 }}>
+        <Button title={action} onPress={onPress} />
+      </View>
+    </View>
+  );
+}
+
+function Centered({ title, text, action }: { title: string; text: string; action?: ReactNode }) {
+  const t = useTheme();
+  return (
+    <View style={{ flex: 1, backgroundColor: t.bg, padding: 28, justifyContent: "center", gap: 10 }}>
+      <Text style={{ color: t.text, fontSize: 18, fontWeight: "600", textAlign: "center" }}>{title}</Text>
+      <Text style={{ color: t.muted, fontSize: 14, lineHeight: 21, textAlign: "center" }}>{text}</Text>
+      {action ? <View style={{ flexDirection: "row", marginTop: 8 }}>{action}</View> : null}
+    </View>
+  );
+}

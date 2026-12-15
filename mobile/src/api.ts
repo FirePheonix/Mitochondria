@@ -1,7 +1,14 @@
 import * as SecureStore from "expo-secure-store";
 import type { DeviceView, Job, JobSpec, LogChunk, WeftEvent } from "./types";
 
-export interface Session { url: string; token: string }
+export interface Session {
+  url: string;
+  /** For the API. */
+  token: string;
+  /** For sharing this phone (the worker); missing for controller-only codes. */
+  workerToken?: string;
+  role?: "admin" | "client" | "worker";
+}
 
 const KEY = "weft-session";
 
@@ -29,11 +36,15 @@ export async function pair(url: string, code: string): Promise<Session> {
   const r = await fetch(`${base}/api/pair`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code: code.replace(/\s/g, ""), client_name: "weft-mobile" }),
+    body: JSON.stringify({ code: code.replace(/\s/g, ""), client_name: "Weft phone app" }),
   });
   const body = await r.json().catch(() => ({}));
   if (!r.ok) throw new Error(body.error ?? `pairing failed (${r.status})`);
-  return { url: base, token: body.token };
+  if (body.role === "worker") {
+    throw new Error("That code is for a worker. On your computer choose Add a device, then Weft app (laptop or phone).");
+  }
+  const workerToken = body.worker_token ?? (body.role === "admin" ? body.token : undefined);
+  return { url: base, token: body.token, workerToken, role: body.role };
 }
 
 export class Api {

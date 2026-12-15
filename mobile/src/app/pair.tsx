@@ -22,7 +22,7 @@ export default function Pair() {
     setBusy(true);
     setError(null);
     try {
-      const session = useToken ? { url: normalizeUrl(url), token: code.trim() } : await pair(url, code);
+      const session = useToken ? { url: normalizeUrl(url), token: code.trim(), workerToken: code.trim() } : await pair(url, code);
       // Make sure it works before saving it.
       const r = await fetch(`${session.url}/api/cluster`, { headers: { Authorization: `Bearer ${session.token}` } });
       if (!r.ok) throw new Error(r.status === 401 ? "That token was not accepted." : `Coordinator answered ${r.status}`);
@@ -41,8 +41,7 @@ export default function Pair() {
         <View style={{ gap: 6 }}>
           <Text style={{ color: t.text, fontSize: 24, fontWeight: "700" }}>Weft</Text>
           <Text style={{ color: t.muted, fontSize: 15, lineHeight: 21 }}>
-            Connect to your coordinator to see every device, spawn agents and follow their output. Open “Add a device” in the dashboard or run
-            <Text style={{ fontFamily: "monospace" }}> weft pair-code </Text>to get a code.
+            Join your network to see every device, run jobs, and lend this phone to your network. On the computer running Weft, open “Add a device”, choose “Weft app (laptop or phone)”, and enter the address and code it shows.
           </Text>
         </View>
         <View>

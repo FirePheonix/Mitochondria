@@ -1,9 +1,16 @@
 import { Link, Redirect, Tabs } from "expo-router";
-import { ActivityIndicator, Pressable, Text, View, type ColorValue } from "react-native";
+import { ActivityIndicator, Platform, Pressable, Text, View, type ColorValue } from "react-native";
 import { useStore } from "../../store";
 import { useTheme } from "../../theme";
 
-function TabIcon({ shape, color }: { shape: "devices" | "jobs"; color: ColorValue }) {
+function TabIcon({ shape, color }: { shape: "devices" | "jobs" | "phone"; color: ColorValue }) {
+  if (shape === "phone") {
+    return (
+      <View style={{ width: 12, height: 19, borderRadius: 3, borderWidth: 1.6, borderColor: color, alignItems: "center", justifyContent: "flex-end", paddingBottom: 2 }}>
+        <View style={{ width: 4, height: 1.6, borderRadius: 1, backgroundColor: color }} />
+      </View>
+    );
+  }
   if (shape === "devices") {
     return (
       <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 2 }}>
@@ -64,6 +71,10 @@ export default function TabsLayout() {
     >
       <Tabs.Screen name="index" options={{ title: "Devices", tabBarIcon: ({ color }) => <TabIcon shape="devices" color={color} /> }} />
       <Tabs.Screen name="jobs" options={{ title: "Jobs", tabBarIcon: ({ color }) => <TabIcon shape="jobs" color={color} /> }} />
+      <Tabs.Screen
+        name="phone"
+        options={{ title: "This phone", href: Platform.OS === "android" ? undefined : null, tabBarIcon: ({ color }) => <TabIcon shape="phone" color={color} /> }}
+      />
     </Tabs>
   );
 }
