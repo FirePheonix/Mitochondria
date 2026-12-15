@@ -472,14 +472,14 @@ async fn runs_coding_agents_with_their_cli_conventions() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn pairs_with_a_code_and_refuses_bad_tokens() {
     let mut k = cluster(30_000).await;
-    let (code, _) = k.c.new_pairing_code();
+    let (code, _) = k.c.new_pairing_code(weft_proto::Role::Worker);
     let mut cfg = k.device("new-phone", 3000);
     cfg.token = None;
     cfg.pair_code = Some(code.clone());
     let token_file = cfg.data_dir.join("token");
     let _w = k.start(cfg).await;
     let saved = std::fs::read_to_string(&token_file).unwrap();
-    assert!(k.c.check_token(&saved));
+    assert_eq!(k.c.token_role(&saved), Some(weft_proto::Role::Worker));
     // Codes are single use.
     assert!(k.c.pair(&code, "again").is_err());
 

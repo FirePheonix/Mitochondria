@@ -50,7 +50,7 @@ async fn main() -> anyhow::Result<()> {
     let c = Coordinator::new(config)?;
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     let port = listener.local_addr()?.port();
-    let (code, _) = c.new_pairing_code();
+    let (code, _) = c.new_pairing_code(weft_proto::Role::Worker);
 
     let host = if args.listen.ip().is_unspecified() { "localhost".to_string() } else { args.listen.ip().to_string() };
     info!(data = %data_dir.display(), "weft coordinator listening on {}", args.listen);

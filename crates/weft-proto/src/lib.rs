@@ -638,6 +638,56 @@ pub struct PairRequest {
 #[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct PairResponse {
     pub token: String,
+    #[serde(default = "Role::default_client")]
+    pub role: Role,
+}
+
+/// What a token may do.
+///
+/// - `Admin`: everything, including minting pairing codes, draining and
+///   forgetting devices.
+/// - `Client`: submit, watch and control jobs and agents (a phone, the CLI,
+///   an agent over MCP). Cannot add or manage devices.
+/// - `Worker`: may only connect as a worker; no access to the HTTP API.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[serde(rename_all = "lowercase")]
+pub enum Role {
+    Admin,
+    Client,
+    Worker,
+}
+
+impl Role {
+    pub fn default_client() -> Role {
+        Role::Client
+    }
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            Role::Admin => "admin",
+            Role::Client => "client",
+            Role::Worker => "worker",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<Role> {
+        match s {
+            "admin" => Some(Role::Admin),
+            "client" => Some(Role::Client),
+            "worker" => Some(Role::Worker),
+            _ => None,
+        }
+    }
+
+    /// May this token call the HTTP API at all?
+    pub fn can_use_api(self) -> bool {
+        matches!(self, Role::Admin | Role::Client)
+    }
+
+    /// May this token join the cluster as a worker?
+    pub fn can_work(self) -> bool {
+        matches!(self, Role::Admin | Role::Worker)
+    }
 }
 
 #[cfg(test)]

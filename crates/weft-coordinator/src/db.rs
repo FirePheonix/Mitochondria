@@ -8,7 +8,7 @@ use std::path::Path;
 
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
-use weft_proto::{DeviceInfo, Job, JobState, LogChunk, Stream};
+use weft_proto::{DeviceInfo, Job, JobState, LogChunk, Role, Stream};
 
 pub struct Db {
     conn: Connection,
@@ -21,7 +21,8 @@ CREATE TABLE IF NOT EXISTS kv (key TEXT PRIMARY KEY, value TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS tokens (
     token TEXT PRIMARY KEY,
     name TEXT NOT NULL,
-    created_ms INTEGER NOT NULL
+    created_ms INTEGER NOT NULL,
+    role TEXT NOT NULL DEFAULT 'admin'
 );
 CREATE TABLE IF NOT EXISTS devices (
     id TEXT PRIMARY KEY,
@@ -53,13 +54,27 @@ impl Db {
         }
         let conn = Connection::open(path)?;
         conn.execute_batch(SCHEMA)?;
+        Self::migrate(&conn)?;
         Ok(Db { conn })
     }
 
     pub fn open_in_memory() -> Result<Db> {
         let conn = Connection::open_in_memory()?;
         conn.execute_batch(SCHEMA)?;
+        Self::migrate(&conn)?;
         Ok(Db { conn })
+    }
+
+    /// Databases from before token roles have no `role` column. Tokens issued
+    /// then could do everything, so they keep that power as `admin`.
+    fn migrate(conn: &Connection) -> Result<()> {
+        let has_role = conn
+            .prepare("SELECT 1 FROM pragma_table_info('tokens') WHERE name = 'role'")?
+            .exists([])?;
+        if !has_role {
+            conn.execute("ALTER TABLE tokens ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'", [])?;
+        }
+        Ok(())
     }
 
     pub fn kv_get(&self, key: &str) -> Result<Option<String>> {
@@ -74,14 +89,21 @@ impl Db {
         Ok(())
     }
 
-    pub fn add_token(&self, token: &str, name: &str, now: i64) -> Result<()> {
-        self.conn.execute("INSERT OR REPLACE INTO tokens (token, name, created_ms) VALUES (?1, ?2, ?3)", params![token, name, now])?;
+    pub fn add_token(&self, token: &str, name: &str, role: Role, now: i64) -> Result<()> {
+        self.conn.execute(
+            "INSERT OR REPLACE INTO tokens (token, name, created_ms, role) VALUES (?1, ?2, ?3, ?4)",
+            params![token, name, now, role.as_str()],
+        )?;
         Ok(())
     }
 
-    pub fn tokens(&self) -> Result<Vec<(String, String)>> {
-        let mut st = self.conn.prepare("SELECT token, name FROM tokens")?;
-        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?;
+    pub fn tokens(&self) -> Result<Vec<(String, String, Role)>> {
+        let mut st = self.conn.prepare("SELECT token, name, role FROM tokens")?;
+        let rows = st.query_map([], |r| {
+            let role: String = r.get(2)?;
+            // An unreadable role gets the least power, not the most.
+            Ok((r.get(0)?, r.get(1)?, Role::parse(&role).unwrap_or(Role::Worker)))
+        })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
@@ -242,7 +264,19 @@ mod tests {
         db.kv_set("a", "1").unwrap();
         db.kv_set("a", "2").unwrap();
         assert_eq!(db.kv_get("a").unwrap().as_deref(), Some("2"));
-        db.add_token("t", "phone", 1).unwrap();
-        assert_eq!(db.tokens().unwrap(), vec![("t".to_string(), "phone".to_string())]);
+        db.add_token("t", "phone", Role::Client, 1).unwrap();
+        assert_eq!(db.tokens().unwrap(), vec![("t".to_string(), "phone".to_string(), Role::Client)]);
+    }
+
+    #[test]
+    fn tokens_from_before_roles_become_admin() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch("CREATE TABLE tokens (token TEXT PRIMARY KEY, name TEXT NOT NULL, created_ms INTEGER NOT NULL);
+                            INSERT INTO tokens VALUES ('old', 'laptop', 1);")
+            .unwrap();
+        Db::migrate(&conn).unwrap();
+        Db::migrate(&conn).unwrap(); // idempotent
+        let db = Db { conn };
+        assert_eq!(db.tokens().unwrap(), vec![("old".to_string(), "laptop".to_string(), Role::Admin)]);
     }
 }

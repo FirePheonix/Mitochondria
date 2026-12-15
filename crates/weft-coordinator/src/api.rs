@@ -15,7 +15,7 @@ use serde::Deserialize;
 use serde_json::json;
 use tokio::sync::{broadcast, mpsc};
 use tracing::{debug, warn};
-use weft_proto::{AgentRequest, CoordMsg, Event, JobSpec, JobState, PairRequest, PairResponse, WorkerMsg};
+use weft_proto::{AgentRequest, CoordMsg, Event, JobSpec, JobState, PairRequest, PairResponse, Role, WorkerMsg};
 
 use crate::state::Coordinator;
 
@@ -43,8 +43,7 @@ pub fn router(c: Shared) -> Router {
     let protected = Router::new()
         .route("/api/cluster", get(cluster))
         .route("/api/devices", get(devices))
-        .route("/api/devices/{id}", get(device).delete(forget_device))
-        .route("/api/devices/{id}/drain", post(drain))
+        .route("/api/devices/{id}", get(device))
         .route("/api/jobs", get(list_jobs).post(submit))
         .route("/api/jobs/{id}", get(job))
         .route("/api/jobs/{id}/cancel", post(cancel))
@@ -52,8 +51,17 @@ pub fn router(c: Shared) -> Router {
         .route("/api/jobs/{id}/resume", post(resume))
         .route("/api/jobs/{id}/logs", get(logs))
         .route("/api/agents", post(spawn_agent))
+        .route("/api/events", get(events));
+
+    // Managing devices and handing out access is for admins only.
+    let admin = Router::new()
+        .route("/api/devices/{id}", axum::routing::delete(forget_device))
+        .route("/api/devices/{id}/drain", post(drain))
         .route("/api/pair/code", post(new_pairing_code))
-        .route("/api/events", get(events))
+        .route_layer(middleware::from_fn(require_admin));
+
+    let protected = protected
+        .merge(admin)
         .route_layer(middleware::from_fn_with_state(c.clone(), auth));
 
     Router::new()
@@ -80,9 +88,24 @@ async fn auth(State(c): State<Shared>, Query(q): Query<TokenQuery>, headers: Hea
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .map(str::to_string);
-    match bearer.or(q.token) {
-        Some(t) if c.check_token(t.trim()) => next.run(req).await,
-        _ => ApiError(StatusCode::UNAUTHORIZED, "missing or invalid token".into()).into_response(),
+    let role = bearer.or(q.token).and_then(|t| c.token_role(t.trim()));
+    match role {
+        None => ApiError(StatusCode::UNAUTHORIZED, "missing or invalid token".into()).into_response(),
+        Some(role) if !role.can_use_api() => {
+            ApiError(StatusCode::FORBIDDEN, format!("a {} token cannot use the API", role.as_str())).into_response()
+        }
+        Some(role) => {
+            let mut req = req;
+            req.extensions_mut().insert(role);
+            next.run(req).await
+        }
+    }
+}
+
+async fn require_admin(req: Request, next: Next) -> Response {
+    match req.extensions().get::<Role>() {
+        Some(Role::Admin) => next.run(req).await,
+        _ => ApiError(StatusCode::FORBIDDEN, "this needs an admin token".into()).into_response(),
     }
 }
 
@@ -94,13 +117,23 @@ async fn health() -> Json<serde_json::Value> {
 
 async fn pair(State(c): State<Shared>, Json(req): Json<PairRequest>) -> ApiResult<PairResponse> {
     let name = req.client_name.unwrap_or_else(|| "client".into());
-    let token = c.pair(&req.code, &name).map_err(|e| ApiError(StatusCode::FORBIDDEN, e.to_string()))?;
-    Ok(Json(PairResponse { token }))
+    let (token, role) = c.pair(&req.code, &name).map_err(|e| ApiError(StatusCode::FORBIDDEN, e.to_string()))?;
+    Ok(Json(PairResponse { token, role }))
 }
 
-async fn new_pairing_code(State(c): State<Shared>) -> Json<serde_json::Value> {
-    let (code, expires_ms) = c.new_pairing_code();
-    Json(json!({ "code": code, "expires_ms": expires_ms }))
+#[derive(Deserialize, Default)]
+struct PairCodeRequest {
+    /// `client` (default), `worker` or `admin`.
+    role: Option<String>,
+}
+
+async fn new_pairing_code(State(c): State<Shared>, body: Option<Json<PairCodeRequest>>) -> ApiResult<serde_json::Value> {
+    let role = match body.and_then(|b| b.0.role) {
+        None => Role::Client,
+        Some(r) => Role::parse(&r).ok_or_else(|| bad(format!("unknown role '{r}' (admin, client or worker)")))?,
+    };
+    let (code, expires_ms) = c.new_pairing_code(role);
+    Ok(Json(json!({ "code": code, "expires_ms": expires_ms, "role": role })))
 }
 
 async fn cluster(State(c): State<Shared>) -> Json<weft_proto::ClusterSummary> {

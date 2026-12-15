@@ -14,7 +14,7 @@ use tokio::sync::{Notify, broadcast, mpsc};
 use tracing::{info, warn};
 use weft_proto::{
     BackendKind, ClusterSummary, CoordMsg, DeviceId, DeviceInfo, DeviceView, Event, ExitReason, Job, JobId, JobKind,
-    JobSpec, JobState, LogChunk, PROTOCOL_VERSION, Resources, WorkerMsg, new_id, now_ms,
+    JobSpec, JobState, LogChunk, PROTOCOL_VERSION, Resources, Role, WorkerMsg, new_id, now_ms,
 };
 
 use crate::db::Db;
@@ -92,8 +92,8 @@ impl JobEntry {
 struct Inner {
     devices: HashMap<DeviceId, DeviceEntry>,
     jobs: HashMap<JobId, JobEntry>,
-    tokens: HashMap<String, String>,
-    pairing: Option<(String, i64)>,
+    tokens: HashMap<String, (String, Role)>,
+    pairing: Option<(String, i64, Role)>,
 }
 
 pub struct Coordinator {
@@ -135,7 +135,7 @@ impl Coordinator {
                 t
             }
         };
-        let tokens: HashMap<String, String> = db.tokens()?.into_iter().collect();
+        let tokens: HashMap<String, (String, Role)> = db.tokens()?.into_iter().map(|(t, n, r)| (t, (n, r))).collect();
 
         let now = now_ms();
         let mut devices = HashMap::new();
@@ -200,35 +200,37 @@ impl Coordinator {
         &self.admin_token
     }
 
-    pub fn check_token(&self, token: &str) -> bool {
+    /// The role a token grants, or `None` if it is not a valid token.
+    pub fn token_role(&self, token: &str) -> Option<Role> {
         if ct_eq(token, &self.admin_token) {
-            return true;
+            return Some(Role::Admin);
         }
-        self.lock().tokens.keys().any(|t| ct_eq(t, token))
+        self.lock().tokens.iter().find(|(t, _)| ct_eq(t, token)).map(|(_, (_, role))| *role)
     }
 
-    /// A fresh 6-digit pairing code, valid for ten minutes.
-    pub fn new_pairing_code(&self) -> (String, i64) {
+    /// A fresh 6-digit pairing code, valid for ten minutes. The token it
+    /// yields has the given role.
+    pub fn new_pairing_code(&self, role: Role) -> (String, i64) {
         let n = uuid::Uuid::new_v4().as_u128() % 1_000_000;
         let code = format!("{n:06}");
         let expires = now_ms() + PAIRING_TTL_MS;
-        self.lock().pairing = Some((code.clone(), expires));
+        self.lock().pairing = Some((code.clone(), expires, role));
         (code, expires)
     }
 
     /// Trade a pairing code for a long-lived token. Codes are single-use.
-    pub fn pair(&self, code: &str, name: &str) -> Result<String> {
+    pub fn pair(&self, code: &str, name: &str) -> Result<(String, Role)> {
         let mut inner = self.lock();
-        let ok = matches!(&inner.pairing, Some((c, exp)) if ct_eq(c, code.trim()) && *exp > now_ms());
-        if !ok {
-            bail!("invalid or expired pairing code");
-        }
+        let role = match &inner.pairing {
+            Some((c, exp, role)) if ct_eq(c, code.trim()) && *exp > now_ms() => *role,
+            _ => bail!("invalid or expired pairing code"),
+        };
         inner.pairing = None;
         let token = random_token();
-        self.db().add_token(&token, name, now_ms())?;
-        inner.tokens.insert(token.clone(), name.to_string());
-        info!(client = name, "paired a new client");
-        Ok(token)
+        self.db().add_token(&token, name, role, now_ms())?;
+        inner.tokens.insert(token.clone(), (name.to_string(), role));
+        info!(client = name, role = role.as_str(), "paired a new client");
+        Ok((token, role))
     }
 
     // ----- jobs -----------------------------------------------------------
@@ -411,8 +413,12 @@ impl Coordinator {
         if protocol != PROTOCOL_VERSION {
             return Err(Refusal(format!("protocol {protocol} unsupported (coordinator speaks {PROTOCOL_VERSION})")));
         }
-        if !self.check_token(&token) {
-            return Err(Refusal("invalid token".into()));
+        match self.token_role(&token) {
+            None => return Err(Refusal("invalid token".into())),
+            Some(role) if !role.can_work() => {
+                return Err(Refusal(format!("a {} token cannot join as a worker", role.as_str())));
+            }
+            Some(_) => {}
         }
         if device.device_id.is_empty() {
             return Err(Refusal("empty device id".into()));
