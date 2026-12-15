@@ -7,32 +7,27 @@
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<div class="backdrop"></div>
 
 <!-- First run: host or join -->
 <main class="onboard" id="onboard" hidden></main>
 
-<div class="shell" id="shell" hidden>
-  <nav class="rail">
-    <div class="logo" title="Weft">
-      <svg viewBox="0 0 32 32"><path d="M8 11h16M8 16h16M8 21h16M12 7v18M20 7v18"/></svg>
+<div class="app" id="shell" hidden>
+  <aside class="side">
+    <div class="side-top">
+      <div class="brand"><span class="mark"><svg viewBox="0 0 32 32"><path d="M9 11h14M9 16h14M9 21h14M13 7v18M19 7v18"/></svg></span>weft<span class="brand-dot">.</span></div>
+      <button class="ghost-ic" id="side-new" title="New job (N)"></button>
     </div>
-    <div class="rail-items" id="rail"></div>
-    <div class="rail-foot" id="rail-foot"></div>
-  </nav>
+    <nav class="nav" id="nav"></nav>
+    <p class="side-label">Recent</p>
+    <div class="recent" id="recent"></div>
+    <div class="profile-wrap">
+      <div class="menu" id="profile-menu" hidden></div>
+      <div class="profile" id="profile"></div>
+    </div>
+  </aside>
 
-  <section class="window">
-    <header class="topbar">
-      <div class="crumb">
-        <span class="net-dot" id="net-dot"></span>
-        <span class="crumb-name" id="net-name">Weft</span>
-        <span class="crumb-sub" id="net-sub"></span>
-      </div>
-      <div class="tabs" id="tabs"></div>
-      <div class="top-actions">
-        <button class="btn grad" id="new-job"><span data-i="plus"></span>New job</button>
-      </div>
-    </header>
+  <section class="panel">
+    <header class="head" id="head"></header>
     <div class="content" id="content"></div>
   </section>
 
