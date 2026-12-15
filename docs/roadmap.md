@@ -6,15 +6,15 @@ Weft's promise: install one app on each device you own, choose how much of it to
 
 | Feature | Why it's core |
 |---|---|
-| **Pause / resume a job on any device** | Free a laptop's CPU for a meeting without losing an agent's progress. Uses SIGSTOP/SIGCONT on Linux, macOS and Android, thread suspension on Windows, and `docker pause`. |
-| **Token roles** (admin, client, worker) | A phone's worker token must not be able to submit jobs to your desktop. Today every token can do everything. |
+| ~~**Pause / resume a job on any device**~~ (done) | Free a laptop's CPU for a meeting without losing an agent's progress. Uses SIGSTOP/SIGCONT on Linux, macOS and Android, thread suspension on Windows, and `docker pause`. |
+| ~~**Token roles** (admin, client, worker)~~ (done) | A phone's worker token must not be able to submit jobs to your desktop. Today every token can do everything. |
 | **Pinned coordinator** | After pairing, a worker remembers its coordinator and never re-discovers it on the LAN, where anyone on the Wi-Fi could answer. |
 | **Pairing brute-force protection** | Rate-limit failed codes. |
 | **Revoke a device** | Lost phone: one click and its token stops working and it disconnects. |
 | **"Allow this device to join?"** | Joining without typing codes; the owner approves on any device. |
 | **Invite keys for other networks** | One string with address, key and certificate fingerprint, for a laptop on another Wi-Fi. |
 | **Failure testing** | Flapping links, worker killed (`kill -9`), coordinator restart mid-job, duplicate and out-of-order messages. |
-| **Desktop app** (Tauri) | Tray, sharing sliders, auto-join, and the dashboard as its window. |
+| **Desktop app** (Tauri) | Built (`desktop/`): runs the worker in-process, hosts or joins a network with one code, tray with pause, sharing sliders, start at sign-in, jobs and devices views. Still to do: notifications, auto-update, signed installers. |
 
 ## Next
 
