@@ -23,11 +23,14 @@ set -euo pipefail
 
 COORD=""
 PAIR=""
+BINARY=""
 EXTRA=(--min-battery 30 --max-jobs 2)
 while [ $# -gt 0 ]; do
   case "$1" in
     --coordinator) COORD="$2"; shift 2 ;;
     --pair) PAIR="$2"; shift 2 ;;
+    # A prebuilt weft-worker (from the GitHub release): skips installing Rust and building.
+    --binary) BINARY="$2"; shift 2 ;;
     *) EXTRA+=("$1"); shift ;;
   esac
 done
@@ -38,13 +41,17 @@ if [ -z "${PREFIX:-}" ] || [[ "$PREFIX" != *com.termux* ]]; then
 fi
 
 pkg update -y
-pkg install -y rust git termux-api
-
-REPO="$(cd "$(dirname "$0")/../.." && pwd)"
-cd "$REPO"
-# Only the worker is needed on the phone; it has no C dependencies.
-cargo build --release -p weft-worker
-install -Dm755 target/release/weft-worker "$PREFIX/bin/weft-worker"
+if [ -n "$BINARY" ]; then
+  pkg install -y termux-api
+  install -Dm755 "$BINARY" "$PREFIX/bin/weft-worker"
+else
+  pkg install -y rust git termux-api
+  REPO="$(cd "$(dirname "$0")/../.." && pwd)"
+  cd "$REPO"
+  # Only the worker is needed on the phone; it has no C dependencies.
+  cargo build --release -p weft-worker
+  install -Dm755 target/release/weft-worker "$PREFIX/bin/weft-worker"
+fi
 
 ARGS=()
 [ -n "$COORD" ] && ARGS+=(--coordinator "$COORD")
