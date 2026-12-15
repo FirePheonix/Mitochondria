@@ -60,12 +60,25 @@ jobs:
       - name: Generate the Android project
         working-directory: mobile
         run: npx expo prebuild --platform android --no-install
+      - name: Target API 28 (proot needs it)
+        # Expo's config plugin refuses a target below 31, so set it on the
+        # generated project. Android 10+ blocks running files an app wrote to its
+        # own storage unless the app targets 28 or lower.
+        working-directory: mobile/android
+        run: |
+          grep -n "targetSdkVersion" build.gradle app/build.gradle || true
+          sed -i '/^android.targetSdkVersion=/d' gradle.properties
+          echo "android.targetSdkVersion=28" >> gradle.properties
+
       - name: Build the APK
         working-directory: mobile/android
         run: ./gradlew assembleRelease --no-daemon
       - name: Collect
         run: |
           cp mobile/android/app/build/outputs/apk/release/app-release.apk weft-android.apk
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n1)
+          "$aapt2" dump badging weft-android.apk | grep -E "^(sdkVersion|targetSdkVersion)"
+          "$aapt2" dump badging weft-android.apk | grep -q "targetSdkVersion:'28'" || { echo "the APK does not target API 28"; exit 1; }
           ls -l weft-android.apk
           # The worker must be inside, uncompressed-extractable, for sharing to work.
           unzip -l weft-android.apk | grep -E "lib(weftworker|proot|proot-loader|talloc|android-shmem)\.so" | tee libs.txt
