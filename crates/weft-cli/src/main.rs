@@ -28,6 +28,9 @@ struct Place {
     /// Require a device tag (repeatable).
     #[arg(long = "tag")]
     tags: Vec<String>,
+    /// Run inside a phone's Linux box (Ubuntu with apt, npm, git…).
+    #[arg(long = "linux-box")]
+    linux_box: bool,
     /// Memory to reserve (MB).
     #[arg(long)]
     mem: Option<u64>,
@@ -315,6 +318,9 @@ fn apply(spec: &mut JobSpec, p: &Place) -> Result<()> {
         spec.placement.platform = Some(Platform::parse(pl).ok_or_else(|| anyhow::anyhow!("unknown platform {pl}"))?);
     }
     spec.placement.tags = p.tags.clone();
+    if p.linux_box {
+        spec.backend = weft_proto::BackendKind::LinuxBox;
+    }
     if let Some(m) = p.mem {
         spec.resources.mem_mb = m;
     }

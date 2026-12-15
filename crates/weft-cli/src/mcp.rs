@@ -69,6 +69,7 @@ fn tools() -> Value {
     let placement = json!({
         "device": { "type": "string", "description": "Device name or id; omit to let the scheduler choose." },
         "platform": { "type": "string", "enum": ["linux", "macos", "windows", "android"] },
+        "linux_box": { "type": "boolean", "description": "Run inside a phone's Linux box (Ubuntu with apt, npm, git…). Only devices with \"linux_box\": true can; shell commands only." },
         "mem_mb": { "type": "integer", "description": "Memory to reserve on the device (MB)." },
         "timeout_secs": { "type": "integer" },
         "wait_secs": { "type": "integer", "description": "How long to wait for the result (default 120, 0 = return immediately)." }
@@ -182,6 +183,9 @@ fn apply_placement(spec: &mut JobSpec, args: &Value) -> Result<()> {
     if let Some(p) = s(args, "platform") {
         spec.placement.platform = Some(Platform::parse(&p).ok_or_else(|| anyhow::anyhow!("unknown platform {p}"))?);
     }
+    if args.get("linux_box").and_then(|v| v.as_bool()) == Some(true) {
+        spec.backend = weft_proto::BackendKind::LinuxBox;
+    }
     if let Some(m) = n(args, "mem_mb") {
         spec.resources.mem_mb = m;
     }
@@ -210,6 +214,7 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
                 "battery": d.resources.battery,
                 "accepting": d.resources.accepting && !d.draining,
                 "agents": d.info.agents.iter().map(|a| &a.kind).collect::<Vec<_>>(),
+                "linux_box": d.info.backends.contains(&weft_proto::BackendKind::LinuxBox),
                 "running_jobs": d.running_jobs,
                 "tags": d.info.tags,
             })).collect::<Vec<_>>()))
