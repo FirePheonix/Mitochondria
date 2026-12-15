@@ -36,6 +36,13 @@ class WeftWorkerModule : Module() {
 
     Function("logs") { WeftWorkerService.logs() }
 
+    // ----- the Linux box ---------------------------------------------------
+    Function("boxState") { LinuxBox.state(context) }
+    Function("boxInstall") { LinuxBox.install(context) }
+    Function("boxCancel") { LinuxBox.cancel() }
+    Function("boxRemove") { LinuxBox.remove(context) }
+    AsyncFunction("boxSizeMb") { LinuxBox.sizeMb(context) }
+
     Function("notificationsAllowed") {
       Build.VERSION.SDK_INT < 33 ||
         context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED

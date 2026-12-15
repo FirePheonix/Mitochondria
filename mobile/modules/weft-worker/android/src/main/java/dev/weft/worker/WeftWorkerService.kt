@@ -39,6 +39,8 @@ class WeftWorkerService : Service() {
     @Volatile var lastError: String? = null
     @Volatile var startedAt: Long = 0
     @Volatile var restarts: Int = 0
+    @Volatile private var current: Process? = null
+    @Volatile private var intentionalRestart = false
     private val lines = ArrayDeque<String>()
 
     fun binary(ctx: Context) = File(ctx.applicationInfo.nativeLibraryDir, "libweftworker.so")
@@ -63,6 +65,19 @@ class WeftWorkerService : Service() {
     fun stop(ctx: Context) {
       prefs(ctx).edit().putBoolean("enabled", false).apply()
       ctx.stopService(Intent(ctx, WeftWorkerService::class.java))
+    }
+
+    /**
+     * Relaunch the worker process so it starts with the current settings (for
+     * instance once the Linux box is installed). The service stays up, so this
+     * works while the app is in the background.
+     */
+    fun restartWorker() {
+      // Not running (sharing is off): nothing to restart, and a stale flag
+      // would hide the next real crash.
+      val child = current ?: return
+      intentionalRestart = true
+      child.destroy()
     }
 
     fun status(): Map<String, Any?> = mapOf(
@@ -153,6 +168,7 @@ class WeftWorkerService : Service() {
         "--no-docker",
       )
       if (p.getBoolean("onlyCharging", false)) cmd += "--only-charging"
+      cmd += LinuxBox.workerFlags(this)
 
       state = "starting"
       val began = System.currentTimeMillis()
@@ -167,6 +183,7 @@ class WeftWorkerService : Service() {
         env["NO_COLOR"] = "1"
         val child = pb.start()
         process = child
+        current = child
         startedAt = began
         state = "running"
         lastError = null
@@ -174,8 +191,15 @@ class WeftWorkerService : Service() {
         child.inputStream.bufferedReader().forEachLine { log(it) }
         val code = child.waitFor()
         if (stopping) break
-        lastError = "The worker stopped (exit code $code)."
-        log(lastError!!)
+        if (intentionalRestart) {
+          intentionalRestart = false
+          lastError = null
+          log("restarting the worker with new settings")
+          backoff = 500L
+        } else {
+          lastError = "The worker stopped (exit code $code)."
+          log(lastError!!)
+        }
       } catch (e: InterruptedException) {
         break
       } catch (e: Exception) {
@@ -184,6 +208,7 @@ class WeftWorkerService : Service() {
         log("could not start the worker: $lastError")
       } finally {
         process = null
+        current = null
       }
 
       if (System.currentTimeMillis() - began > 60_000) backoff = 2_000L
