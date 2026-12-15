@@ -1,0 +1,36 @@
+[package]
+name = "weft-desktop"
+version = "0.1.0"
+edition = "2024"
+license = "MIT"
+description = "Weft desktop app: share this computer, watch and run jobs across your devices"
+
+# Its own workspace: Tauri needs system WebView libraries the core crates do not.
+[workspace]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2"
+tauri-plugin-autostart = "2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+tokio = { version = "1.54.2", features = ["full"] }
+reqwest = { version = "0.13.5", default-features = false, features = ["json", "rustls"] }
+anyhow = "1"
+tracing = "0.1.45"
+tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
+weft-proto = { path = "../../crates/weft-proto" }
+weft-worker = { path = "../../crates/weft-worker" }
+weft-coordinator = { path = "../../crates/weft-coordinator" }
+
+[features]
+# Embed the UI in the binary (plain `cargo build` / `cargo run` work without the Tauri CLI).
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[profile.release]
+lto = "thin"
+strip = true

@@ -6,3 +6,5 @@ node_modules/
 /mobile/dist/
 *.log
 .claude/
+/desktop/src-tauri/target/
+/desktop/src-tauri/gen/
