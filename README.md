@@ -26,6 +26,22 @@ It does **not** pool RAM across machines; no system can make 16 GB here and 8 GB
 | `packaging/` | systemd, launchd, Windows Scheduled Task, Termux installer |
 | `scripts/` | Local multi-device test network |
 
+## Download
+
+Get the newest build from [Releases](https://github.com/FirePheonix/agent-distib-compute/releases/latest):
+
+| Device | File |
+|---|---|
+| Windows | Desktop app: `Weft_*_x64-setup.exe` |
+| macOS (Apple Silicon) | Desktop app: `Weft_*_aarch64.dmg` |
+| Linux | Desktop app: `Weft_*_amd64.AppImage` or `.deb` |
+| Android (Termux) | [`weft-android-arm64.tar.gz`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-android-arm64.tar.gz) |
+| Command line | [`weft-linux-x86_64.tar.gz`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-linux-x86_64.tar.gz), [`weft-windows-x86_64.zip`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-windows-x86_64.zip), [`weft-macos-arm64.tar.gz`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-macos-arm64.tar.gz) |
+
+In the desktop app, one computer chooses **Start a network here** and the others choose **Join a network** with a code from **Add a device**. The installers aren't code-signed yet, so Windows SmartScreen and macOS Gatekeeper will warn the first time you open them.
+
+To publish a release, push a tag: `git tag v0.2.0 && git push origin v0.2.0`. A tag like `v0.2.0-rc1` becomes a prerelease.
+
 ## Quick start (one Linux machine)
 
 ```sh
@@ -115,13 +131,16 @@ The job goes to the device with the **most headroom left after placing it** (wor
 
 **Different networks.** Install [Tailscale](https://tailscale.com) on each device and use the coordinator's Tailscale address: `weft-worker --coordinator 100.101.102.103:7070 --pair <code>`. WireGuard then encrypts all traffic between devices.
 
-**Android phone.** Install Termux, Termux:API and Termux:Boot (from F-Droid), copy the repo over, then:
+**Android phone.** Install Termux (and optionally Termux:API and Termux:Boot) from F-Droid. In the desktop app, open **Add a device**, choose **Android phone**, and paste the command it shows into Termux. It looks like this:
 
 ```sh
-bash packaging/termux/install.sh --coordinator 192.168.1.20:7070 --pair 123456
+pkg install -y curl && curl -fsSL https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-android-arm64.tar.gz | tar xz \
+  && cd weft-android-arm64 && bash packaging/termux/install.sh --binary ./weft-worker --coordinator 192.168.1.20:7070 --pair 123456
 ```
 
-This builds the worker natively and pairs it. It also starts the worker under `termux-wake-lock` and registers it with Termux:Boot. Termux holds a foreground-service notification while it runs, and the worker updates it ("Running 2 jobs"). The worker stops taking new work below `--min-battery` unless charging (the worker default is 20%; the Termux installer sets 30%); `--only-charging` is stricter. Phones reserve a third of their RAM for Android itself. Also set Termux's battery usage to *Unrestricted*, or Android may still kill it.
+Leave out `--binary ./weft-worker` to build the worker on the phone from a checkout of this repo instead.
+
+The installer pairs the worker. It also starts the worker under `termux-wake-lock` and registers it with Termux:Boot. Termux holds a foreground-service notification while it runs, and the worker updates it ("Running 2 jobs"). The worker stops taking new work below `--min-battery` unless charging (the worker default is 20%; the Termux installer sets 30%); `--only-charging` is stricter. Phones reserve a third of their RAM for Android itself. Also set Termux's battery usage to *Unrestricted*, or Android may still kill it.
 
 **Background service.** Use `packaging/systemd/weft-worker.service` on Linux, `packaging/launchd/dev.weft.worker.plist` on macOS, and `packaging/windows/install-worker.ps1` on Windows.
 

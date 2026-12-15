@@ -9,7 +9,7 @@ Prebuilt binaries are attached to each GitHub release (built by `.github/workflo
 | `weft-macos-arm64.tar.gz` | Apple Silicon Mac |
 | `weft-android-arm64.tar.gz` | Phone, inside Termux: worker and `weft` CLI |
 
-To cut one: `git tag v0.1.0-test && git push --tags`, or run the **release** workflow by hand from the Actions tab. The repository is private, so download with `gh release download v0.1.0-test --repo FirePheonix/agent-distib-compute` (after `gh auth login`), or from the Releases page in a browser while logged in.
+To cut one, push a tag: `git tag v0.2.0 && git push origin v0.2.0` (a `-suffix` makes it a prerelease), or run the **release** workflow by hand from the Actions tab. Files from the newest full release are always at `https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/<file>`.
 
 ## 1. Main machine (coordinator + worker)
 
@@ -32,13 +32,15 @@ Same Wi-Fi: you can leave out `--coordinator`; the worker finds the coordinator 
 
 ## 3. Android phone (Termux)
 
-Install Termux, Termux:API and Termux:Boot from F-Droid (not the Play Store build). Get `weft-android-arm64.tar.gz` onto the phone (download it there, or `adb push`, or `scp` from a laptop), then in Termux:
+Install Termux from F-Droid, not the Play Store build (Termux:API and Termux:Boot are optional). Then in Termux:
 
 ```sh
-tar xzf weft-android-arm64.tar.gz && cd weft-android-arm64
-bash packaging/termux/install.sh --binary ./weft-worker \
-     --coordinator <main-machine-ip>:7070 --pair <code>
+pkg install -y curl && curl -fsSL https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-android-arm64.tar.gz | tar xz
+cd weft-android-arm64
+bash packaging/termux/install.sh --binary ./weft-worker --coordinator <main-machine-ip>:7070 --pair <code>
 ```
+
+The desktop app's **Add a device → Android phone** shows this command with the address and code filled in.
 
 Then in Settings, Apps, Termux, Battery, choose Unrestricted. The phone has to reach the main machine, so same Wi-Fi or a Tailscale address.
 
