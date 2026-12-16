@@ -3,7 +3,7 @@
 #
 # proot is built for Android by the Termux project and published as .deb files.
 # This downloads proot and the two libraries it links against, checks each
-# against the hash in Termux's package index, and writes them under the names
+# against a sha256 pinned in this script, and writes them under the names
 # Android requires of native libraries ("lib*.so", so they're extracted next to
 # the app where it may execute them):
 #
@@ -26,31 +26,32 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$dest"
 
-curl -fsSL "$base/dists/stable/main/binary-aarch64/Packages" -o "$work/Packages"
-
-# "Filename sha256" of a package in the index.
-lookup() {
-  awk -v want="$1" '
-    $0 == "Package: " want { on = 1; fn = ""; sha = "" ; next }
-    on && /^Filename:/     { fn = $2 }
-    on && /^SHA256:/       { sha = $2 }
-    on && /^$/             { if (fn != "") { print fn, sha; done = 1; exit } on = 0 }
-    END { if (!done && on && fn != "") print fn, sha }
-  ' "$work/Packages"
-}
+# Pinned packages: "name version sha256 pool-filename". Versions do not float
+# and the hashes are fixed here, not read from the (unsigned) index on the same
+# host. To upgrade, download the new .deb, check it, and bump these lines.
+PINS="
+proot 5.1.107.105 da329490a50b9708d3be17357013cb3cd1c20b84c1849b51d437cb19ea2b1439 pool/main/p/proot/proot_5.1.107.105_aarch64.deb
+libtalloc 2.5.0 556591f43bb773ad8777e1a29522640866a55f95dab71914418b94a8c58ad5a7 pool/main/libt/libtalloc/libtalloc_2.5.0_aarch64.deb
+libandroid-shmem 0.7 0da3a24d558b93c92bcf8d611e0826a99ff96e396b148e6cdf33b47c47c57ff6 pool/main/liba/libandroid-shmem/libandroid-shmem_0.7_aarch64.deb
+"
 
 fetch() {
-  local name="$1" fn sha
-  read -r fn sha < <(lookup "$name")
-  [ -n "${fn:-}" ] || { echo "package $name is not in the Termux index" >&2; exit 1; }
-  curl -fsSL "$base/$fn" -o "$work/$name.deb"
+  local name="$1" ver="$2" sha="$3" fn="$4"
+  if ! curl -fsSL "$base/$fn" -o "$work/$name.deb"; then
+    echo "could not download pinned $name $ver ($base/$fn)." >&2
+    echo "Termux may have removed that version from its pool: a maintainer must bump the PINS in $0 (version, sha256, filename)." >&2
+    exit 1
+  fi
   echo "$sha  $work/$name.deb" | sha256sum -c - >&2
   mkdir -p "$work/$name"
   dpkg-deb -x "$work/$name.deb" "$work/$name"
-  echo "$name: $fn" >&2
+  echo "$name $ver: $fn" >&2
 }
 
-for p in proot libtalloc libandroid-shmem; do fetch "$p"; done
+while read -r name ver sha fn; do
+  [ -n "$name" ] || continue
+  fetch "$name" "$ver" "$sha" "$fn"
+done <<< "$PINS"
 
 # Newest real file for a library (the .so symlinks don't survive the copy).
 lib() { find "$work/$1/$usr/lib" -maxdepth 1 -name "$2" ! -type l | sort | tail -n1; }
