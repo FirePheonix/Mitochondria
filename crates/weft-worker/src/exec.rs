@@ -57,8 +57,25 @@ pub enum JobCtl {
     Resume,
 }
 
+/// A job id is safe to use as a directory and container name: 1-64 characters
+/// of `[A-Za-z0-9_-]`, not starting with `-` (it would read as a flag).
+pub fn valid_job_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && !id.starts_with('-')
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Replace anything a job id may not contain, so even a bad id stays one path component.
+fn sanitize_job_id(id: &str) -> String {
+    let s: String = id.chars().take(64).map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
+    let s = s.trim_start_matches('-');
+    if s.is_empty() { "invalid".to_string() } else { format!("bad-{s}") }
+}
+
 pub fn workspace_dir(data_dir: &Path, job_id: &str) -> PathBuf {
-    data_dir.join("workspaces").join(job_id)
+    debug_assert!(valid_job_id(job_id), "invalid job id {job_id:?}");
+    let name = if valid_job_id(job_id) { job_id.to_string() } else { sanitize_job_id(job_id) };
+    data_dir.join("workspaces").join(name)
 }
 
 /// Run a job to completion. `cancel` fires to stop it early.
@@ -71,6 +88,12 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
         peak_mem_mb: None,
         duration_ms: started.elapsed().as_millis() as u64,
     };
+
+    if !valid_job_id(&job_id) {
+        let msg = "invalid job id: must be 1-64 characters of letters, digits, '_' or '-', not starting with '-'".to_string();
+        em.emit(Stream::System, format!("{msg}\n"));
+        return fail(msg);
+    }
 
     let ws = match prepare_workspace(&job_id, &spec, &ctx, &em).await {
         Ok(ws) => ws,
@@ -328,7 +351,7 @@ async fn git(dir: &Path, args: &[String]) -> Result<(), String> {
 }
 
 pub fn container_name(job_id: &str) -> String {
-    format!("weft-{job_id}")
+    format!("weft-{}", if valid_job_id(job_id) { job_id.to_string() } else { sanitize_job_id(job_id) })
 }
 
 /// `docker run` arguments for a containerised job.
@@ -399,6 +422,45 @@ fn build_command(job_id: &str, spec: &JobSpec, ws: &Path, ctx: &ExecCtx) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn job_ids_are_checked() {
+        for ok in ["j", "abc", "3f2b8c1e-5d4a-4b7e-9c1a-0123456789ab", "a_b-c", &"a".repeat(64)] {
+            assert!(valid_job_id(ok), "{ok}");
+        }
+        for bad in ["../x", "/abs", "a/b", "a\\b", "..", ".", "", "-rf", "a b", "a:b", &"a".repeat(65), "é"] {
+            assert!(!valid_job_id(bad), "{bad}");
+        }
+    }
+
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn workspace_dir_stays_inside_even_for_bad_ids() {
+        let d = workspace_dir(Path::new("/d"), "../x");
+        assert_eq!(d.parent(), Some(Path::new("/d/workspaces")));
+    }
+
+    #[test]
+    fn sanitized_names_are_one_component() {
+        for id in ["../x", "/abs", "..", "", "-rf"] {
+            let n = sanitize_job_id(id);
+            assert!(valid_job_id(&n), "{n}");
+            assert_ne!(n, id);
+        }
+        assert!(valid_job_id(&container_name("../x").replace("weft-", "")));
+    }
+
+    #[tokio::test]
+    async fn run_refuses_a_bad_id_without_touching_disk() {
+        let dir = std::env::temp_dir().join(format!("weft-badid-{}", uuid::Uuid::new_v4()));
+        let (out, _rx) = mpsc::unbounded_channel();
+        let (_tx, procs) = watch::channel(Arc::new(ProcSnapshot::default()));
+        let ctx = ExecCtx { data_dir: dir.clone(), out, procs, agents: HashMap::new(), allow_path_workspaces: false, linux_box: None };
+        let (_c, ctl) = mpsc::unbounded_channel();
+        let o = run("../x".into(), 1, JobSpec::shell("true"), ctx, ctl).await;
+        assert!(matches!(o.reason, ExitReason::SpawnFailed { ref message } if message.contains("invalid job id")));
+        assert!(!dir.exists());
+    }
 
     #[test]
     fn utf8_split_keeps_partial_sequences() {

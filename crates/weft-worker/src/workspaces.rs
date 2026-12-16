@@ -28,6 +28,8 @@ pub fn sweep(root: &Path, running: &HashSet<String>, budget_mb: Option<u64>, kee
     let mut all: Vec<(PathBuf, u64, SystemTime, bool)> = entries
         .flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
+        // Only directories this worker could have made; never touch anything else.
+        .filter(|e| e.file_name().to_str().is_some_and(crate::exec::valid_job_id))
         .map(|e| {
             let path = e.path();
             let (bytes, newest) = dir_size(&path);
@@ -135,6 +137,17 @@ mod tests {
         let s = sweep(&root, &running, Some(1), keep);
         assert_eq!(s.used_mb, 4);
         assert!(root.join("run").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn ignores_directories_that_are_not_job_ids() {
+        let root = std::env::temp_dir().join(format!("weft-ws-test-{}", weft_proto::new_id()));
+        make(&root, "not a job.id", 1, Duration::from_secs(48 * 3600));
+        make(&root, "fine", 1, Duration::from_secs(48 * 3600));
+        let s = sweep(&root, &HashSet::new(), None, Duration::from_secs(3600));
+        assert_eq!(s.removed, 1);
+        assert!(root.join("not a job.id").exists() && !root.join("fine").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 }
