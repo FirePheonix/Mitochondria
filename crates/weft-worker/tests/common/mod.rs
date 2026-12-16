@@ -295,9 +295,8 @@ impl RawDev {
     pub async fn next_start(&mut self, timeout_ms: u64) -> Option<(String, u32)> {
         let end = Instant::now() + Duration::from_millis(timeout_ms);
         while Instant::now() < end {
-            match self.recv(500).await {
-                Some(CoordMsg::StartJob { job_id, attempt, .. }) => return Some((job_id, attempt)),
-                Some(_) | None => {}
+            if let Some(CoordMsg::StartJob { job_id, attempt, .. }) = self.recv(500).await {
+                return Some((job_id, attempt));
             }
         }
         None
