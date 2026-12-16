@@ -293,16 +293,23 @@ async fn malformed_http_input_gets_4xx_not_5xx() {
             v.extend(std::iter::repeat_n(b'[', 200_000));
             v
         }),
-        ("over the body limit", {
-            let mut v = br#"{"kind":{"type":"shell","script":""#.to_vec();
-            v.extend(std::iter::repeat_n(b'a', 10 << 20));
-            v.extend(br#""}}"#);
-            v
-        }),
     ];
     for (what, body) in must_reject {
         let r = post(body).await;
         assert!((400..500).contains(&r.status), "{what}: expected 4xx, got {} {}", r.status, r.body.chars().take(200).collect::<String>());
+    }
+
+    // Over the body limit. The server answers 413 and closes before reading
+    // it all, which races the client's write: the reset can discard the 413
+    // before it is read (status 0). Either way the server must still be up.
+    {
+        let mut v = br#"{"kind":{"type":"shell","script":""#.to_vec();
+        v.extend(std::iter::repeat_n(b'a', 10 << 20));
+        v.extend(br#""}}"#);
+        let r = post(v).await;
+        assert!(r.status == 413 || r.status == 0, "over the body limit: expected 413, got {} {}", r.status, r.body.chars().take(200).collect::<String>());
+        let h = http(&k.url, "GET", "/api/health", None, None).await;
+        assert_eq!(h.status, 200, "the coordinator went down after an oversized body");
     }
 
     // Odd but legal: accepted (or politely refused), and read back intact.
