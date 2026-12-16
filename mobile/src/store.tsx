@@ -68,25 +68,30 @@ export function WeftProvider({ children }: { children: ReactNode }) {
     return () => sub.close();
   }, [api, refresh]);
 
-  const value: Store = {
-    ready,
-    session,
-    api,
-    live,
-    devices: [...devices.values()].sort(
-      (a, b) => Number(b.online) - Number(a.online) || a.info.name.localeCompare(b.info.name),
-    ),
-    jobs: [...jobs.values()].sort((a, b) => b.created_ms - a.created_ms),
-    signIn: async (s) => { await saveSession(s); setSession(s); },
-    signOut: async () => { try { WeftWorker?.forget(); } catch { /* not Android */ } await saveSession(null); setSession(null); setDevices(new Map()); setJobs(new Map()); },
-    refresh,
-    upsertJob: (j) => setJobs((m) => new Map(m).set(j.id, j)),
-    upsertDevice: (d) => setDevices((m) => new Map(m).set(d.info.device_id, d)),
-    onLog: (fn) => {
-      listeners.current.add(fn);
-      return () => { listeners.current.delete(fn); };
-    },
-    deviceName: (id) => (id ? devices.get(id)?.info.name ?? id : "–"),
-  };
+  const signIn = useCallback(async (s: Session) => { await saveSession(s); setSession(s); }, []);
+  const signOut = useCallback(async () => {
+    try { WeftWorker?.forget(); } catch { /* not Android */ }
+    await saveSession(null);
+    setSession(null);
+    setDevices(new Map());
+    setJobs(new Map());
+  }, []);
+  const upsertJob = useCallback((j: Job) => setJobs((m) => new Map(m).set(j.id, j)), []);
+  const upsertDevice = useCallback((d: DeviceView) => setDevices((m) => new Map(m).set(d.info.device_id, d)), []);
+  const onLog = useCallback((fn: LogListener) => {
+    listeners.current.add(fn);
+    return () => { listeners.current.delete(fn); };
+  }, []);
+  const deviceName = useCallback((id?: string) => (id ? devices.get(id)?.info.name ?? id : "–"), [devices]);
+  const deviceList = useMemo(
+    () => [...devices.values()].sort((a, b) => Number(b.online) - Number(a.online) || a.info.name.localeCompare(b.info.name)),
+    [devices],
+  );
+  const jobList = useMemo(() => [...jobs.values()].sort((a, b) => b.created_ms - a.created_ms), [jobs]);
+
+  const value = useMemo<Store>(
+    () => ({ ready, session, api, live, devices: deviceList, jobs: jobList, signIn, signOut, refresh, upsertJob, upsertDevice, onLog, deviceName }),
+    [ready, session, api, live, deviceList, jobList, signIn, signOut, refresh, upsertJob, upsertDevice, onLog, deviceName],
+  );
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
