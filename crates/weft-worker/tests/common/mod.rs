@@ -315,3 +315,44 @@ pub fn exited(reason: weft_proto::ExitReason, code: Option<i32>) -> weft_proto::
 pub fn chunk(seq: u64, data: &str) -> LogChunk {
     LogChunk { seq, stream: Stream::Stdout, data: data.into(), ts_ms: weft_proto::now_ms() }
 }
+
+// ----- a coordinator that can be killed -----------------------------------------
+
+/// A coordinator on its own runtime, so that dropping the runtime kills its
+/// listener, connections and scheduler like a crashed process would.
+pub struct CoordProc {
+    rt: Option<tokio::runtime::Runtime>,
+    pub c: Arc<Coordinator>,
+    pub url: String,
+    pub port: u16,
+}
+
+impl CoordProc {
+    /// `port == 0` picks a free one; pass the old port to come back where the
+    /// workers expect us.
+    pub async fn start(config: Config, port: u16) -> CoordProc {
+        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
+        let c = Coordinator::new(config).unwrap();
+        let mut listener = None;
+        for _ in 0..100 {
+            match rt.spawn(tokio::net::TcpListener::bind(("127.0.0.1", port))).await.unwrap() {
+                Ok(l) => {
+                    listener = Some(l);
+                    break;
+                }
+                Err(_) => tokio::time::sleep(Duration::from_millis(100)).await,
+            }
+        }
+        let listener = listener.expect("could not bind the coordinator port");
+        let port = listener.local_addr().unwrap().port();
+        rt.spawn(weft_coordinator::serve(c.clone(), listener));
+        CoordProc { rt: Some(rt), c, url: format!("http://127.0.0.1:{port}"), port }
+    }
+
+    /// Pull the plug: every task and socket of this coordinator goes away.
+    pub fn kill(mut self) {
+        if let Some(rt) = self.rt.take() {
+            rt.shutdown_background();
+        }
+    }
+}

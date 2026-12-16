@@ -300,3 +300,111 @@ async fn an_unplaceable_job_does_not_block_the_queue() {
     assert_eq!(k.c.job(&huge.id).unwrap().state, JobState::Cancelled);
     let _ = JobSpec::new(JobKind::Shell { script: "x".into() });
 }
+
+fn restart_cfg(dir: &std::path::Path, grace_ms: i64) -> weft_coordinator::Config {
+    let mut c = config(grace_ms);
+    c.db_path = Some(dir.join("weft.db"));
+    c
+}
+
+fn temp_dir(tag: &str) -> std::path::PathBuf {
+    let d = std::env::temp_dir().join(format!("weft-chaos-db-{}-{tag}", weft_proto::new_id()));
+    std::fs::create_dir_all(&d).unwrap();
+    d
+}
+
+// 4. The coordinator crashes mid-job and comes back on the same port and file.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn coordinator_restart_orphans_then_reattaches_the_running_job() {
+    let db_dir = temp_dir("restart");
+    let first = CoordProc::start(restart_cfg(&db_dir, 30_000), 0).await;
+    let mut dirs = vec![db_dir.clone()];
+    let cfg = device_cfg(&first.url, &mut dirs, "laptop", 4000);
+    let _w = weft_worker::spawn(cfg);
+    let c1 = first.c.clone();
+    wait("worker online", 15, || c1.device("laptop").is_some_and(|d| d.online)).await;
+
+    let job = first.c.submit(ticker(9, 100)).unwrap();
+    wait("running", 15, || c1.job(&job.id).is_some_and(|j| j.state == JobState::Running)).await;
+    wait("first ticks", 15, || tick_numbers(&c1.logs(&job.id, None, 10_000).unwrap()).len() >= 5).await;
+    drop(c1);
+    let port = first.port;
+    first.kill();
+    tokio::time::sleep(Duration::from_millis(800)).await;
+
+    let second = CoordProc::start(restart_cfg(&db_dir, 30_000), port).await;
+    let c2 = second.c.clone();
+    let mut rx = c2.subscribe();
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let out = seen.clone();
+    tokio::spawn(async move {
+        while let Ok(ev) = rx.recv().await {
+            if let Event::Job { job } = ev {
+                out.lock().unwrap().push(*job);
+            }
+        }
+    });
+    // Right after the restart the job is known, but nobody vouches for it yet.
+    let j = c2.job(&job.id).expect("job survived the restart");
+    assert!(matches!(j.state, JobState::Orphaned | JobState::Running), "{j:?}");
+    assert_eq!(j.attempt, 1);
+
+    wait("job finished", 40, || c2.job(&job.id).is_some_and(|j| j.state.is_terminal())).await;
+    let done = c2.job(&job.id).unwrap();
+    assert_eq!(done.state, JobState::Succeeded, "{done:?}");
+    assert_eq!(done.attempt, 1, "the restart must not cost the job a retry");
+    assert_eq!(done.device_id.as_deref(), Some("dev-laptop"));
+    assert_eq!(c2.jobs(None, 100).len(), 1, "a duplicate job appeared");
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    assert_eq!(seen.lock().unwrap().iter().filter(|j| j.state.is_terminal()).count(), 1);
+    let chunks = c2.logs(&job.id, None, 100_000).unwrap();
+    assert_seq_contiguous(&chunks);
+    assert_ticks_exact(&chunks);
+    second.kill();
+    for d in dirs {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
+
+// 4b. A job's stored log stays within the cap even across a restart.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+#[ignore = "bug: state.rs Coordinator::new resets JobEntry.log_bytes to 0, so the per-job log cap is granted again after every restart"]
+async fn log_cap_survives_a_coordinator_restart() {
+    let db_dir = temp_dir("logcap");
+    let cap = 300usize;
+    let cfg_of = |dir: &std::path::Path| {
+        let mut c = restart_cfg(dir, 30_000);
+        c.log_cap_bytes = cap;
+        c
+    };
+    let first = CoordProc::start(cfg_of(&db_dir), 0).await;
+    let mut dirs = vec![db_dir.clone()];
+    let cfg = device_cfg(&first.url, &mut dirs, "laptop", 4000);
+    let _w = weft_worker::spawn(cfg);
+    let c1 = first.c.clone();
+    wait("worker online", 15, || c1.device("laptop").is_some_and(|d| d.online)).await;
+    let job = first.c.submit(ticker(10, 50)).unwrap();
+    // 60+ ticks is far more than 300 bytes: the cap has been hit.
+    wait("past the cap", 20, || {
+        c1.job(&job.id).is_some_and(|j| j.state == JobState::Running)
+            && c1.logs(&job.id, None, 10_000).unwrap().iter().map(|c| c.data.len()).sum::<usize>() >= cap - 40
+    })
+    .await;
+    tokio::time::sleep(Duration::from_millis(1500)).await;
+    let before: usize = c1.logs(&job.id, None, 10_000).unwrap().iter().map(|c| c.data.len()).sum();
+    drop(c1);
+    let port = first.port;
+    first.kill();
+    tokio::time::sleep(Duration::from_millis(500)).await;
+
+    let second = CoordProc::start(cfg_of(&db_dir), port).await;
+    let c2 = second.c.clone();
+    wait("job finished", 40, || c2.job(&job.id).is_some_and(|j| j.state.is_terminal())).await;
+    let after: usize = c2.logs(&job.id, None, 10_000).unwrap().iter().map(|c| c.data.len()).sum();
+    assert!(before <= cap + 64, "cap broken before the restart: {before}");
+    assert!(after <= cap + 64, "log cap {cap} B was reset by the restart: {before} B -> {after} B stored");
+    second.kill();
+    for d in dirs {
+        let _ = std::fs::remove_dir_all(d);
+    }
+}
