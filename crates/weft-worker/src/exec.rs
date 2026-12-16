@@ -57,8 +57,48 @@ pub enum JobCtl {
     Resume,
 }
 
+/// A job id is safe to use as a directory and container name: 1-64 characters
+/// of `[A-Za-z0-9_-]`, not starting with `-` (it would read as a flag).
+pub fn valid_job_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && !id.starts_with('-')
+        && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-')
+}
+
+/// Replace anything a job id may not contain, so even a bad id stays one path component.
+fn sanitize_job_id(id: &str) -> String {
+    let s: String = id.chars().take(64).map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == '-' { c } else { '_' }).collect();
+    let s = s.trim_start_matches('-');
+    if s.is_empty() { "invalid".to_string() } else { format!("bad-{s}") }
+}
+
 pub fn workspace_dir(data_dir: &Path, job_id: &str) -> PathBuf {
-    data_dir.join("workspaces").join(job_id)
+    debug_assert!(valid_job_id(job_id), "invalid job id {job_id:?}");
+    let name = if valid_job_id(job_id) { job_id.to_string() } else { sanitize_job_id(job_id) };
+    data_dir.join("workspaces").join(name)
+}
+
+/// The worker's own configuration variables (every `env = "WEFT_..."` in
+/// main.rs, plus the ones read elsewhere). Jobs run arbitrary code and must
+/// not inherit the pairing token or other settings.
+pub const WORKER_ENV: &[&str] = &[
+    "WEFT_TOKEN",
+    "WEFT_TOKEN_FILE",
+    "WEFT_PAIR",
+    "WEFT_COORDINATOR",
+    "WEFT_WORKER_DIR",
+    "WEFT_PROOT",
+    "WEFT_PROOT_LOADER",
+    "WEFT_BOX_DIR",
+    "WEFT_BATTERY_FILE",
+];
+
+/// Remove the worker's variables from a job's environment. Call before
+/// applying `spec.env`, so a job can still set its own.
+fn scrub_worker_env(cmd: &mut tokio::process::Command) {
+    for k in WORKER_ENV {
+        cmd.env_remove(k);
+    }
 }
 
 /// Run a job to completion. `cancel` fires to stop it early.
@@ -71,6 +111,12 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
         peak_mem_mb: None,
         duration_ms: started.elapsed().as_millis() as u64,
     };
+
+    if !valid_job_id(&job_id) {
+        let msg = "invalid job id: must be 1-64 characters of letters, digits, '_' or '-', not starting with '-'".to_string();
+        em.emit(Stream::System, format!("{msg}\n"));
+        return fail(msg);
+    }
 
     let ws = match prepare_workspace(&job_id, &spec, &ctx, &em).await {
         Ok(ws) => ws,
@@ -96,6 +142,7 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
         Some(cap) => platform::memory_scope(cmd, cap),
         None => (cmd, false),
     };
+    scrub_worker_env(&mut cmd);
     for k in &spec.unset_env {
         cmd.env_remove(k);
     }
@@ -301,25 +348,62 @@ async fn prepare_workspace(job_id: &str, spec: &JobSpec, ctx: &ExecCtx, em: &Emi
     tokio::fs::create_dir_all(&ws).await.map_err(|e| format!("cannot create {}: {e}", ws.display()))?;
 
     if let WorkspaceSpec::Git { url, rev } = &spec.workspace {
+        let (clone, checkout) = git_args(url, rev.as_deref())?;
         em.emit(Stream::System, format!("cloning {url}\n"));
-        let mut args = vec!["clone".to_string(), "--quiet".into()];
-        if rev.is_none() {
-            args.extend(["--depth".into(), "1".into()]);
-        }
-        args.extend([url.clone(), ".".into()]);
-        git(&ws, &args).await?;
-        if let Some(rev) = rev {
-            git(&ws, &["checkout".into(), "--quiet".into(), rev.clone()]).await?;
+        git(&ws, &clone).await?;
+        if let Some(checkout) = checkout {
+            git(&ws, &checkout).await?;
         }
     }
     Ok(ws)
 }
 
+/// How long one git operation may take before it is abandoned.
+const GIT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+/// The `git clone` (and optional `git checkout`) arguments for a job's
+/// repository. Values from the job spec never become options: they may not
+/// start with `-`, and `--` ends option parsing before them.
+fn git_args(url: &str, rev: Option<&str>) -> Result<(Vec<String>, Option<Vec<String>>), String> {
+    let bad = |v: &str| v.is_empty() || v.starts_with('-') || v.contains(['\0', '\n']);
+    if bad(url) {
+        return Err(format!("refusing git url {url:?}"));
+    }
+    if let Some(r) = rev
+        && bad(r)
+    {
+        return Err(format!("refusing git revision {r:?}"));
+    }
+    let mut clone: Vec<String> = vec!["clone".into(), "--quiet".into()];
+    if rev.is_none() {
+        clone.extend(["--depth".into(), "1".into()]);
+    }
+    clone.extend(["--".into(), url.into(), ".".into()]);
+    // `--` after the revision makes git read it as a revision, never a path.
+    let checkout = rev.map(|r| vec!["checkout".to_string(), "--quiet".into(), r.into(), "--".into()]);
+    Ok((clone, checkout))
+}
+
+/// Only these transports may be used by git, including for submodules. A
+/// whitelist (rather than blocking `ext::` and `fd::`) means transports we
+/// don't know about are refused too; `ext::` runs arbitrary commands.
+const GIT_ALLOWED_PROTOCOLS: &str = "https:http:ssh:git:file";
+
 async fn git(dir: &Path, args: &[String]) -> Result<(), String> {
     let mut c = tokio::process::Command::new("git");
-    c.args(args).current_dir(dir).stdin(Stdio::null());
+    c.args(args)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .env("GIT_ALLOW_PROTOCOL", GIT_ALLOWED_PROTOCOLS)
+        // A private repository fails instead of waiting for a password.
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never")
+        .kill_on_drop(true);
     platform::prepare(&mut c);
-    let out = c.output().await.map_err(|e| format!("git is not available: {e}"))?;
+    let out = match tokio::time::timeout(GIT_TIMEOUT, c.output()).await {
+        Ok(r) => r.map_err(|e| format!("git is not available: {e}"))?,
+        Err(_) => return Err(format!("git {} timed out after {} minutes", args[0], GIT_TIMEOUT.as_secs() / 60)),
+    };
     if out.status.success() {
         Ok(())
     } else {
@@ -328,7 +412,7 @@ async fn git(dir: &Path, args: &[String]) -> Result<(), String> {
 }
 
 pub fn container_name(job_id: &str) -> String {
-    format!("weft-{job_id}")
+    format!("weft-{}", if valid_job_id(job_id) { job_id.to_string() } else { sanitize_job_id(job_id) })
 }
 
 /// `docker run` arguments for a containerised job.
@@ -399,6 +483,75 @@ fn build_command(job_id: &str, spec: &JobSpec, ws: &Path, ctx: &ExecCtx) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn job_ids_are_checked() {
+        for ok in ["j", "abc", "3f2b8c1e-5d4a-4b7e-9c1a-0123456789ab", "a_b-c", &"a".repeat(64)] {
+            assert!(valid_job_id(ok), "{ok}");
+        }
+        for bad in ["../x", "/abs", "a/b", "a\\b", "..", ".", "", "-rf", "a b", "a:b", &"a".repeat(65), "é"] {
+            assert!(!valid_job_id(bad), "{bad}");
+        }
+    }
+
+    #[cfg(not(debug_assertions))]
+    #[test]
+    fn workspace_dir_stays_inside_even_for_bad_ids() {
+        let d = workspace_dir(Path::new("/d"), "../x");
+        assert_eq!(d.parent(), Some(Path::new("/d/workspaces")));
+    }
+
+    #[test]
+    fn sanitized_names_are_one_component() {
+        for id in ["../x", "/abs", "..", "", "-rf"] {
+            let n = sanitize_job_id(id);
+            assert!(valid_job_id(&n), "{n}");
+            assert_ne!(n, id);
+        }
+        assert!(valid_job_id(&container_name("../x").replace("weft-", "")));
+    }
+
+    #[tokio::test]
+    async fn run_refuses_a_bad_id_without_touching_disk() {
+        let dir = std::env::temp_dir().join(format!("weft-badid-{}", uuid::Uuid::new_v4()));
+        let (out, _rx) = mpsc::unbounded_channel();
+        let (_tx, procs) = watch::channel(Arc::new(ProcSnapshot::default()));
+        let ctx = ExecCtx { data_dir: dir.clone(), out, procs, agents: HashMap::new(), allow_path_workspaces: false, linux_box: None };
+        let (_c, ctl) = mpsc::unbounded_channel();
+        let o = run("../x".into(), 1, JobSpec::shell("true"), ctx, ctl).await;
+        assert!(matches!(o.reason, ExitReason::SpawnFailed { ref message } if message.contains("invalid job id")));
+        assert!(!dir.exists());
+    }
+
+    #[test]
+    fn worker_variables_are_removed_but_job_ones_can_be_set_after() {
+        let mut c = tokio::process::Command::new("x");
+        scrub_worker_env(&mut c);
+        c.env("WEFT_TOKEN", "job-own").env("WEFT_JOB_ID", "j");
+        let envs: HashMap<String, Option<String>> =
+            c.as_std().get_envs().map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_string_lossy().into_owned()))).collect();
+        for k in WORKER_ENV.iter().filter(|k| **k != "WEFT_TOKEN") {
+            assert_eq!(envs[*k], None, "{k} must be removed");
+        }
+        assert_eq!(envs["WEFT_TOKEN"].as_deref(), Some("job-own"));
+        assert_eq!(envs["WEFT_JOB_ID"].as_deref(), Some("j"));
+    }
+
+    #[test]
+    fn git_arguments_cannot_be_read_as_options() {
+        let (clone, checkout) = git_args("https://h/r.git", Some("v1")).unwrap();
+        assert_eq!(clone, ["clone", "--quiet", "--", "https://h/r.git", "."]);
+        assert_eq!(checkout.unwrap(), ["checkout", "--quiet", "v1", "--"]);
+        let (clone, checkout) = git_args("https://h/r.git", None).unwrap();
+        assert_eq!(clone, ["clone", "--quiet", "--depth", "1", "--", "https://h/r.git", "."]);
+        assert!(checkout.is_none());
+        for url in ["--upload-pack=evil", "-x", "", "a\nb"] {
+            assert!(git_args(url, None).is_err(), "{url:?}");
+        }
+        for rev in ["--orphan", "-b", "", "x\0y"] {
+            assert!(git_args("https://h/r", Some(rev)).is_err(), "{rev:?}");
+        }
+    }
 
     #[test]
     fn utf8_split_keeps_partial_sequences() {
