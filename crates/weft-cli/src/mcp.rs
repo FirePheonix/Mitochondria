@@ -14,18 +14,64 @@ use crate::client::Client;
 
 const PROTOCOL: &str = "2025-06-18";
 
+/// Longest a tool call waits for a job before returning it unfinished.
+const MAX_WAIT_SECS: u64 = 3600;
+
+/// Serve until stdin closes. Each request runs in its own task, so a long
+/// `weft_run` doesn't hold up `ping` or `weft_cancel`, and a client's
+/// `notifications/cancelled` stops the request it names.
 pub async fn serve(client: Client) -> Result<()> {
-    let mut lines = BufReader::new(tokio::io::stdin()).lines();
-    let mut stdout = tokio::io::stdout();
-    while let Some(line) = lines.next_line().await? {
+    use std::collections::HashMap;
+    use std::sync::{Arc, Mutex};
+
+    let mut input = BufReader::new(tokio::io::stdin());
+    let stdout = Arc::new(tokio::sync::Mutex::new(tokio::io::stdout()));
+    let running: Arc<Mutex<HashMap<String, tokio::task::AbortHandle>>> = Arc::default();
+    let mut tasks = tokio::task::JoinSet::new();
+    let mut buf = Vec::new();
+    loop {
+        while tasks.try_join_next().is_some() {}
+        buf.clear();
+        if input.read_until(b'\n', &mut buf).await? == 0 {
+            break;
+        }
+        // One bad byte must not end the session.
+        let line = String::from_utf8_lossy(&buf).into_owned();
         if line.trim().is_empty() {
             continue;
         }
-        let Some(reply) = handle(&client, &line).await else { continue };
-        stdout.write_all(reply.to_string().as_bytes()).await?;
-        stdout.write_all(b"\n").await?;
-        stdout.flush().await?;
+        if let Ok(msg) = serde_json::from_str::<Value>(&line)
+            && msg.get("method").and_then(|m| m.as_str()) == Some("notifications/cancelled")
+        {
+            if let Some(req) = msg.pointer("/params/requestId")
+                && let Some(task) = running.lock().unwrap().remove(&req.to_string())
+            {
+                task.abort();
+            }
+            continue;
+        }
+        let key = serde_json::from_str::<Value>(&line).ok().and_then(|v| v.get("id").map(|id| id.to_string()));
+        let (client, stdout, running2, key2) = (client.clone(), stdout.clone(), running.clone(), key.clone());
+        // Hold the map while spawning, so a quick request can't remove its
+        // entry before it is inserted.
+        let mut map = running.lock().unwrap();
+        let task = tasks.spawn(async move {
+            let reply = handle(&client, &line).await;
+            if let Some(k) = &key2 {
+                running2.lock().unwrap().remove(k);
+            }
+            if let Some(reply) = reply {
+                let mut out = stdout.lock().await;
+                let _ = out.write_all(format!("{reply}\n").as_bytes()).await;
+                let _ = out.flush().await;
+            }
+        });
+        if let Some(k) = key {
+            map.insert(k, task);
+        }
     }
+    // stdin closed: answer what was already asked before exiting.
+    while tasks.join_next().await.is_some() {}
     Ok(())
 }
 
@@ -35,6 +81,10 @@ pub async fn handle(client: &Client, line: &str) -> Option<Value> {
         Ok(v) => v,
         Err(e) => return Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32700, "message": e.to_string() } })),
     };
+    if !req.is_object() {
+        // Batches were removed from MCP in 2025-06-18; anything else isn't a request.
+        return Some(json!({ "jsonrpc": "2.0", "id": null, "error": { "code": -32600, "message": "expected a single JSON-RPC request object" } }));
+    }
     let id = req.get("id").cloned()?;
     let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
     let params = req.get("params").cloned().unwrap_or(json!({}));
@@ -202,6 +252,32 @@ fn tail(s: &str, max: usize) -> String {
     format!("…{}", &s[start..])
 }
 
+/// Cancels a job this call submitted if the call is abandoned (the client sent
+/// `notifications/cancelled`) before it could hand back the job id.
+struct CancelOnDrop<'a> {
+    client: &'a Client,
+    id: Option<String>,
+}
+
+impl Drop for CancelOnDrop<'_> {
+    fn drop(&mut self) {
+        if let Some(id) = self.id.take() {
+            let client = self.client.clone();
+            tokio::spawn(async move {
+                let _ = client.cancel(&id).await;
+            });
+        }
+    }
+}
+
+/// Wait for a job this call just submitted and report it.
+async fn submitted(client: &Client, job: Job, wait: u64, tail_bytes: usize) -> Result<Value> {
+    let mut guard = CancelOnDrop { client, id: Some(job.id.clone()) };
+    let r = result(client, job, wait, tail_bytes).await;
+    guard.id = None;
+    r
+}
+
 async fn result(client: &Client, job: Job, wait: u64, tail_bytes: usize) -> Result<Value> {
     let job = if wait > 0 { client.wait(&job.id, wait).await? } else { job };
     let output = client.output(&job.id).await.unwrap_or_default();
@@ -259,10 +335,10 @@ fn schedule_json(sc: &weft_proto::schedule::Schedule) -> Value {
 }
 
 pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
-    let wait = n(args, "wait_secs").unwrap_or(120);
+    let wait = n(args, "wait_secs").unwrap_or(120).min(MAX_WAIT_SECS);
     let tail_bytes = n(args, "tail_bytes").unwrap_or(20_000) as usize;
     match name {
-        "weft_stats" => client.get(&format!("/api/stats?window={}", s(args, "window").unwrap_or_else(|| "24h".into()))).await,
+        "weft_stats" => client.get(&format!("/api/stats?window={}", crate::client::enc(&s(args, "window").unwrap_or_else(|| "24h".into())))).await,
         "weft_devices" => {
             let devices = client.devices().await?;
             Ok(json!(devices.iter().map(|d| json!({
@@ -291,7 +367,7 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
             }
             apply_placement(&mut spec, args)?;
             let job = client.submit(&spec).await?;
-            result(client, job, wait, tail_bytes).await
+            submitted(client, job, wait, tail_bytes).await
         }
         "weft_spawn_agent" => {
             let req = AgentRequest {
@@ -316,12 +392,12 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
                 spec.resources.mem_mb = default_mem;
             }
             let job = client.submit(&spec).await?;
-            result(client, job, wait, tail_bytes).await
+            submitted(client, job, wait, tail_bytes).await
         }
         "weft_job" => {
             let id = s(args, "job_id").ok_or_else(|| anyhow::anyhow!("job_id is required"))?;
             let job = client.job(&id).await?;
-            result(client, job, n(args, "wait_secs").unwrap_or(0), tail_bytes).await
+            result(client, job, n(args, "wait_secs").unwrap_or(0).min(MAX_WAIT_SECS), tail_bytes).await
         }
         "weft_jobs" => {
             let jobs = client.jobs(s(args, "state").as_deref(), n(args, "limit").unwrap_or(20) as usize).await?;
@@ -391,12 +467,12 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
         }
         "weft_unschedule" => {
             let id = s(args, "schedule_id").ok_or_else(|| anyhow::anyhow!("schedule_id is required"))?;
-            client.delete::<Value>(&format!("/api/schedules/{id}")).await
+            client.delete::<Value>(&format!("/api/schedules/{}", crate::client::enc(&id))).await
         }
         "weft_schedule_pause" | "weft_schedule_resume" => {
             let id = s(args, "schedule_id").ok_or_else(|| anyhow::anyhow!("schedule_id is required"))?;
             let verb = if name == "weft_schedule_pause" { "pause" } else { "resume" };
-            let sc: weft_proto::schedule::Schedule = client.post(&format!("/api/schedules/{id}/{verb}"), &json!({})).await?;
+            let sc: weft_proto::schedule::Schedule = client.post(&format!("/api/schedules/{}/{verb}", crate::client::enc(&id)), &json!({})).await?;
             Ok(schedule_json(&sc))
         }
         other => anyhow::bail!("unknown tool {other}"),
@@ -423,6 +499,13 @@ mod tests {
         assert!(names.contains(&"weft_spawn_agent") && names.contains(&"weft_devices"));
         let r = handle(&client, r#"{"jsonrpc":"2.0","id":2,"method":"nope"}"#).await.unwrap();
         assert_eq!(r["error"]["code"], -32601);
+        // Batches and other non-objects get an answer instead of silence.
+        let r = handle(&client, r#"[{"jsonrpc":"2.0","id":4,"method":"ping"}]"#).await.unwrap();
+        assert_eq!(r["error"]["code"], -32600);
+        let r = handle(&client, "42").await.unwrap();
+        assert_eq!(r["error"]["code"], -32600);
+        let r = handle(&client, "{not json").await.unwrap();
+        assert_eq!(r["error"]["code"], -32700);
         // Tool errors are reported in-band, not as protocol errors.
         let r = handle(&client, r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"weft_devices"}}"#).await.unwrap();
         assert_eq!(r["result"]["isError"], true);
