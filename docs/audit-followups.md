@@ -36,3 +36,14 @@ flight. Each is assigned to the next pass over its files.
 - Candidates come out in HashMap order, so ties are placed non-deterministically.
   Sort by device id. `active_on` is O(devices x jobs) per placement: index
   jobs by device.
+
+## Worker lib.rs (after the worker-connection branch merges)
+
+- When a message arrives, reject invalid job ids (`exec::valid_job_id`):
+  answer `StartJob` with `JobRejected`, and ignore `CancelJob`, `DropJob`,
+  pause and resume for ids that aren't valid.
+- A Docker job with a Path workspace containing `:` can add mount options to
+  `-v {ws}:/workspace`. Reject `:` in that path, either in `refuse()` or in
+  `docker_args`.
+- Run the `#[cfg(unix)]` symlink tests for the Linux box unpacker on Linux
+  (CI). They have only been reviewed by hand.
