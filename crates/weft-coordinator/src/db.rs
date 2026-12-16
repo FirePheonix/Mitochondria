@@ -245,6 +245,18 @@ impl Db {
         Ok(v.map(|v| v as u64))
     }
 
+    /// Bytes of chunk data stored for a job, and whether the truncation
+    /// marker was already written.
+    pub fn log_usage(&self, job_id: &str) -> Result<(usize, bool)> {
+        let bytes: i64 =
+            self.conn.query_row("SELECT COALESCE(SUM(LENGTH(data)), 0) FROM job_logs WHERE job_id = ?1", [job_id], |r| r.get(0))?;
+        let marked = self
+            .conn
+            .prepare("SELECT 1 FROM job_logs WHERE job_id = ?1 AND stream = 'system' AND data LIKE '[output truncated%'")?
+            .exists([job_id])?;
+        Ok((bytes as usize, marked))
+    }
+
     pub fn logs(&self, job_id: &str, after_seq: Option<u64>, limit: usize) -> Result<Vec<LogChunk>> {
         let mut st = self.conn.prepare(
             "SELECT seq, stream, data, ts_ms FROM job_logs WHERE job_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3",

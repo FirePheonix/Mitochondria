@@ -14,7 +14,7 @@ use tokio::sync::{Notify, broadcast, mpsc};
 use tracing::{info, warn};
 use weft_proto::{
     BackendKind, ClusterSummary, CoordMsg, DeviceId, DeviceInfo, DeviceView, Event, ExitReason, Job, JobId, JobKind,
-    JobSpec, JobState, LogChunk, PROTOCOL_VERSION, Resources, Role, WorkerMsg, new_id, now_ms,
+    JobSpec, JobState, LogChunk, PROTOCOL_VERSION, Resources, Role, Stream, WorkerMsg, new_id, now_ms,
 };
 
 use crate::db::{Db, hash_token};
@@ -46,7 +46,7 @@ impl Default for Config {
             orphan_grace_ms: 30_000,
             heartbeat_ms: 2_000,
             offline_after_ms: 15_000,
-            log_cap_bytes: 8 << 20,
+            log_cap_bytes: 32 << 20,
             admin_token: None,
             pair_throttle_ms: 1_000,
         }
@@ -123,6 +123,10 @@ pub struct TokenView {
 
 /// Owner id of the admin token (it is not in the token table).
 const ADMIN_OWNER: &str = "admin";
+
+fn cap_label(bytes: usize) -> String {
+    if bytes >= 1 << 20 && bytes % (1 << 20) == 0 { format!("{} MiB", bytes >> 20) } else { format!("{bytes} bytes") }
+}
 
 fn short_id(hash: &str) -> String {
     hash[..8].to_string()
@@ -220,6 +224,7 @@ impl Coordinator {
             let mut e = JobEntry::new(job);
             e.orphaned_ms = entry_orphaned;
             e.next_seq = next_seq;
+            (e.log_bytes, e.log_truncated) = db.log_usage(&e.job.id)?;
             jobs.insert(e.job.id.clone(), e);
         }
 
@@ -684,6 +689,18 @@ impl Coordinator {
                     if !e.log_truncated {
                         e.log_truncated = true;
                         warn!(job = %job_id, "log cap reached; dropping further output");
+                        let marker = LogChunk {
+                            seq: e.next_seq,
+                            stream: Stream::System,
+                            data: format!("[output truncated: over {}]", cap_label(self.config.log_cap_bytes)),
+                            ts_ms: now,
+                        };
+                        e.next_seq += 1;
+                        e.log_bytes += marker.data.len();
+                        if let Err(err) = self.db().append_log(&job_id, &marker) {
+                            warn!(%err, "storing log failed");
+                        }
+                        self.emit(Event::Log { job_id, chunk: marker });
                     }
                     return;
                 }
@@ -1117,5 +1134,32 @@ mod tests {
         c.worker_disconnected("dev", conn);
         let (tx, _rx3) = mpsc::unbounded_channel();
         assert!(c.worker_connected(hello(&a, "dev"), tx).is_err());
+    }
+
+    #[test]
+    fn output_past_the_cap_is_replaced_by_one_marker() {
+        let c = Coordinator::new(Config { log_cap_bytes: 100, ..Config::default() }).unwrap();
+        let tok = paired(&c, Role::Worker);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (dev, conn) = c.worker_connected(hello(&tok, "dev"), tx).unwrap();
+        let job = c.submit(JobSpec::shell("echo hi")).unwrap();
+        {
+            let mut inner = c.lock();
+            let e = inner.jobs.get_mut(&job.id).unwrap();
+            e.job.state = JobState::Running;
+            e.job.device_id = Some(dev.clone());
+        }
+        for _ in 0..10 {
+            let chunk = LogChunk { seq: 0, stream: Stream::Stdout, data: "x".repeat(40), ts_ms: 0 };
+            c.worker_message(&dev, conn, WorkerMsg::JobOutput { job_id: job.id.clone(), chunk });
+        }
+        let logs = c.logs(&job.id, None, 100).unwrap();
+        // 40 + 40 + 40 crosses the cap; then one marker; nothing after.
+        assert_eq!(logs.len(), 4, "{logs:?}");
+        let last = logs.last().unwrap();
+        assert_eq!(last.stream, Stream::System);
+        assert!(last.data.starts_with("[output truncated: over "));
+        let (_, marked) = c.db().log_usage(&job.id).unwrap();
+        assert!(marked);
     }
 }
