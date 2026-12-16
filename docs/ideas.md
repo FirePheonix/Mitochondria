@@ -20,7 +20,7 @@ about, and what Weft could do about each. Items already on
 ## Feature list
 
 ### 1. Bring the work back (highest value)
-- **`weft diff <job>` and `weft apply <job>`**: when a job ran in a git
+- ~~**`weft diff <job>` and `weft apply <job>`**~~ (done): when a job ran in a git
   workspace, the worker captures the change at the end (commits made since the
   clone, plus uncommitted and new files) as a patch. The coordinator stores it
   and the CLI prints or applies it locally. MCP returns a short stat so an
@@ -35,14 +35,14 @@ about, and what Weft could do about each. Items already on
 - **Permission presets**: `--allow edits|all` mapped to each agent's flags
   (`--permission-mode acceptEdits` / `--dangerously-skip-permissions` for
   Claude, `--full-auto` for Codex), refused unless the device opts in.
-- **"Changed nothing" warning**: an agent job in a git workspace that exits 0
+- ~~**"Changed nothing" warning**~~ (done): an agent job in a git workspace that exits 0
   with an empty diff is flagged, catching silent permission denials.
 - **Follow-up prompts in the same workspace** *(roadmap: agent sessions)*:
   `weft agent --continue <job> "now add tests"`.
 - **Fan-out**: `weft agent claude "…" --repo … --times 3` runs the same task on
   three devices and shows the three diffs side by side, best-of-N style.
 
-### 3. Reliability of the CLI and MCP server (bugs from the audit)
+### 3. Reliability of the CLI and MCP server (bugs from the audit, all fixed)
 - `weft logs` and `weft logs -f` read only the first 1,000 chunks.
 - Ctrl-C in `weft run` leaves the remote job running.
 - A dropped event stream ends `weft run` with exit 2 instead of reconnecting.
