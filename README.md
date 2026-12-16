@@ -156,6 +156,19 @@ cd mobile && npm install && npx expo start
 
 The app pairs with a 6-digit code and stores the token in the OS keystore. It shows devices with live memory, CPU and battery, and lists jobs by state. You can follow a job's output live, cancel or re-run it, drain a device, and start a command or agent on a chosen device. The coordinator's web dashboard also works in a phone browser.
 
+## Monitoring
+
+The coordinator keeps an hour of 10-second (and a day of 1-minute) history per device, computes job statistics, serves Prometheus metrics and can send alerts to ntfy, Discord, Slack or any webhook.
+
+```sh
+weft stats --window 24h          # success rate, p50/p95, failures
+weft history laptop              # CPU / memory sparklines
+weft alerts add-webhook https://ntfy.sh/my-topic --kind ntfy
+curl -H "Authorization: Bearer $TOKEN" http://coordinator:7700/api/metrics
+```
+
+See [docs/monitoring.md](docs/monitoring.md).
+
 ## Security model
 
 - Everything except `/api/health`, `/api/pair` and the dashboard's static files requires a bearer token. That means the admin token, or a token minted by trading a one-time, 10-minute pairing code.
