@@ -53,7 +53,7 @@ A scrape config:
     - job_name: weft
       metrics_path: /api/metrics
       authorization: { credentials: "<a client token>" }
-      static_configs: [{ targets: ["coordinator:7700"] }]
+      static_configs: [{ targets: ["coordinator:7070"] }]
 
 ## Alerts
 

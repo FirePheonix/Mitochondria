@@ -164,7 +164,7 @@ The coordinator keeps an hour of 10-second (and a day of 1-minute) history per d
 weft stats --window 24h          # success rate, p50/p95, failures
 weft history laptop              # CPU / memory sparklines
 weft alerts add-webhook https://ntfy.sh/my-topic --kind ntfy
-curl -H "Authorization: Bearer $TOKEN" http://coordinator:7700/api/metrics
+curl -H "Authorization: Bearer $TOKEN" http://coordinator:7070/api/metrics
 ```
 
 See [docs/monitoring.md](docs/monitoring.md).
