@@ -240,18 +240,21 @@ async fn the_kernel_caps_a_sudden_memory_spike() {
     let cfg = k.device("box", 4000);
     let _w = k.start(cfg).await;
 
-    // Grabs 900 MB at once, far over its 150 MB limit, faster than the
-    // once-a-second sampler can react. On Windows the job's own Job Object
-    // stops it at 278 MB; elsewhere the sampler stops it a moment later.
-    let mut spike = stress(900, 30, 100);
+    // Grabs far more than its 150 MB limit at once, faster than the
+    // once-a-second sampler can react. On Windows the job's Job Object (a
+    // commit limit, with headroom for runtimes that reserve address space)
+    // stops it at the kernel cap; elsewhere the sampler stops it a moment later.
+    let cap = weft_worker::platform::kernel_cap_mb(150);
+    let grab = cap + 400;
+    let mut spike = stress(grab, 30, 100);
     spike.limits.max_mem_mb = Some(150);
     let spike = k.c.submit(spike).unwrap();
     let done = k.finished(&spike.id, 30).await;
     assert_eq!(done.state, JobState::MemoryExceeded, "{done:?}");
     if cfg!(windows) {
         let logs = all_logs(&k, &spike.id);
-        assert!(logs.contains("kernel memory cap of 278 MB"), "{logs}");
-        assert!(!logs.contains("holding 900 MB"), "{logs}");
+        assert!(logs.contains(&format!("kernel memory cap of {cap} MB")), "{logs}");
+        assert!(!logs.contains(&format!("holding {grab} MB")), "{logs}");
     }
 }
 
