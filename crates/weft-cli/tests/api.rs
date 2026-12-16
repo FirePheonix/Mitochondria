@@ -26,9 +26,10 @@ async fn requires_a_token_except_for_health_and_pairing() {
         let r = http.get(format!("{url}{path}")).bearer_auth(TOKEN).send().await.unwrap();
         assert_eq!(r.status(), 200, "{path}");
     }
-    // Query-string tokens are accepted (browsers cannot set WebSocket headers).
+    // Query-string tokens work only for the event WebSocket (browsers can't set
+    // headers there); anywhere else they'd end up in logs and history.
     let r = http.get(format!("{url}/api/devices?token={TOKEN}")).send().await.unwrap();
-    assert_eq!(r.status(), 200);
+    assert_eq!(r.status(), 401);
     // The dashboard itself is public; it asks for a token.
     let page = http.get(format!("{url}/")).send().await.unwrap().text().await.unwrap();
     assert!(page.contains("<title>Weft</title>"));
@@ -44,6 +45,10 @@ async fn pairing_codes_mint_working_single_use_tokens() {
 
     let r = http.post(format!("{url}/api/pair")).json(&json!({ "code": "000000x" })).send().await.unwrap();
     assert_eq!(r.status(), 403);
+    // A wrong guess throttles every attempt for a moment, the right one included.
+    let r = http.post(format!("{url}/api/pair")).json(&json!({ "code": code })).send().await.unwrap();
+    assert_eq!(r.status(), 403);
+    tokio::time::sleep(std::time::Duration::from_millis(1_100)).await;
     let r: Value = http.post(format!("{url}/api/pair")).json(&json!({ "code": code, "client_name": "phone" })).send().await.unwrap().json().await.unwrap();
     let token = r["token"].as_str().unwrap();
     let r = http.get(format!("{url}/api/cluster")).bearer_auth(token).send().await.unwrap();
