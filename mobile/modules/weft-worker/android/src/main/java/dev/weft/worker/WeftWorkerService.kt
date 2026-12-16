@@ -160,7 +160,6 @@ class WeftWorkerService : Service() {
       val cmd = mutableListOf(
         exe.path,
         "--coordinator", p.getString("coordinator", "") ?: "",
-        "--token", p.getString("token", "") ?: "",
         "--data-dir", dataDir.path,
         "--name", p.getString("name", Build.MODEL) ?: Build.MODEL,
         "--max-jobs", "2",
@@ -179,6 +178,8 @@ class WeftWorkerService : Service() {
         env["TMPDIR"] = cacheDir.path
         env["PATH"] = "/system/bin:/system/xbin:/vendor/bin"
         env["WEFT_BATTERY_FILE"] = batteryFile.path
+        // The token goes in the environment, not argv: argv is world-readable in /proc/<pid>/cmdline.
+        env["WEFT_TOKEN"] = p.getString("token", "") ?: ""
         env["RUST_LOG"] = "info"
         env["NO_COLOR"] = "1"
         val child = pb.start()
