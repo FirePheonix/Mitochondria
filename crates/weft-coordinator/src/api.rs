@@ -51,7 +51,8 @@ pub fn router(c: Shared) -> Router {
         .route("/api/jobs/{id}/resume", post(resume))
         .route("/api/jobs/{id}/logs", get(logs))
         .route("/api/agents", post(spawn_agent))
-        .route("/api/events", get(events));
+        .route("/api/events", get(events))
+        .merge(crate::monitor::router());
 
     // Managing devices and handing out access is for admins only.
     let admin = Router::new()
@@ -60,6 +61,7 @@ pub fn router(c: Shared) -> Router {
         .route("/api/pair/code", post(new_pairing_code))
         .route("/api/tokens", get(list_tokens))
         .route("/api/tokens/{id}", axum::routing::delete(revoke_token))
+        .merge(crate::monitor::admin_router())
         .route_layer(middleware::from_fn(require_admin));
 
     let protected = protected
