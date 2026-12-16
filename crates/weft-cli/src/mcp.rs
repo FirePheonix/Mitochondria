@@ -121,6 +121,11 @@ fn tools() -> Value {
             } }
         },
         {
+            "name": "weft_stats",
+            "description": "Job statistics over a time window: counts by state, success rate, p50/p95 duration and queue wait, per device and per job kind, top failure reasons.",
+            "inputSchema": { "type": "object", "properties": { "window": { "type": "string", "description": "e.g. 1h, 24h (default), 7d" } } }
+        },
+        {
             "name": "weft_cancel",
             "description": "Cancel a job and stop its processes.",
             "inputSchema": { "type": "object", "required": ["job_id"], "properties": { "job_id": { "type": "string" } } }
@@ -199,6 +204,7 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
     let wait = n(args, "wait_secs").unwrap_or(120);
     let tail_bytes = n(args, "tail_bytes").unwrap_or(20_000) as usize;
     match name {
+        "weft_stats" => client.get(&format!("/api/stats?window={}", s(args, "window").unwrap_or_else(|| "24h".into()))).await,
         "weft_devices" => {
             let devices = client.devices().await?;
             Ok(json!(devices.iter().map(|d| json!({

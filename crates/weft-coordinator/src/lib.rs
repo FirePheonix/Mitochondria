@@ -3,6 +3,7 @@
 pub mod api;
 pub mod db;
 pub mod discovery;
+pub mod monitor;
 pub mod scheduler;
 pub mod state;
 
@@ -15,6 +16,7 @@ pub use state::{Config, Coordinator};
 /// scheduler, until the process ends.
 pub async fn serve(c: Arc<Coordinator>, listener: tokio::net::TcpListener) -> anyhow::Result<()> {
     tokio::spawn(c.clone().run());
+    monitor::spawn(c.clone());
     let app = api::router(c);
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await?;
     Ok(())
