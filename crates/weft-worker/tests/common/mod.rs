@@ -317,10 +317,12 @@ pub fn chunk(seq: u64, data: &str) -> LogChunk {
 
 // ----- a coordinator that can be killed -----------------------------------------
 
-/// A coordinator on its own runtime, so that dropping the runtime kills its
-/// listener, connections and scheduler like a crashed process would.
+/// A coordinator that can be stopped and started again on the same port, like
+/// a process that crashed and was restarted. `serve_until` runs it on a private
+/// runtime and thread, so `kill` must signal it and wait for that to end.
 pub struct CoordProc {
-    rt: Option<tokio::runtime::Runtime>,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
+    served: Option<tokio::task::JoinHandle<anyhow::Result<()>>>,
     pub c: Arc<Coordinator>,
     pub url: String,
     pub port: u16,
@@ -329,12 +331,17 @@ pub struct CoordProc {
 impl CoordProc {
     /// `port == 0` picks a free one; pass the old port to come back where the
     /// workers expect us.
+    ///
+    /// The port is never an ephemeral one: while this coordinator is down,
+    /// another test binding port 0 could be handed it, and our workers would
+    /// reconnect to that test's coordinator.
     pub async fn start(config: Config, port: u16) -> CoordProc {
-        let rt = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build().unwrap();
         let c = Coordinator::new(config).unwrap();
         let mut listener = None;
-        for _ in 0..100 {
-            match rt.spawn(tokio::net::TcpListener::bind(("127.0.0.1", port))).await.unwrap() {
+        for i in 0..100u32 {
+            // Below the ephemeral ranges of Linux (32768+) and Windows (49152+).
+            let p = if port != 0 { port } else { 21_000 + ((std::process::id().wrapping_mul(7919) + i * 97) % 8_000) as u16 };
+            match tokio::net::TcpListener::bind(("127.0.0.1", p)).await {
                 Ok(l) => {
                     listener = Some(l);
                     break;
@@ -344,14 +351,20 @@ impl CoordProc {
         }
         let listener = listener.expect("could not bind the coordinator port");
         let port = listener.local_addr().unwrap().port();
-        rt.spawn(weft_coordinator::serve(c.clone(), listener));
-        CoordProc { rt: Some(rt), c, url: format!("http://127.0.0.1:{port}"), port }
+        let (stop, stopped) = tokio::sync::oneshot::channel::<()>();
+        let served = tokio::spawn(weft_coordinator::serve_until(c.clone(), listener, async {
+            let _ = stopped.await;
+        }));
+        CoordProc { stop: Some(stop), served: Some(served), c, url: format!("http://127.0.0.1:{port}"), port }
     }
 
-    /// Pull the plug: every task and socket of this coordinator goes away.
-    pub fn kill(mut self) {
-        if let Some(rt) = self.rt.take() {
-            rt.shutdown_background();
+    /// Pull the plug: returns once its listener, connections and scheduler are gone.
+    pub async fn kill(mut self) {
+        if let Some(stop) = self.stop.take() {
+            let _ = stop.send(());
+        }
+        if let Some(served) = self.served.take() {
+            let _ = served.await;
         }
     }
 }

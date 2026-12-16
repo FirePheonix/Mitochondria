@@ -66,13 +66,16 @@ async fn late_result_from_a_replaced_attempt_is_ignored() {
 
     let id = Arc::new(Mutex::new(None));
     let seen = record(&k, id.clone());
-    let job = k.c.submit(ticker(3, 100)).unwrap();
+    // Long enough that it is still running on flaky after steady has joined,
+    // even on a loaded machine, and shorter than flaky's absence, so flaky
+    // comes back holding a finished copy.
+    let job = k.c.submit(ticker(5, 100)).unwrap();
     *id.lock().unwrap() = Some(job.id.clone());
     k.state(&job.id, JobState::Running, 10).await;
 
     let cfg = k.device("steady", 4000);
     let _steady = k.start(cfg).await;
-    flaky.ctl.send(Control::Disconnect(Duration::from_secs(6))).unwrap();
+    flaky.ctl.send(Control::Disconnect(Duration::from_secs(8))).unwrap();
 
     let done = k.finished(&job.id, 30).await;
     assert_eq!(done.state, JobState::Succeeded, "{done:?}");
@@ -329,7 +332,7 @@ async fn coordinator_restart_orphans_then_reattaches_the_running_job() {
     wait("first ticks", 15, || tick_numbers(&c1.logs(&job.id, None, 10_000).unwrap()).len() >= 5).await;
     drop(c1);
     let port = first.port;
-    first.kill();
+    first.kill().await;
     tokio::time::sleep(Duration::from_millis(800)).await;
 
     let second = CoordProc::start(restart_cfg(&db_dir, 30_000), port).await;
@@ -360,7 +363,7 @@ async fn coordinator_restart_orphans_then_reattaches_the_running_job() {
     let chunks = c2.logs(&job.id, None, 100_000).unwrap();
     assert_seq_contiguous(&chunks);
     assert_ticks_exact(&chunks);
-    second.kill();
+    second.kill().await;
     for d in dirs {
         let _ = std::fs::remove_dir_all(d);
     }
@@ -394,7 +397,7 @@ async fn log_cap_survives_a_coordinator_restart() {
     let before: usize = c1.logs(&job.id, None, 10_000).unwrap().iter().map(|c| c.data.len()).sum();
     drop(c1);
     let port = first.port;
-    first.kill();
+    first.kill().await;
     tokio::time::sleep(Duration::from_millis(500)).await;
 
     let second = CoordProc::start(cfg_of(&db_dir), port).await;
@@ -403,7 +406,7 @@ async fn log_cap_survives_a_coordinator_restart() {
     let after: usize = c2.logs(&job.id, None, 10_000).unwrap().iter().map(|c| c.data.len()).sum();
     assert!(before <= cap + 64, "cap broken before the restart: {before}");
     assert!(after <= cap + 64, "log cap {cap} B was reset by the restart: {before} B -> {after} B stored");
-    second.kill();
+    second.kill().await;
     for d in dirs {
         let _ = std::fs::remove_dir_all(d);
     }
