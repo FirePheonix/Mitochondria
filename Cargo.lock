@@ -2380,6 +2380,7 @@ name = "weft"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "chrono",
  "clap",
  "futures-util",
@@ -2430,6 +2431,7 @@ name = "weft-worker"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64 0.22.1",
  "chrono",
  "clap",
  "flate2",

@@ -6,6 +6,7 @@
 //! unreachable, their output and results wait in an outbox, and the worker
 //! reconnects with backoff and re-attaches them.
 
+pub mod changes;
 pub mod exec;
 pub mod linuxbox;
 pub mod net;
@@ -531,10 +532,13 @@ impl Worker {
         if due && !self.sweeping.swap(true, Ordering::AcqRel) {
             self.last_sweep = Some(Instant::now());
             let root = self.cfg.data_dir.join("workspaces");
+            let snapshots = changes::snapshots_dir(&self.cfg.data_dir);
             let running: HashSet<String> = self.jobs.keys().cloned().collect();
             let (budget, keep) = (self.cfg.sharing.disk_mb, self.cfg.keep_workspaces);
             let (used, busy) = (self.disk_used_mb.clone(), self.sweeping.clone());
             tokio::task::spawn_blocking(move || {
+                // Records of jobs that never finished here (the worker stopped mid-job).
+                workspaces::sweep(&snapshots, &running, None, keep);
                 let s = workspaces::sweep(&root, &running, budget, keep);
                 if s.removed > 0 {
                     info!(removed = s.removed, freed_mb = s.freed_mb, used_mb = s.used_mb, "cleaned up old workspaces");
