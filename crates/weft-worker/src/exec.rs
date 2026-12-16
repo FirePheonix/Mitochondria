@@ -78,6 +78,29 @@ pub fn workspace_dir(data_dir: &Path, job_id: &str) -> PathBuf {
     data_dir.join("workspaces").join(name)
 }
 
+/// The worker's own configuration variables (every `env = "WEFT_..."` in
+/// main.rs, plus the ones read elsewhere). Jobs run arbitrary code and must
+/// not inherit the pairing token or other settings.
+pub const WORKER_ENV: &[&str] = &[
+    "WEFT_TOKEN",
+    "WEFT_TOKEN_FILE",
+    "WEFT_PAIR",
+    "WEFT_COORDINATOR",
+    "WEFT_WORKER_DIR",
+    "WEFT_PROOT",
+    "WEFT_PROOT_LOADER",
+    "WEFT_BOX_DIR",
+    "WEFT_BATTERY_FILE",
+];
+
+/// Remove the worker's variables from a job's environment. Call before
+/// applying `spec.env`, so a job can still set its own.
+fn scrub_worker_env(cmd: &mut tokio::process::Command) {
+    for k in WORKER_ENV {
+        cmd.env_remove(k);
+    }
+}
+
 /// Run a job to completion. `cancel` fires to stop it early.
 pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut ctl: mpsc::UnboundedReceiver<JobCtl>) -> JobOutcome {
     let started = Instant::now();
@@ -119,6 +142,7 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
         Some(cap) => platform::memory_scope(cmd, cap),
         None => (cmd, false),
     };
+    scrub_worker_env(&mut cmd);
     for k in &spec.unset_env {
         cmd.env_remove(k);
     }
@@ -460,6 +484,20 @@ mod tests {
         let o = run("../x".into(), 1, JobSpec::shell("true"), ctx, ctl).await;
         assert!(matches!(o.reason, ExitReason::SpawnFailed { ref message } if message.contains("invalid job id")));
         assert!(!dir.exists());
+    }
+
+    #[test]
+    fn worker_variables_are_removed_but_job_ones_can_be_set_after() {
+        let mut c = tokio::process::Command::new("x");
+        scrub_worker_env(&mut c);
+        c.env("WEFT_TOKEN", "job-own").env("WEFT_JOB_ID", "j");
+        let envs: HashMap<String, Option<String>> =
+            c.as_std().get_envs().map(|(k, v)| (k.to_string_lossy().into_owned(), v.map(|v| v.to_string_lossy().into_owned()))).collect();
+        for k in WORKER_ENV.iter().filter(|k| **k != "WEFT_TOKEN") {
+            assert_eq!(envs[*k], None, "{k} must be removed");
+        }
+        assert_eq!(envs["WEFT_TOKEN"].as_deref(), Some("job-own"));
+        assert_eq!(envs["WEFT_JOB_ID"].as_deref(), Some("j"));
     }
 
     #[test]
