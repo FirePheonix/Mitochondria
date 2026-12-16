@@ -627,6 +627,10 @@ impl AgentRequest {
         };
         spec.resources.mem_mb = self.mem_mb.unwrap_or_else(|| agents::default_mem_mb(&self.agent));
         spec.limits.timeout_secs = self.timeout_secs;
+        // Agent runs can have side effects (git push, deploy), so a lost
+        // device must not silently re-run them. Shell/command jobs keep the
+        // global default of 2; callers wanting retries set `spec.max_retries`.
+        spec.max_retries = 0;
         spec
     }
 }
@@ -753,6 +757,7 @@ mod tests {
             unset_env: vec![],
         };
         let spec = req.into_spec();
+        assert_eq!(spec.max_retries, 0);
         assert_eq!(spec.required_agent(), Some("claude"));
         assert!(matches!(spec.workspace, WorkspaceSpec::Git { .. }));
         assert_eq!(spec.resources.mem_mb, agents::default_mem_mb("claude"));

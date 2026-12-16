@@ -3,12 +3,29 @@ name: android app
 # The Weft phone app as an installable APK: the Expo app (mobile/) with the
 # Rust worker inside it, so a phone can share its CPU and memory without
 # Termux. Runs on changes, by hand, and from the release workflow.
+#
+# SIGNING. Without secrets the APK is signed with Expo's public debug
+# keystore (anyone can sign an "update" with the same key; fine for testing,
+# not for distribution). To sign with your own key, once:
+#
+#   keytool -genkeypair -v -keystore weft-release.jks -alias weft \
+#     -keyalg RSA -keysize 4096 -validity 10000
+#   base64 -w0 weft-release.jks | gh secret set ANDROID_KEYSTORE_BASE64
+#   gh secret set ANDROID_KEYSTORE_PASSWORD
+#   gh secret set ANDROID_KEY_ALIAS          # weft
+#   gh secret set ANDROID_KEY_PASSWORD
+#
+# Keep weft-release.jks backed up: losing it means users must uninstall to
+# update. The release workflow passes secrets through (secrets: inherit).
 on:
   push:
     branches: [main]
     paths: ["mobile/**", "crates/weft-worker/**", "crates/weft-proto/**", "scripts/fetch-proot-android.sh", ".github/workflows/android-app.yml"]
   workflow_dispatch:
   workflow_call:
+
+permissions:
+  contents: read
 
 env:
   CARGO_TERM_COLOR: always
@@ -18,12 +35,13 @@ jobs:
     name: apk
     runs-on: ubuntu-22.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable (branch head)
         with:
+          toolchain: stable
           targets: aarch64-linux-android
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: aarch64-linux-android
       - name: Build the worker for Android
@@ -45,12 +63,12 @@ jobs:
           sudo apt-get update -qq && sudo apt-get install -y -qq patchelf
           bash scripts/fetch-proot-android.sh mobile/modules/weft-worker/android/src/main/jniLibs/arm64-v8a
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           cache: npm
           cache-dependency-path: mobile/package-lock.json
-      - uses: actions/setup-java@v4
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
           java-version: 17
@@ -75,6 +93,44 @@ jobs:
       - name: Build the APK
         working-directory: mobile/android
         run: ./gradlew assembleRelease --no-daemon
+      - name: Sign the APK
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          apk=mobile/android/app/build/outputs/apk/release/app-release.apk
+          bt=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -n1)
+          apksigner="${bt}apksigner"
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
+            ks="$RUNNER_TEMP/release.jks"
+            printf '%s' "$KEYSTORE_B64" | base64 -d > "$ks"
+            # Re-sign the Gradle output (already zipaligned) with the release key.
+            KS_PASS="$KEYSTORE_PASSWORD" K_PASS="$KEY_PASSWORD" "$apksigner" sign \
+              --ks "$ks" --ks-key-alias "$KEY_ALIAS" \
+              --ks-pass env:KS_PASS --key-pass env:K_PASS "$apk"
+            rm -f "$ks"
+            mode="release keystore"
+          else
+            mode="Expo debug keystore (no signing secrets set)"
+            {
+              echo "### APK signing"
+              echo "**WARNING:** the APK is signed with the public Expo debug key, so it is not suitable for distribution."
+              echo "Set ANDROID_KEYSTORE_BASE64, ANDROID_KEYSTORE_PASSWORD, ANDROID_KEY_ALIAS and ANDROID_KEY_PASSWORD to sign with your own key (see the header of android-app.yml)."
+              echo
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::warning::APK signed with the Expo debug keystore; set the ANDROID_KEYSTORE_* secrets for a real signature"
+          fi
+          "$apksigner" verify --print-certs "$apk" | tee certs.txt
+          {
+            echo "### APK signing certificate"
+            echo "Signed with: $mode"
+            echo '```'
+            grep -E "certificate SHA-256 digest" certs.txt
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Collect
         run: |
           cp mobile/android/app/build/outputs/apk/release/app-release.apk weft-android.apk
@@ -85,7 +141,7 @@ jobs:
           # The worker must be inside, uncompressed-extractable, for sharing to work.
           unzip -l weft-android.apk | grep -E "lib(weftworker|proot|proot-loader|talloc|android-shmem)\.so" | tee libs.txt
           [ "$(wc -l < libs.txt)" -eq 5 ] || { echo "a native library is missing from the APK"; exit 1; }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: weft-android-apk
           path: weft-android.apk

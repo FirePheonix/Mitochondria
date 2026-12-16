@@ -4,10 +4,12 @@
 
     cp target/release/weft-worker /usr/local/bin/
     # pair once by hand: weft-worker --coordinator <host>:7070 --pair <code>
-    cp packaging/launchd/dev.weft.worker.plist ~/Library/LaunchAgents/
+    # launchd does not expand "~", so fill in your home directory as you copy:
+    mkdir -p ~/Library/Logs/Weft
+    sed "s|__HOME__|$HOME|g" packaging/launchd/dev.weft.worker.plist > ~/Library/LaunchAgents/dev.weft.worker.plist
     launchctl load -w ~/Library/LaunchAgents/dev.weft.worker.plist
 
-  Runs as you at login, restarts if it exits. Logs: ~/Library/Logs/weft-worker.log
+  Runs as you at login, restarts if it exits. Logs: ~/Library/Logs/Weft/worker.log
 -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
@@ -27,7 +29,7 @@
   <key>KeepAlive</key><true/>
   <key>ProcessType</key><string>Background</string>
   <key>LowPriorityIO</key><true/>
-  <key>StandardOutPath</key><string>/tmp/weft-worker.log</string>
-  <key>StandardErrorPath</key><string>/tmp/weft-worker.log</string>
+  <key>StandardOutPath</key><string>__HOME__/Library/Logs/Weft/worker.log</string>
+  <key>StandardErrorPath</key><string>__HOME__/Library/Logs/Weft/worker.log</string>
 </dict>
 </plist>
