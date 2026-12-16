@@ -54,6 +54,11 @@ impl BoxConfig {
     ///
     /// `ws` is the job's workspace on the host; the job sees it at `/workspace`.
     pub fn args(&self, spec: &JobSpec, ws: &Path) -> Result<Vec<OsString>, String> {
+        // proot reads `host:guest`; a ':' in the host path would split it wrongly
+        // and could bind some other directory.
+        if ws.to_string_lossy().contains(':') {
+            return Err(format!("the workspace path {} contains ':', which the Linux box can't mount", ws.display()));
+        }
         let mut a: Vec<OsString> = Vec::new();
         let mut push = |s: &str| a.push(s.into());
         // Children die with proot; pretend to be root (apt and npm expect it);
@@ -172,11 +177,17 @@ pub fn install(cfg: &BoxConfig, archive: &Path, sha256: &str, mut progress: impl
             return Err(format!("unpacking failed: {e}"));
         }
     };
-    configure(&staging).map_err(|e| format!("configuring the filesystem failed: {e}"))?;
+    if let Err(e) = configure(&staging) {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(format!("configuring the filesystem failed: {e}"));
+    }
 
     let live = cfg.rootfs();
     let _ = fs::remove_dir_all(&live);
-    fs::rename(&staging, &live).map_err(|e| e.to_string())?;
+    if let Err(e) = fs::rename(&staging, &live) {
+        let _ = fs::remove_dir_all(&staging);
+        return Err(e.to_string());
+    }
     fs::write(cfg.marker(), format!("{sha256}\n")).map_err(|e| e.to_string())?;
     progress(Progress::Done { files });
     Ok(files)
@@ -370,6 +381,28 @@ mod tests {
         let spec = JobSpec { kind: JobKind::Command { program: "git".into(), args: vec!["status".into(), "-s".into()] }, ..JobSpec::shell("") };
         let a = strs(&c.args(&spec, Path::new("/w/j")).unwrap());
         assert_eq!(&a[a.len() - 3..], ["git", "status", "-s"]);
+    }
+
+    #[test]
+    fn workspace_paths_with_a_colon_are_refused() {
+        let c = cfg(Path::new("/box"));
+        let e = c.args(&JobSpec::shell("true"), Path::new("/w/a:/etc")).unwrap_err();
+        assert!(e.contains("':'"), "{e}");
+    }
+
+    #[test]
+    fn install_into_a_missing_dir_never_leaves_a_partial_directory() {
+        let d = scratch("partial");
+        let archive = d.join("bad.tar.gz");
+        // Valid gzip of something that isn't a tar, with a real hash.
+        let mut gz = flate2::write::GzEncoder::new(fs::File::create(&archive).unwrap(), flate2::Compression::fast());
+        io::Write::write_all(&mut gz, &[0xffu8; 2048]).unwrap();
+        gz.finish().unwrap();
+        let c = cfg(&d.join("missing/box")); // the directory doesn't exist yet
+        let r = install(&c, &archive, &sha_of(&archive), |_| {});
+        assert_eq!(r.is_ok(), c.rootfs().exists(), "{r:?}");
+        assert!(!c.dir.join("rootfs.partial").exists());
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
