@@ -67,6 +67,16 @@ class WeftWorkerService : Service() {
       ctx.stopService(Intent(ctx, WeftWorkerService::class.java))
     }
 
+    /** Stop sharing and forget which network this phone was lending to. */
+    fun forget(ctx: Context) {
+      stop(ctx)
+      prefs(ctx).edit()
+        .remove("coordinator")
+        .remove("token")
+        .remove("name")
+        .apply()
+    }
+
     /**
      * Relaunch the worker process so it starts with the current settings (for
      * instance once the Linux box is installed). The service stays up, so this

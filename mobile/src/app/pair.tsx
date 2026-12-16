@@ -1,7 +1,7 @@
 import { router } from "expo-router";
 import { useState } from "react";
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
-import { normalizeUrl, pair } from "../api";
+import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { normalizeUrl, pair, verify } from "../api";
 import { useStore } from "../store";
 import { useTheme } from "../theme";
 import { Button } from "../ui";
@@ -23,10 +23,19 @@ export default function Pair() {
     setError(null);
     try {
       const session = useToken ? { url: normalizeUrl(url), token: code.trim(), workerToken: code.trim() } : await pair(url, code);
-      // Make sure it works before saving it.
-      const r = await fetch(`${session.url}/api/cluster`, { headers: { Authorization: `Bearer ${session.token}` } });
-      if (!r.ok) throw new Error(r.status === 401 ? "That token was not accepted." : `Coordinator answered ${r.status}`);
-      await signIn(session);
+      if (useToken) {
+        // Nothing is spent yet, so make sure the token works before saving it.
+        await verify(session);
+        await signIn(session);
+      } else {
+        // The one-time code is spent: keep the token whatever happens next.
+        await signIn(session);
+        try {
+          await verify(session);
+        } catch (e) {
+          Alert.alert("Paired, but the check failed", e instanceof Error ? e.message : String(e));
+        }
+      }
       router.replace("/");
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
