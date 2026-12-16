@@ -4,6 +4,14 @@
 
 const $ = (s, r = document) => r.querySelector(s);
 
+// Theme before first render: saved choice, else the system's. (Lives here, not
+// inline in index.html, so the page can run under script-src 'self'.)
+(function () {
+  const t = localStorage.getItem("weft-theme");
+  const dark = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.dataset.theme = dark ? "dark" : "light";
+})();
+
 // ---------- icons (24px stroke set) ----------
 const ICONS = {
   server: '<rect x="3" y="4" width="18" height="7" rx="2"/><rect x="3" y="13" width="18" height="7" rx="2"/><path d="M7 7.5h.01M7 16.5h.01"/>',
@@ -56,8 +64,8 @@ const S = {
 };
 
 // ---------- formatting ----------
-const gb = (mb) => (mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : Math.round(mb) + " MB");
-const gbn = (mb) => (mb / 1024).toFixed(1);
+const gb = (v) => { const mb = Number(v) || 0; return mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : Math.round(mb) + " MB"; };
+const gbn = (mb) => ((Number(mb) || 0) / 1024).toFixed(1);
 function dur(ms) {
   if (ms == null || ms < 0) return "";
   const s = Math.round(ms / 1000);
@@ -180,7 +188,7 @@ function renderNav() {
     const on = S.sel?.kind === "device" && S.sel.id === d.info.device_id ? "on" : "";
     h += `<button class="nav-item ${on}" data-device="${esc(d.info.device_id)}">
       <span class="ni-icon"><span class="dot ${st === "online" ? "on" : st === "paused" ? "paused" : st === "draining" ? "drain" : ""}"></span></span>
-      <span class="ni-label">${esc(d.info.name)}</span><span class="ni-count">${d.running_jobs.length || ""}</span></button>`;
+      <span class="ni-label">${esc(d.info.name)}</span><span class="ni-count">${esc(d.running_jobs.length || "")}</span></button>`;
   }
   $("#nav").innerHTML = h;
 }
@@ -248,7 +256,7 @@ function deviceRow(d) {
       <span class="mem m-wide" title="in use · reserved by jobs · free"><i class="used" style="width:${pct(used)}%"></i><i class="resv" style="width:${pct(resv)}%"></i></span>
       <span class="w96 strong">${gbn(r.mem_available_mb)} / ${gbn(r.mem_total_mb)} GB</span>
       <span class="w52 m-mid">${Math.round(r.cpu_usage)}% cpu</span>
-      <span class="w52">${d.running_jobs.length} job${d.running_jobs.length === 1 ? "" : "s"}</span>${battery}` : `<span class="faint">${gb(r.mem_total_mb || 0)}</span><span class="w36"></span>`}
+      <span class="w52">${esc(d.running_jobs.length)} job${d.running_jobs.length === 1 ? "" : "s"}</span>${battery}` : `<span class="faint">${gb(r.mem_total_mb || 0)}</span><span class="w36"></span>`}
     </div></div>`;
 }
 
@@ -297,7 +305,7 @@ function jobRow(j) {
     <div class="r-main"><span class="r-name">${esc(j.spec.name && j.spec.kind.type !== "agent" ? j.spec.name : jobTitle(j))}</span><span class="r-ext">${esc(jobBadge(j))}</span>${sub}</div>
     <div class="r-meta">
       <span class="m-mid">${gb(j.spec.resources.mem_mb)}</span>
-      ${j.attempt > 1 ? `<span class="m-mid">try ${j.attempt}</span>` : ""}
+      ${j.attempt > 1 ? `<span class="m-mid">try ${esc(j.attempt)}</span>` : ""}
       <span class="w52 ${running ? "strong" : ""}">${time}</span>
       <span class="w72 faint">${ago(j.created_ms)}</span>
     </div></div>`;
@@ -336,14 +344,14 @@ function deviceDetail(d) {
     <div class="d-sec"><div class="d-label"><span>Memory</span><span>${gb(r.mem_available_mb)} free of ${gb(r.mem_total_mb)}</span></div>
       <div class="bar"><i style="width:${pct(used)}%;background:color-mix(in srgb,var(--text) 28%,transparent)"></i><i style="width:${pct(resv)}%;background:var(--accent)"></i></div>
       <div class="legend"><span><b style="background:color-mix(in srgb,var(--text) 28%,transparent)"></b>In use ${gb(used)}</span><span><b style="background:var(--accent)"></b>Reserved by jobs ${gb(d.reserved_mb)}</span><span><b style="background:var(--track)"></b>Schedulable ${gb(d.schedulable_mb)}</span></div></div>
-    <div class="d-sec"><div class="d-label"><span>CPU</span><span>${Math.round(r.cpu_usage)}% of ${r.cpu_cores} cores</span></div>
+    <div class="d-sec"><div class="d-label"><span>CPU</span><span>${Math.round(r.cpu_usage)}% of ${esc(r.cpu_cores)} cores</span></div>
       <svg class="graph" viewBox="0 0 300 70" preserveAspectRatio="none"><line class="grid" x1="0" x2="300" y1="35" y2="35"/><path class="spark-fill" d="${cf}"/><path class="spark-line" d="${cl}"/></svg></div>
     ${d.info.agents.length ? `<div class="d-sec"><div class="d-label"><span>Agents</span><span>${d.info.agents.length}</span></div><div class="chips">${d.info.agents.map((a) => `<span class="chip" title="${esc(a.path)}"><i></i>${esc(a.kind)}</span>`).join("")}</div></div>` : ""}
     ${jobs.length ? `<div class="d-sec"><div class="d-label"><span>Running here</span><span>${jobs.length}</span></div>${jobs.map((j) => `<div class="row" data-job="${esc(j.id)}" style="padding:0;height:34px"><span class="st blue spin">${icon("loader")}</span><div class="r-main"><span class="r-name">${esc(jobTitle(j))}</span></div><div class="r-meta">${gb(j.spec.resources.mem_mb)}</div></div>`).join("")}</div>` : ""}
     <div class="d-sec"><div class="d-label"><span>Details</span></div><div class="kv">
       <div>OS</div><div>${esc(d.info.os_version || "–")}</div>
       <div>Kept free</div><div>${gb(d.info.reserve_mb)} for the device itself</div>
-      <div>Job slots</div><div>${d.running_jobs.length} of ${d.info.max_concurrent_jobs}</div>
+      <div>Job slots</div><div>${esc(d.running_jobs.length)} of ${esc(d.info.max_concurrent_jobs)}</div>
       <div>Disk free</div><div>${r.disk_total_mb ? gb(r.disk_available_mb) + " of " + gb(r.disk_total_mb) : "–"}</div>
       <div>Battery</div><div>${r.battery ? Math.round(r.battery.percent) + "%" + (r.battery.charging ? ", charging" : "") : "–"}</div>
       <div>Backends</div><div>${esc(d.info.backends.join(", "))}</div>
@@ -368,7 +376,7 @@ function jobDetail(j) {
   return `<div class="d-scroll">
     <div class="d-head"><span class="st ${cls}" style="width:26px;height:26px">${icon(ic)}</span>
       <div style="flex:1;min-width:0"><div class="d-title">${esc(jobTitle(j))}</div>
-      <div class="d-sub">${stateLabel(j.state)}<span class="sep"></span>${esc(jobBadge(j))}<span class="sep"></span>${esc(deviceName(j.device_id))}${j.attempt > 1 ? `<span class="sep"></span>attempt ${j.attempt}` : ""}</div></div>
+      <div class="d-sub">${esc(stateLabel(j.state))}<span class="sep"></span>${esc(jobBadge(j))}<span class="sep"></span>${esc(deviceName(j.device_id))}${j.attempt > 1 ? `<span class="sep"></span>attempt ${esc(j.attempt)}` : ""}</div></div>
       <button class="sq-btn" data-action="close">${icon("x")}</button></div>
     ${j.pending_reason ? `<div class="r-warn" style="white-space:normal">${esc(j.pending_reason)}</div>` : ""}
     ${j.error ? `<div class="r-err" style="white-space:normal">${esc(j.error)}</div>` : ""}
@@ -376,13 +384,13 @@ function jobDetail(j) {
     <div class="d-sec"><div class="d-label"><span>Details</span></div><div class="kv">
       <div>Job id</div><div class="mono">${esc(j.id)}</div>
       <div>Device</div><div>${esc(deviceName(j.device_id))}</div>
-      <div>Reserved</div><div>${gb(j.spec.resources.mem_mb)}, ${j.spec.resources.cpu} cpu</div>
+      <div>Reserved</div><div>${gb(j.spec.resources.mem_mb)}, ${esc(j.spec.resources.cpu)} cpu</div>
       <div>Peak memory</div><div>${j.peak_mem_mb != null ? gb(j.peak_mem_mb) : "–"}</div>
-      <div>Exit code</div><div>${j.exit_code ?? "–"}</div>
+      <div>Exit code</div><div>${esc(j.exit_code ?? "–")}</div>
       <div>Duration</div><div>${live}</div>
       <div>Created</div><div>${when(j.created_ms)}</div>
       <div>Workspace</div><div>${esc(ws.type === "git" ? ws.url : ws.type === "path" ? ws.path : "isolated")}</div>
-      <div>Limits</div><div>${[j.spec.limits.timeout_secs ? j.spec.limits.timeout_secs + "s timeout" : "", j.spec.limits.max_mem_mb ? gb(j.spec.limits.max_mem_mb) + " max" : ""].filter(Boolean).join(", ") || "–"}</div>
+      <div>Limits</div><div>${esc([j.spec.limits.timeout_secs ? j.spec.limits.timeout_secs + "s timeout" : "", j.spec.limits.max_mem_mb ? gb(j.spec.limits.max_mem_mb) + " max" : ""].filter(Boolean).join(", ") || "–")}</div>
       ${k.type === "agent" ? `<div>Agent</div><div>${esc(k.agent)} ${esc((k.args || []).join(" "))}</div>` : ""}
     </div></div></div>
     <div class="d-foot">
@@ -398,7 +406,7 @@ async function loadLogs(id) {
   S.logs.set(id, entry);
   try {
     for (;;) {
-      const page = await api(`/api/jobs/${id}/logs?limit=5000${entry.last >= 0 ? "&after=" + entry.last : ""}`);
+      const page = await api(`/api/jobs/${encodeURIComponent(id)}/logs?limit=5000${entry.last >= 0 ? "&after=" + entry.last : ""}`);
       for (const c of page) if (c.seq > entry.last) { entry.chunks.push(c); entry.last = c.seq; }
       if (page.length < 5000) break;
     }
@@ -517,15 +525,15 @@ async function pairDialog(role = "worker") {
     const { code, expires_ms } = await api("/api/pair/code", { method: "POST", body: JSON.stringify({ role }) });
     const host = location.host;
     if (role === "client") {
-      openDialog(`<h2>Pair a phone or controller</h2><p class="lede">Enter this one-time code in the Weft phone app, or run <code>weft pair --url http://${esc(host)} ${code}</code>. It can submit and watch jobs but cannot add or manage devices. It works for ten minutes, until ${new Date(expires_ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</p>
-        <div class="code-big">${code.slice(0, 3)} ${code.slice(3)}</div>
+      openDialog(`<h2>Pair a phone or controller</h2><p class="lede">Enter this one-time code in the Weft phone app, or run <code>weft pair --url http://${esc(host)} ${esc(code)}</code>. It can submit and watch jobs but cannot add or manage devices. It works for ten minutes, until ${new Date(expires_ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</p>
+        <div class="code-big">${esc(code.slice(0, 3))} ${esc(code.slice(3))}</div>
         <div class="actions"><button class="btn" data-action="pair">Add a device instead</button><button class="btn primary" data-action="dismiss">Done</button></div>`);
       return;
     }
     openDialog(`<h2>Add a device</h2><p class="lede">Run a worker on the new device with this one-time code. It works for ten minutes, until ${new Date(expires_ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</p>
-      <div class="code-big">${code.slice(0, 3)} ${code.slice(3)}</div>
-      <div class="field"><label>Laptop or desktop (Linux, macOS, Windows)</label><code class="codeline">weft-worker --coordinator ${esc(host)} --pair ${code}</code></div>
-      <div class="field"><label>Android phone, in Termux</label><code class="codeline">termux-wake-lock; ./weft-worker --coordinator ${esc(host)} --pair ${code} --min-battery 30</code></div>
+      <div class="code-big">${esc(code.slice(0, 3))} ${esc(code.slice(3))}</div>
+      <div class="field"><label>Laptop or desktop (Linux, macOS, Windows)</label><code class="codeline">weft-worker --coordinator ${esc(host)} --pair ${esc(code)}</code></div>
+      <div class="field"><label>Android phone, in Termux</label><code class="codeline">termux-wake-lock; ./weft-worker --coordinator ${esc(host)} --pair ${esc(code)} --min-battery 30</code></div>
       <p class="hint">Controlling jobs from a phone instead? <button class="ghost-btn" data-action="pair-client">Get a controller code</button></p>
       <p class="hint">On the same Wi-Fi you can leave out <code>--coordinator</code>: the worker finds this coordinator by itself. Across networks, use its Tailscale address.</p>
       <div class="actions"><button class="btn primary" data-action="dismiss">Done</button></div>`);
@@ -598,14 +606,14 @@ document.addEventListener("click", async (e) => {
     else if (a === "pair-client") pairDialog("client");
     else if (a === "drain") {
       const d = S.devices.get(S.sel.id);
-      const v = await api(`/api/devices/${d.info.device_id}/drain`, { method: "POST", body: JSON.stringify({ drain: !d.draining }) });
+      const v = await api(`/api/devices/${encodeURIComponent(d.info.device_id)}/drain`, { method: "POST", body: JSON.stringify({ drain: !d.draining }) });
       S.devices.set(v.info.device_id, v); render();
       toast(v.draining ? `${v.info.name} will take no new work` : `${v.info.name} is taking work again`);
     } else if (a === "cancel") {
-      const j = await api(`/api/jobs/${S.sel.id}/cancel`, { method: "POST", body: "{}" });
+      const j = await api(`/api/jobs/${encodeURIComponent(S.sel.id)}/cancel`, { method: "POST", body: "{}" });
       S.jobs.set(j.id, j); render();
     } else if (a === "pause" || a === "resume") {
-      const j = await api(`/api/jobs/${S.sel.id}/${a}`, { method: "POST", body: "{}" });
+      const j = await api(`/api/jobs/${encodeURIComponent(S.sel.id)}/${a}`, { method: "POST", body: "{}" });
       S.jobs.set(j.id, j); render();
       toast(a === "pause" ? "Pausing… the job keeps its memory and frees its CPU" : "Resuming…");
     } else if (a === "rerun") {
