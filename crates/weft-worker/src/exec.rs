@@ -348,25 +348,62 @@ async fn prepare_workspace(job_id: &str, spec: &JobSpec, ctx: &ExecCtx, em: &Emi
     tokio::fs::create_dir_all(&ws).await.map_err(|e| format!("cannot create {}: {e}", ws.display()))?;
 
     if let WorkspaceSpec::Git { url, rev } = &spec.workspace {
+        let (clone, checkout) = git_args(url, rev.as_deref())?;
         em.emit(Stream::System, format!("cloning {url}\n"));
-        let mut args = vec!["clone".to_string(), "--quiet".into()];
-        if rev.is_none() {
-            args.extend(["--depth".into(), "1".into()]);
-        }
-        args.extend([url.clone(), ".".into()]);
-        git(&ws, &args).await?;
-        if let Some(rev) = rev {
-            git(&ws, &["checkout".into(), "--quiet".into(), rev.clone()]).await?;
+        git(&ws, &clone).await?;
+        if let Some(checkout) = checkout {
+            git(&ws, &checkout).await?;
         }
     }
     Ok(ws)
 }
 
+/// How long one git operation may take before it is abandoned.
+const GIT_TIMEOUT: Duration = Duration::from_secs(10 * 60);
+
+/// The `git clone` (and optional `git checkout`) arguments for a job's
+/// repository. Values from the job spec never become options: they may not
+/// start with `-`, and `--` ends option parsing before them.
+fn git_args(url: &str, rev: Option<&str>) -> Result<(Vec<String>, Option<Vec<String>>), String> {
+    let bad = |v: &str| v.is_empty() || v.starts_with('-') || v.contains(['\0', '\n']);
+    if bad(url) {
+        return Err(format!("refusing git url {url:?}"));
+    }
+    if let Some(r) = rev
+        && bad(r)
+    {
+        return Err(format!("refusing git revision {r:?}"));
+    }
+    let mut clone: Vec<String> = vec!["clone".into(), "--quiet".into()];
+    if rev.is_none() {
+        clone.extend(["--depth".into(), "1".into()]);
+    }
+    clone.extend(["--".into(), url.into(), ".".into()]);
+    // `--` after the revision makes git read it as a revision, never a path.
+    let checkout = rev.map(|r| vec!["checkout".to_string(), "--quiet".into(), r.into(), "--".into()]);
+    Ok((clone, checkout))
+}
+
+/// Only these transports may be used by git, including for submodules. A
+/// whitelist (rather than blocking `ext::` and `fd::`) means transports we
+/// don't know about are refused too; `ext::` runs arbitrary commands.
+const GIT_ALLOWED_PROTOCOLS: &str = "https:http:ssh:git:file";
+
 async fn git(dir: &Path, args: &[String]) -> Result<(), String> {
     let mut c = tokio::process::Command::new("git");
-    c.args(args).current_dir(dir).stdin(Stdio::null());
+    c.args(args)
+        .current_dir(dir)
+        .stdin(Stdio::null())
+        .env("GIT_ALLOW_PROTOCOL", GIT_ALLOWED_PROTOCOLS)
+        // A private repository fails instead of waiting for a password.
+        .env("GIT_TERMINAL_PROMPT", "0")
+        .env("GCM_INTERACTIVE", "never")
+        .kill_on_drop(true);
     platform::prepare(&mut c);
-    let out = c.output().await.map_err(|e| format!("git is not available: {e}"))?;
+    let out = match tokio::time::timeout(GIT_TIMEOUT, c.output()).await {
+        Ok(r) => r.map_err(|e| format!("git is not available: {e}"))?,
+        Err(_) => return Err(format!("git {} timed out after {} minutes", args[0], GIT_TIMEOUT.as_secs() / 60)),
+    };
     if out.status.success() {
         Ok(())
     } else {
@@ -498,6 +535,22 @@ mod tests {
         }
         assert_eq!(envs["WEFT_TOKEN"].as_deref(), Some("job-own"));
         assert_eq!(envs["WEFT_JOB_ID"].as_deref(), Some("j"));
+    }
+
+    #[test]
+    fn git_arguments_cannot_be_read_as_options() {
+        let (clone, checkout) = git_args("https://h/r.git", Some("v1")).unwrap();
+        assert_eq!(clone, ["clone", "--quiet", "--", "https://h/r.git", "."]);
+        assert_eq!(checkout.unwrap(), ["checkout", "--quiet", "v1", "--"]);
+        let (clone, checkout) = git_args("https://h/r.git", None).unwrap();
+        assert_eq!(clone, ["clone", "--quiet", "--depth", "1", "--", "https://h/r.git", "."]);
+        assert!(checkout.is_none());
+        for url in ["--upload-pack=evil", "-x", "", "a\nb"] {
+            assert!(git_args(url, None).is_err(), "{url:?}");
+        }
+        for rev in ["--orphan", "-b", "", "x\0y"] {
+            assert!(git_args("https://h/r", Some(rev)).is_err(), "{rev:?}");
+        }
     }
 
     #[test]
