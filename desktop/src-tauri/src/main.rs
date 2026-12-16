@@ -33,11 +33,20 @@ fn err(e: impl std::fmt::Display) -> String {
 
 /// Open a page of Weft's own repository (downloads, docs) in the browser.
 /// Nothing else: the window must not become a way to launch arbitrary URLs.
+const REPO: &str = "https://github.com/FirePheonix/agent-distib-compute";
+
+fn allowed_url(url: &str) -> bool {
+    let ok = url == REPO || url.strip_prefix(REPO).is_some_and(|rest| rest.starts_with('/'));
+    if !ok || url.chars().any(|c| c.is_whitespace() || c.is_control() || matches!(c, '"' | '&' | '^' | '\\' | '<' | '>' | '|' | '`')) {
+        return false;
+    }
+    let rest = url[REPO.len()..].to_ascii_lowercase();
+    !(rest.contains("..") || rest.contains("%2e") || rest.contains("%2f") || rest.contains("%5c") || rest.contains("//"))
+}
+
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
-    const REPO: &str = "https://github.com/FirePheonix/agent-distib-compute";
-    let ok = url == REPO || url.strip_prefix(REPO).is_some_and(|rest| rest.starts_with('/'));
-    if !ok || url.chars().any(|c| c.is_whitespace() || c == '"' || c == '&' || c == '^') {
+    if !allowed_url(&url) {
         return Err("only links to Weft's repository can be opened".into());
     }
     #[cfg(windows)]
@@ -201,7 +210,9 @@ fn main() {
             let dir = app.path().app_data_dir()?;
             let rt: Shared = Arc::new(Runtime::new(dir));
             app.manage(rt.clone());
-            build_tray(app.handle(), rt.clone())?;
+            if let Err(e) = build_tray(app.handle(), rt.clone()) {
+                tracing::warn!(error = %e, "could not create the tray icon; continuing without it");
+            }
             // Pick up where we left off: host or rejoin, and share again.
             let paused = {
                 let rt = rt.clone();
@@ -239,4 +250,24 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("error while running Weft");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::allowed_url;
+
+    #[test]
+    fn only_repo_links_open() {
+        let r = "https://github.com/FirePheonix/agent-distib-compute";
+        assert!(allowed_url(r));
+        assert!(allowed_url(&format!("{r}/releases/latest")));
+        assert!(allowed_url(&format!("{r}/blob/main/a.md#x")));
+        assert!(!allowed_url(&format!("{r}-evil")));
+        assert!(!allowed_url(&format!("{r}/../../other/repo")));
+        assert!(!allowed_url(&format!("{r}/%2e%2E/x")));
+        assert!(!allowed_url(&format!("{r}/%2F")));
+        assert!(!allowed_url(&format!("{r}/a\\b")));
+        assert!(!allowed_url(&format!("{r}//x")));
+        assert!(!allowed_url("file:///c:/x"));
+    }
 }
