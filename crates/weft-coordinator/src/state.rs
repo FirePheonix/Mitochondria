@@ -955,18 +955,31 @@ fn active_on(inner: &Inner, device_id: &str) -> Vec<ActiveJob> {
         .jobs
         .values()
         .filter(|e| e.job.state.is_active() && e.job.device_id.as_deref() == Some(device_id))
-        .map(|e| ActiveJob {
-            mem_mb: e.job.spec.resources.mem_mb,
-            // A paused job keeps its memory but uses no CPU.
-            cpu: if e.job.state == JobState::Paused { 0.0 } else { e.job.spec.resources.cpu },
-            disk_mb: e.job.spec.resources.disk_mb,
-            placed_ms: e.placed_ms,
-        })
+        .map(active_job)
         .collect()
 }
 
+fn active_job(e: &JobEntry) -> ActiveJob {
+    ActiveJob {
+        mem_mb: e.job.spec.resources.mem_mb,
+        // A paused job keeps its memory but uses no CPU.
+        cpu: if e.job.state == JobState::Paused { 0.0 } else { e.job.spec.resources.cpu },
+        disk_mb: e.job.spec.resources.disk_mb,
+        placed_ms: e.placed_ms,
+    }
+}
+
+/// Every device as a placement candidate, in device-id order so that exact
+/// ties always go the same way.
 fn candidates(inner: &Inner) -> Vec<Candidate<'_>> {
-    inner
+    // One pass over the jobs, not one per device.
+    let mut active: HashMap<&str, Vec<ActiveJob>> = HashMap::new();
+    for e in inner.jobs.values().filter(|e| e.job.state.is_active()) {
+        if let Some(d) = e.job.device_id.as_deref() {
+            active.entry(d).or_default().push(active_job(e));
+        }
+    }
+    let mut out: Vec<Candidate<'_>> = inner
         .devices
         .values()
         .map(|d| Candidate {
@@ -974,9 +987,11 @@ fn candidates(inner: &Inner) -> Vec<Candidate<'_>> {
             resources: &d.resources,
             online: d.conn.is_some(),
             draining: d.draining,
-            active: active_on(inner, &d.info.device_id),
+            active: active.remove(d.info.device_id.as_str()).unwrap_or_default(),
         })
-        .collect()
+        .collect();
+    out.sort_by(|a, b| a.info.device_id.cmp(&b.info.device_id));
+    out
 }
 
 fn view(inner: &Inner, d: &DeviceEntry) -> DeviceView {
