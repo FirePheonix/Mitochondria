@@ -311,7 +311,7 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
             mcp::serve(c.clone()).await?;
             Ok(0)
         }
-        Cmd::Monitor(m) => monitor_cmd::run(&c, m).await,
+        Cmd::Monitor(m) => monitor_cmd::run(c, m).await,
         Cmd::Login { .. } | Cmd::Pair { .. } => unreachable!(),
     }
 }

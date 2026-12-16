@@ -104,10 +104,11 @@ impl Acc {
         } else if is_failure(j.state) {
             self.failed += 1;
         }
-        if let (Some(s), Some(f)) = (j.started_ms, j.finished_ms) {
-            if j.state.is_terminal() && f >= s {
-                self.durations.push(f - s);
-            }
+        if let (Some(s), Some(f)) = (j.started_ms, j.finished_ms)
+            && j.state.is_terminal()
+            && f >= s
+        {
+            self.durations.push(f - s);
         }
         if let Some(s) = j.started_ms {
             self.waits.push((s - j.created_ms).max(0));

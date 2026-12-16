@@ -197,17 +197,17 @@ impl Engine {
         self.outages.retain(|k, _| live.contains(k.as_str()));
         for d in devices {
             if d.online {
-                if let Some(o) = self.outages.remove(&d.id) {
-                    if o.alerted {
-                        let mut a = Alert::new(
-                            AlertKind::DeviceRecovered,
-                            format!("Device back online: {}", d.name),
-                            format!("{} is online again after {}.", d.name, human_secs((now_ms - o.since_ms) / 1000)),
-                            now_ms,
-                        );
-                        a.device = Some(d.name.clone());
-                        out.push(a);
-                    }
+                if let Some(o) = self.outages.remove(&d.id)
+                    && o.alerted
+                {
+                    let mut a = Alert::new(
+                        AlertKind::DeviceRecovered,
+                        format!("Device back online: {}", d.name),
+                        format!("{} is online again after {}.", d.name, human_secs((now_ms - o.since_ms) / 1000)),
+                        now_ms,
+                    );
+                    a.device = Some(d.name.clone());
+                    out.push(a);
                 }
                 continue;
             }
