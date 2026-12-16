@@ -627,10 +627,10 @@ impl Worker {
             Ok(Some(Ok(Message::Text(t)))) => match serde_json::from_str::<CoordMsg>(&t) {
                 Ok(CoordMsg::Welcome { heartbeat_ms, .. }) => {
                     self.heartbeat = Duration::from_millis(heartbeat_ms.clamp(250, 60_000));
-                    if let Some(addr) = self.cfg.coordinator.clone() {
-                        if let Err(e) = save_pin(&self.cfg.data_dir.join("coordinator"), &addr) {
-                            warn!(error = %e, "could not save the coordinator address");
-                        }
+                    if let Some(addr) = self.cfg.coordinator.clone()
+                        && let Err(e) = save_pin(&self.cfg.data_dir.join("coordinator"), &addr)
+                    {
+                        warn!(error = %e, "could not save the coordinator address");
                     }
                 }
                 Ok(CoordMsg::Refused { reason }) => {
