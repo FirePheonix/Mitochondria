@@ -419,6 +419,14 @@ pub fn container_name(job_id: &str) -> String {
     format!("weft-{}", if valid_job_id(job_id) { job_id.to_string() } else { sanitize_job_id(job_id) })
 }
 
+/// Can `path` be mounted with `-v {path}:/workspace`? A ':' after an optional
+/// Windows drive letter would be read as the mount's target or options.
+pub fn docker_mountable(path: &str) -> bool {
+    let b = path.as_bytes();
+    let rest = if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' { &path[2..] } else { path };
+    !rest.contains(':')
+}
+
 /// `docker run` arguments for a containerised job.
 pub fn docker_args(job_id: &str, spec: &JobSpec, ws: &Path) -> Vec<String> {
     let mut a = vec![
@@ -579,5 +587,14 @@ mod tests {
         let joined = a.join(" ");
         assert!(joined.starts_with("run --rm --name weft-abc -v /w/abc:/workspace -w /workspace --memory 1024m"));
         assert!(joined.ends_with("-e A=1 rust:1 sh -c make test"));
+    }
+
+    #[test]
+    fn docker_mounts_refuse_extra_colons() {
+        assert!(docker_mountable("/home/me/proj"));
+        assert!(docker_mountable(r"C:\Users\me\proj"));
+        assert!(!docker_mountable("/tmp/x:/etc:ro"));
+        assert!(!docker_mountable(r"C:\x:/root"));
+        assert!(!docker_mountable("x:y:z"));
     }
 }
