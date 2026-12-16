@@ -398,7 +398,7 @@ async fn logs_after_a_huge_sequence_number_returns_nothing() {
 
 // 10c. Resource requests that make no sense are refused up front.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "bug: state.rs validate() accepts negative resources.cpu; scheduler then subtracts it from committed_cpu so a device can be oversubscribed without bound"]
+
 async fn negative_cpu_requests_are_rejected() {
     let k = cluster(30_000).await;
     let body = br#"{"kind":{"type":"shell","script":"echo"},"resources":{"mem_mb":10,"cpu":-100}}"#;

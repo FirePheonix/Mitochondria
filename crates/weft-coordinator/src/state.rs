@@ -877,6 +877,11 @@ impl Coordinator {
     }
 }
 
+const MAX_CPU: f32 = 1024.0;
+const MAX_MEM_MB: u64 = 16 * 1024 * 1024; // 16 TiB
+const MAX_DISK_MB: u64 = 1024 * 1024 * 1024; // 1 PiB
+const MAX_RETRIES: u32 = 10;
+
 fn validate(spec: &JobSpec) -> Result<()> {
     match &spec.kind {
         JobKind::Command { program, .. } if program.trim().is_empty() => bail!("command program is empty"),
@@ -889,8 +894,27 @@ fn validate(spec: &JobSpec) -> Result<()> {
     if spec.backend == BackendKind::Docker && spec.image.as_deref().is_none_or(|i| i.trim().is_empty()) {
         bail!("docker jobs need an image");
     }
-    if spec.resources.mem_mb == 0 {
+    let r = &spec.resources;
+    if r.mem_mb == 0 {
         bail!("resources.mem_mb must be at least 1");
+    }
+    // Bounds keep the scheduler's sums far from overflow and its comparisons
+    // meaningful: a negative or NaN cpu would otherwise always "fit" and lower
+    // the device's committed CPU for every job after it.
+    if !(r.cpu.is_finite() && r.cpu > 0.0 && r.cpu <= MAX_CPU) {
+        bail!("resources.cpu must be a number above 0 and at most {MAX_CPU}");
+    }
+    if r.mem_mb > MAX_MEM_MB {
+        bail!("resources.mem_mb is larger than any device ({MAX_MEM_MB} MB at most)");
+    }
+    if r.disk_mb > MAX_DISK_MB {
+        bail!("resources.disk_mb is larger than any device ({MAX_DISK_MB} MB at most)");
+    }
+    if spec.limits.max_mem_mb.is_some_and(|m| m == 0 || m > MAX_MEM_MB) {
+        bail!("limits.max_mem_mb must be between 1 and {MAX_MEM_MB}");
+    }
+    if spec.max_retries > MAX_RETRIES {
+        bail!("max_retries is at most {MAX_RETRIES}");
     }
     Ok(())
 }
