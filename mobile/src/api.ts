@@ -39,16 +39,50 @@ export async function saveSession(s: Session | null) {
   else await SecureStore.deleteItemAsync(KEY);
 }
 
+const TIMEOUT_MS = 15_000;
+
+/** fetch with a timeout; a stalled coordinator becomes an error, not a hang. */
+export async function fetchT(url: string, init: RequestInit = {}, ms = TIMEOUT_MS): Promise<Response> {
+  const ctl = new AbortController();
+  const timer = setTimeout(() => ctl.abort(), ms);
+  try {
+    return await fetch(url, { ...init, signal: ctl.signal });
+  } catch (e) {
+    if (ctl.signal.aborted) throw new Error(`No answer from ${url.split("/api")[0]} after ${ms / 1000}s`);
+    throw e;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/** Read a response as JSON; a non-JSON body (e.g. an HTML error page) yields null. */
+async function readJson(r: Response): Promise<any> {
+  const text = await r.text();
+  if (!text) return null;
+  try { return JSON.parse(text); } catch { return null; }
+}
+
+function failure(r: Response, body: any, what: string): Error {
+  return new Error(body?.error ?? `${what} failed: ${r.status}${r.statusText ? ` ${r.statusText}` : ""}`);
+}
+
+/** Check that a session works against the coordinator. */
+export async function verify(s: Session): Promise<void> {
+  const r = await fetchT(`${s.url}/api/cluster`, { headers: { Authorization: `Bearer ${s.token}` } });
+  if (!r.ok) throw new Error(r.status === 401 ? "That token was not accepted." : `Coordinator answered ${r.status}${r.statusText ? ` ${r.statusText}` : ""}`);
+}
+
 /** Trade a 6-digit pairing code for a token. */
 export async function pair(url: string, code: string): Promise<Session> {
   const base = normalizeUrl(url);
-  const r = await fetch(`${base}/api/pair`, {
+  const r = await fetchT(`${base}/api/pair`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ code: code.replace(/\s/g, ""), client_name: "Weft phone app" }),
   });
-  const body = await r.json().catch(() => ({}));
-  if (!r.ok) throw new Error(body.error ?? `pairing failed (${r.status})`);
+  const body = (await readJson(r)) ?? {};
+  if (!r.ok) throw failure(r, body, "pairing");
+  if (typeof body.token !== "string") throw new Error("That address did not answer like a Weft coordinator.");
   if (body.role === "worker") {
     throw new Error("That code is for a worker. On your computer choose Add a device, then Weft app (laptop or phone).");
   }
@@ -60,13 +94,12 @@ export class Api {
   constructor(public s: Session) {}
 
   private async req<T>(path: string, init: RequestInit = {}): Promise<T> {
-    const r = await fetch(this.s.url + path, {
+    const r = await fetchT(this.s.url + path, {
       ...init,
       headers: { "Content-Type": "application/json", Authorization: `Bearer ${this.s.token}` },
     });
-    const text = await r.text();
-    const body = text ? JSON.parse(text) : null;
-    if (!r.ok) throw new Error(body?.error ?? `${r.status}`);
+    const body = await readJson(r);
+    if (!r.ok) throw failure(r, body, "request");
     return body as T;
   }
 

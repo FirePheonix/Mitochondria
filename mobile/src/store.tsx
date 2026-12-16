@@ -43,9 +43,16 @@ export function WeftProvider({ children }: { children: ReactNode }) {
     loadSession().catch(() => null).then((s) => { setSession(s); setReady(true); });
   }, []);
 
+  // Bumped on sign-out and on every new session, so a refresh that was already
+  // in flight cannot repopulate state afterwards.
+  const generation = useRef(0);
+  useEffect(() => { generation.current += 1; }, [api]);
+
   const refresh = useCallback(async () => {
     if (!api) return;
+    const gen = generation.current;
     const [d, j] = await Promise.all([api.devices(), api.jobs()]);
+    if (gen !== generation.current) return;
     setDevices(new Map(d.map((x) => [x.info.device_id, x])));
     setJobs(new Map(j.map((x) => [x.id, x])));
   }, [api]);
@@ -71,6 +78,7 @@ export function WeftProvider({ children }: { children: ReactNode }) {
   const signIn = useCallback(async (s: Session) => { await saveSession(s); setSession(s); }, []);
   const signOut = useCallback(async () => {
     try { WeftWorker?.forget(); } catch { /* not Android */ }
+    generation.current += 1;
     await saveSession(null);
     setSession(null);
     setDevices(new Map());
