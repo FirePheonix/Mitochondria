@@ -68,11 +68,14 @@ pub struct Snapshot {
     pub sharing: Sharing,
     pub machine: Machine,
     pub error: Option<String>,
+    /// Non-fatal notice, e.g. the saved port was busy so this session uses another.
+    pub warning: Option<String>,
     pub version: &'static str,
 }
 
 struct Hosted {
     port: u16,
+    stop: Option<tokio::sync::oneshot::Sender<()>>,
     server: JoinHandle<()>,
     beacon: JoinHandle<()>,
 }
@@ -83,6 +86,7 @@ struct Inner {
     worker: Option<WorkerHandle>,
     hosted: Option<Hosted>,
     error: Option<String>,
+    warning: Option<String>,
 }
 
 pub struct Runtime {
@@ -90,15 +94,14 @@ pub struct Runtime {
     http: reqwest::Client,
     machine: Machine,
     inner: Mutex<Inner>,
+    /// Serialises host/join/leave/shutdown so a slow stop never holds `inner`.
+    lifecycle: Mutex<()>,
 }
 
 impl Runtime {
     pub fn new(dir: PathBuf) -> Runtime {
         let _ = std::fs::create_dir_all(&dir);
-        let saved = std::fs::read_to_string(dir.join("app.json"))
-            .ok()
-            .and_then(|s| serde_json::from_str::<Saved>(&s).ok())
-            .unwrap_or_default();
+        let saved = load_saved(&dir);
         let worker_dir = dir.join("worker");
         let mut probe = Probe::new(&worker_dir, Simulation::default());
         let r = probe.resources(0, &WorkerConfig::new(worker_dir.clone()).policy);
@@ -110,11 +113,12 @@ impl Runtime {
             disk_total_mb: r.disk_total_mb,
         };
         let http = reqwest::Client::builder().timeout(Duration::from_secs(15)).build().expect("http client");
-        Runtime { dir, http, machine, inner: Mutex::new(Inner { saved, ..Default::default() }) }
+        Runtime { dir, http, machine, inner: Mutex::new(Inner { saved, ..Default::default() }), lifecycle: Mutex::new(()) }
     }
 
     /// Start whatever was running last time. Returns whether sharing is paused.
     pub async fn resume(self: &Arc<Self>) -> bool {
+        let _op = self.lifecycle.lock().await;
         let mut g = self.inner.lock().await;
         if g.saved.mode.is_some()
             && let Err(e) = self.start(&mut g).await
@@ -141,18 +145,21 @@ impl Runtime {
             sharing: s.sharing.clone(),
             machine: self.machine.clone(),
             error: g.error.clone(),
+            warning: g.warning.clone(),
             version: env!("CARGO_PKG_VERSION"),
         }
     }
 
     /// Make this computer the network's coordinator.
     pub async fn host(&self, name: Option<String>) -> Result<()> {
+        let _op = self.lifecycle.lock().await;
+        self.stop_all().await;
         let mut g = self.inner.lock().await;
-        self.stop_all(&mut g).await;
         let sharing = g.saved.sharing.clone();
         let port = g.saved.port;
         g.saved = Saved { mode: Some(Mode::Host), name: clean(name), sharing, port, ..Default::default() };
         g.error = None;
+        g.warning = None;
         let r = self.start(&mut g).await;
         self.save(&g.saved);
         r
@@ -187,9 +194,11 @@ impl Runtime {
             Role::Client => (Some(p.token), p.worker_token),
         };
 
+        let _op = self.lifecycle.lock().await;
+        self.stop_all().await;
         let mut g = self.inner.lock().await;
-        self.stop_all(&mut g).await;
         let sharing = g.saved.sharing.clone();
+        g.warning = None;
         g.saved = Saved {
             mode: Some(Mode::Join),
             url: Some(url),
@@ -208,11 +217,13 @@ impl Runtime {
 
     /// Stop sharing and forget the network.
     pub async fn leave(&self) -> Result<()> {
+        let _op = self.lifecycle.lock().await;
+        self.stop_all().await;
         let mut g = self.inner.lock().await;
-        self.stop_all(&mut g).await;
         let sharing = g.saved.sharing.clone();
         g.saved = Saved { sharing, ..Default::default() };
         g.error = None;
+        g.warning = None;
         self.save(&g.saved);
         Ok(())
     }
@@ -228,8 +239,8 @@ impl Runtime {
     }
 
     pub async fn shutdown(&self) {
-        let mut g = self.inner.lock().await;
-        self.stop_all(&mut g).await;
+        let _op = self.lifecycle.lock().await;
+        self.stop_all().await;
     }
 
     /// Forward a call to the coordinator's API with this app's token.
@@ -241,10 +252,7 @@ impl Runtime {
                 _ => bail!("not connected to a Weft network"),
             }
         };
-        if !path.starts_with("/api/") {
-            bail!("only /api/ paths");
-        }
-        let m = reqwest::Method::from_bytes(method.to_uppercase().as_bytes())?;
+        let m = validate_api_call(method, path)?;
         let mut req = self.http.request(m, format!("{url}{path}")).bearer_auth(token);
         if let Some(b) = body {
             req = req.json(&b);
@@ -287,28 +295,52 @@ impl Runtime {
         };
         let c = weft_coordinator::Coordinator::new(config)?;
         let want = g.saved.port.unwrap_or(DEFAULT_PORT);
-        let listener = match tokio::net::TcpListener::bind(("0.0.0.0", want)).await {
-            Ok(l) => l,
-            Err(e) => {
-                warn!(port = want, error = %e, "port busy; using another");
-                tokio::net::TcpListener::bind(("0.0.0.0", 0)).await?
+        let mut listener = None;
+        for attempt in 0..10 {
+            match tokio::net::TcpListener::bind(("0.0.0.0", want)).await {
+                Ok(l) => {
+                    listener = Some(l);
+                    break;
+                }
+                Err(e) => {
+                    if attempt == 9 {
+                        warn!(port = want, error = %e, "port busy");
+                    } else {
+                        tokio::time::sleep(Duration::from_millis(200)).await;
+                    }
+                }
+            }
+        }
+        let (listener, persist_port) = match listener {
+            Some(l) => (l, true),
+            None => {
+                g.warning = Some(format!(
+                    "Port {want} is in use, so this session uses another port. Other devices set up for {want} will not find this computer until it is free."
+                ));
+                (tokio::net::TcpListener::bind(("0.0.0.0", 0)).await?, false)
             }
         };
         let port = listener.local_addr()?.port();
-        g.saved.port = Some(port);
+        if persist_port {
+            g.saved.port = Some(port);
+        }
         g.saved.url = Some(format!("http://127.0.0.1:{port}"));
         g.saved.token = Some(c.admin_token().to_string());
         g.saved.role = Some(Role::Admin);
         g.saved.worker_token = g.saved.token.clone();
+        let (stop, stop_rx) = tokio::sync::oneshot::channel::<()>();
         let server = tokio::spawn(async move {
-            if let Err(e) = weft_coordinator::serve(c, listener).await {
+            let shutdown = async {
+                let _ = stop_rx.await;
+            };
+            if let Err(e) = weft_coordinator::serve_until(c, listener, shutdown).await {
                 warn!(error = %e, "coordinator stopped");
             }
         });
         let name = g.saved.name.clone().unwrap_or_else(|| self.machine.hostname.clone());
         let beacon = tokio::spawn(weft_coordinator::discovery::announce(port, name));
         info!(port, "hosting a Weft network");
-        Ok(Hosted { port, server, beacon })
+        Ok(Hosted { port, stop: Some(stop), server, beacon })
     }
 
     fn start_worker(&self, saved: &Saved, coordinator: String, token: String) -> WorkerHandle {
@@ -320,14 +352,26 @@ impl Runtime {
         weft_worker::spawn(cfg)
     }
 
-    async fn stop_all(&self, g: &mut Inner) {
-        if let Some(w) = g.worker.take() {
+    /// Stop the worker and coordinator. Takes them out under the lock, then
+    /// waits without holding it so `snapshot` keeps answering.
+    async fn stop_all(&self) {
+        let (worker, hosted) = {
+            let mut g = self.inner.lock().await;
+            (g.worker.take(), g.hosted.take())
+        };
+        if let Some(w) = worker {
             let _ = w.ctl.send(Control::Shutdown);
             let _ = tokio::time::timeout(Duration::from_secs(10), w.task).await;
         }
-        if let Some(h) = g.hosted.take() {
-            h.server.abort();
+        if let Some(mut h) = hosted {
             h.beacon.abort();
+            if let Some(stop) = h.stop.take() {
+                let _ = stop.send(());
+            }
+            if tokio::time::timeout(Duration::from_secs(10), &mut h.server).await.is_err() {
+                warn!("coordinator did not stop in time");
+                h.server.abort();
+            }
         }
     }
 
@@ -339,14 +383,69 @@ impl Runtime {
     }
 }
 
+/// Write `text` to `path` through a temp file in the same directory and a
+/// rename, so a crash never leaves half a file. Created 0600 on Unix.
 fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
-    std::fs::write(path, text)?;
-    #[cfg(unix)]
+    use std::io::Write;
+    let mut tmp = path.as_os_str().to_owned();
+    tmp.push(".tmp");
+    let tmp = PathBuf::from(tmp);
     {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        let mut opts = std::fs::OpenOptions::new();
+        opts.write(true).create(true).truncate(true);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            opts.mode(0o600);
+        }
+        let mut f = opts.open(&tmp)?;
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            f.set_permissions(std::fs::Permissions::from_mode(0o600))?;
+        }
+        f.write_all(text.as_bytes())?;
+        f.sync_all()?;
     }
-    Ok(())
+    std::fs::rename(&tmp, path)
+}
+
+/// Read `app.json`. A file that does not parse is moved aside (not lost) and
+/// defaults are used.
+fn load_saved(dir: &Path) -> Saved {
+    let path = dir.join("app.json");
+    let Ok(text) = std::fs::read_to_string(&path) else { return Saved::default() };
+    match serde_json::from_str::<Saved>(&text) {
+        Ok(s) => s,
+        Err(e) => {
+            let ts = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+            let bad = dir.join(corrupt_name(ts));
+            match std::fs::rename(&path, &bad) {
+                Ok(()) => warn!(error = %e, backup = %bad.display(), "app.json was unreadable; kept a copy and started fresh"),
+                Err(re) => warn!(error = %e, rename_error = %re, "app.json was unreadable and could not be set aside"),
+            }
+            Saved::default()
+        }
+    }
+}
+
+fn corrupt_name(unix_secs: u64) -> String {
+    format!("app.json.corrupt-{unix_secs}")
+}
+
+/// Only plain `/api/...` paths and ordinary methods may be forwarded.
+fn validate_api_call(method: &str, path: &str) -> Result<reqwest::Method> {
+    if !path.starts_with("/api/") {
+        bail!("only /api/ paths");
+    }
+    if path.contains("..") || path.contains("//") || path.contains('\\') || path.contains('#') || path.chars().any(|c| c.is_control()) {
+        bail!("that path is not allowed");
+    }
+    let m = method.trim().to_uppercase();
+    match m.as_str() {
+        "GET" | "POST" | "DELETE" | "PATCH" | "PUT" => Ok(reqwest::Method::from_bytes(m.as_bytes())?),
+        _ => bail!("method not allowed"),
+    }
 }
 
 fn clean(s: Option<String>) -> Option<String> {
@@ -410,6 +509,34 @@ mod tests {
         assert_eq!(again.snapshot().await.mode, Some(Mode::Join));
         rt.leave().await.unwrap();
         assert_eq!(rt.snapshot().await.mode, None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn api_calls_are_validated() {
+        assert!(validate_api_call("get", "/api/jobs?state=running&limit=5").is_ok());
+        assert!(validate_api_call("DELETE", "/api/devices/abc").is_ok());
+        for bad in ["/x", "/api/../x", "/api/a//b", "/api\\x", "/api/a#b", "/api/a\nb"] {
+            assert!(validate_api_call("GET", bad).is_err(), "{bad}");
+        }
+        assert!(validate_api_call("TRACE", "/api/jobs").is_err());
+        assert!(validate_api_call("CONNECT", "/api/jobs").is_err());
+    }
+
+    #[test]
+    fn corrupt_settings_are_kept() {
+        assert_eq!(corrupt_name(42), "app.json.corrupt-42");
+        let dir = std::env::temp_dir().join(format!("weft-desktop-corrupt-{}", weft_proto::new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("app.json"), "{ not json").unwrap();
+        let s = load_saved(&dir);
+        assert!(s.mode.is_none());
+        assert!(!dir.join("app.json").exists());
+        let kept = std::fs::read_dir(&dir).unwrap().filter_map(|e| e.ok()).any(|e| e.file_name().to_string_lossy().starts_with("app.json.corrupt-"));
+        assert!(kept);
+        write_private(&dir.join("app.json"), "{}").unwrap();
+        write_private(&dir.join("app.json"), "{\"port\":1}").unwrap();
+        assert_eq!(load_saved(&dir).port, Some(1));
         let _ = std::fs::remove_dir_all(dir);
     }
 
