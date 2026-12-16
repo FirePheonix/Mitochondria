@@ -9,7 +9,7 @@ use anyhow::{Result, bail};
 use clap::{Parser, Subcommand};
 use weft_proto::{AgentRequest, DeviceView, Job, JobKind, JobSpec, JobState, PairRequest, PairResponse, Platform, Stream, WorkspaceSpec};
 
-use client::{Client, Profile, normalize_url};
+use client::{Client, Profile, enc, normalize_url};
 
 /// weft: run commands and coding agents across all your devices.
 #[derive(Parser)]
@@ -186,7 +186,11 @@ async fn run(cli: Cli) -> Result<i32> {
             let paired = resp.json::<PairResponse>().await?;
             let token = paired.token;
             if !paired.role.can_use_api() {
-                eprintln!("note: this code gave a {} token, which cannot control jobs; ask for a client code (weft pair-code --role client).", paired.role.as_str());
+                // Saving it would replace a working login with one that can't use the API.
+                bail!(
+                    "this code gave a {} token, which cannot control jobs, so it was not saved; ask for a client code (weft pair-code --role client)",
+                    paired.role.as_str()
+                );
             }
             Profile { url: base.clone(), token }.save()?;
             println!("Paired with {base}.");
@@ -284,9 +288,7 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
                 let job = c.follow(&id, print_chunk).await?;
                 Ok(exit_code(&job))
             } else {
-                for chunk in c.logs(&id, None).await? {
-                    print_chunk(&chunk);
-                }
+                c.logs_from(&id, None, print_chunk).await?;
                 Ok(0)
             }
         }
@@ -298,7 +300,7 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
         Cmd::Pause { id } => pause_or_resume(c, &id, true).await,
         Cmd::Resume { id } => pause_or_resume(c, &id, false).await,
         Cmd::Drain { device, undo } => {
-            let d: DeviceView = c.post(&format!("/api/devices/{device}/drain"), &serde_json::json!({ "drain": !undo })).await?;
+            let d: DeviceView = c.post(&format!("/api/devices/{}/drain", enc(&device)), &serde_json::json!({ "drain": !undo })).await?;
             println!("{} is {}", d.info.name, if d.draining { "draining" } else { "accepting work" });
             Ok(0)
         }
@@ -362,7 +364,17 @@ async fn submit_and_follow(c: &Client, spec: &JobSpec, detach: bool) -> Result<i
         return Ok(0);
     }
     eprintln!("weft: job {} submitted ({} MB)", job.id, job.spec.resources.mem_mb);
-    let job = c.follow(&job.id, print_chunk).await?;
+    // Ctrl-C stops the remote job too, as it would a local command.
+    let job = tokio::select! {
+        r = c.follow(&job.id, print_chunk) => r?,
+        _ = tokio::signal::ctrl_c() => {
+            eprintln!("\nweft: cancelling job {}", job.id);
+            match c.cancel(&job.id).await {
+                Ok(_) => return Ok(130),
+                Err(e) => bail!("could not cancel job {}: {e:#}; it may still be running (weft cancel {})", job.id, job.id),
+            }
+        }
+    };
     let names = device_names(c).await;
     eprintln!(
         "weft: job {} {} on {}{}",

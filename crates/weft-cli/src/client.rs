@@ -55,11 +55,46 @@ impl Profile {
     }
 }
 
+/// A coordinator address as typed (`host`, `host:port`, `[::1]`, `https://host/`)
+/// as a base URL. Plain http gets the default port; https keeps 443.
 pub fn normalize_url(url: &str) -> String {
     let u = url.trim().trim_end_matches('/');
-    let u = if u.starts_with("http://") || u.starts_with("https://") { u.to_string() } else { format!("http://{u}") };
-    let host = u.split("://").nth(1).unwrap_or("");
-    if host.contains(':') { u } else { format!("{u}:{}", weft_proto::DEFAULT_PORT) }
+    let (scheme, rest) = match u.split_once("://") {
+        Some((s, r)) if s.eq_ignore_ascii_case("http") || s.eq_ignore_ascii_case("https") => (s.to_ascii_lowercase(), r),
+        _ => ("http".to_string(), u),
+    };
+    // Only the authority matters; a path someone pasted is dropped.
+    let host = rest.split('/').next().unwrap_or("");
+    let has_port = if let Some(after) = host.strip_prefix('[') {
+        after.split_once(']').is_some_and(|(_, tail)| tail.starts_with(':'))
+    } else {
+        host.contains(':')
+    };
+    // A bare IPv6 address (two or more colons, no brackets) has no port.
+    let (host, has_port) = if !host.starts_with('[') && host.matches(':').count() > 1 { (format!("[{host}]"), false) } else { (host.to_string(), has_port) };
+    if has_port || scheme == "https" { format!("{scheme}://{host}") } else { format!("{scheme}://{host}:{}", weft_proto::DEFAULT_PORT) }
+}
+
+/// Percent-encode one URL path segment or query value.
+pub fn enc(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'.' | b'_' | b'~') {
+            out.push(b as char);
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+type EventStream = tokio_tungstenite::WebSocketStream<tokio_tungstenite::MaybeTlsStream<tokio::net::TcpStream>>;
+
+/// How many times in a row `follow` reopens a dropped event stream.
+const RECONNECTS: u32 = 8;
+
+fn backoff(attempt: u32) -> Duration {
+    Duration::from_millis(500 * 2u64.pow(attempt.min(5))).min(Duration::from_secs(15))
 }
 
 #[derive(Clone)]
@@ -134,12 +169,12 @@ impl Client {
     }
 
     pub async fn jobs(&self, state: Option<&str>, limit: usize) -> Result<Vec<Job>> {
-        let q = state.map(|s| format!("&state={s}")).unwrap_or_default();
+        let q = state.map(|s| format!("&state={}", enc(s))).unwrap_or_default();
         self.get(&format!("/api/jobs?limit={limit}{q}")).await
     }
 
     pub async fn job(&self, id: &str) -> Result<Job> {
-        self.get(&format!("/api/jobs/{id}")).await
+        self.get(&format!("/api/jobs/{}", enc(id))).await
     }
 
     pub async fn submit(&self, spec: &JobSpec) -> Result<Job> {
@@ -147,87 +182,126 @@ impl Client {
     }
 
     pub async fn cancel(&self, id: &str) -> Result<Job> {
-        self.post(&format!("/api/jobs/{id}/cancel"), &serde_json::json!({})).await
+        self.post(&format!("/api/jobs/{}/cancel", enc(id)), &serde_json::json!({})).await
     }
 
     /// Freeze (`paused`) or resume a running job.
     pub async fn set_paused(&self, id: &str, paused: bool) -> Result<Job> {
         let verb = if paused { "pause" } else { "resume" };
-        self.post(&format!("/api/jobs/{id}/{verb}"), &serde_json::json!({})).await
+        self.post(&format!("/api/jobs/{}/{verb}", enc(id)), &serde_json::json!({})).await
     }
 
+    /// One page (up to 1,000 chunks) of a job's output after `after`.
     pub async fn logs(&self, id: &str, after: Option<u64>) -> Result<Vec<LogChunk>> {
         let q = after.map(|a| format!("?after={a}")).unwrap_or_default();
-        self.get(&format!("/api/jobs/{id}/logs{q}")).await
+        self.get(&format!("/api/jobs/{}/logs{q}", enc(id))).await
+    }
+
+    /// Every chunk after `after`, page by page; returns the last seq seen.
+    pub async fn logs_from(&self, id: &str, mut after: Option<u64>, mut on_chunk: impl FnMut(&LogChunk)) -> Result<Option<u64>> {
+        loop {
+            let page = self.logs(id, after).await?;
+            let Some(last) = page.last().map(|c| c.seq) else { return Ok(after) };
+            if after.is_some_and(|a| last <= a) {
+                return Ok(after); // a coordinator that ignores `after`: don't loop forever
+            }
+            for c in &page {
+                on_chunk(c);
+            }
+            after = Some(last);
+        }
     }
 
     /// Everything the job printed so far, as one string.
     pub async fn output(&self, id: &str) -> Result<String> {
         let mut out = String::new();
-        let mut after = None;
-        loop {
-            let page = self.logs(id, after).await?;
-            if page.is_empty() {
-                break;
-            }
-            after = page.last().map(|c| c.seq);
-            for c in page {
-                out.push_str(&c.data);
-            }
-        }
+        self.logs_from(id, None, |c| out.push_str(&c.data)).await?;
         Ok(out)
     }
 
-    /// Stream a job's output to `on_chunk` until it finishes; returns the final job.
+    async fn open_events(&self, id: &str) -> Result<EventStream> {
+        use tokio_tungstenite::tungstenite::client::IntoClientRequest;
+        let ws_url = format!("{}/api/events?job={}", self.base.replacen("http", "ws", 1), enc(id));
+        let mut req = ws_url.as_str().into_client_request()?;
+        // In a header, so the token never lands in a URL or a proxy's log.
+        req.headers_mut().insert("authorization", format!("Bearer {}", self.token).parse()?);
+        let (ws, _) = tokio_tungstenite::connect_async(req).await.context("cannot open the event stream")?;
+        Ok(ws)
+    }
+
+    /// Stream a job's output to `on_chunk` until it finishes; returns the final
+    /// job. Chunks arrive in order and exactly once: a gap in the live stream
+    /// (the coordinator dropped events for a slow reader) is filled from the
+    /// stored log, and a dropped stream is reopened.
     pub async fn follow(&self, id: &str, mut on_chunk: impl FnMut(&LogChunk)) -> Result<Job> {
-        let ws_url = format!("{}/api/events?job={id}&token={}", self.base.replacen("http", "ws", 1), self.token);
-        let (mut ws, _) = tokio_tungstenite::connect_async(ws_url.as_str()).await.context("cannot open the event stream")?;
-        // Subscribe first, then catch up, so nothing falls in between.
         let mut last: Option<u64> = None;
-        for c in self.logs(id, None).await? {
-            last = Some(c.seq);
-            on_chunk(&c);
-        }
-        let job = self.job(id).await?;
-        if job.state.is_terminal() {
-            return self.drain_tail(id, last, on_chunk).await;
-        }
+        let mut failures = 0u32;
         loop {
-            let msg = tokio::time::timeout(Duration::from_secs(5), ws.next()).await;
-            match msg {
-                Ok(Some(Ok(tokio_tungstenite::tungstenite::Message::Text(t)))) => match serde_json::from_str::<Event>(&t) {
-                    Ok(Event::Log { chunk, .. }) => {
-                        if last.is_none_or(|l| chunk.seq > l) {
-                            last = Some(chunk.seq);
-                            on_chunk(&chunk);
+            // Subscribe first, then catch up, so nothing falls in between.
+            let mut ws = match self.open_events(id).await {
+                Ok(ws) => ws,
+                Err(e) if failures < RECONNECTS => {
+                    failures += 1;
+                    eprintln!("weft: {e:#}; retrying");
+                    tokio::time::sleep(backoff(failures)).await;
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            last = self.logs_from(id, last, &mut on_chunk).await?;
+            if self.job(id).await?.state.is_terminal() {
+                return self.drain_tail(id, last, on_chunk).await;
+            }
+            loop {
+                let msg = tokio::time::timeout(Duration::from_secs(5), ws.next()).await;
+                match msg {
+                    Ok(Some(Ok(tokio_tungstenite::tungstenite::Message::Text(t)))) => match serde_json::from_str::<Event>(&t) {
+                        Ok(Event::Log { chunk, .. }) => {
+                            failures = 0;
+                            let next = last.map_or(0, |l| l + 1);
+                            if chunk.seq == next {
+                                last = Some(chunk.seq);
+                                on_chunk(&chunk);
+                            } else if chunk.seq > next {
+                                // Missed some: read them (and this one) from the store.
+                                last = self.logs_from(id, last, &mut on_chunk).await?;
+                            }
                         }
+                        Ok(Event::Job { job }) if job.state.is_terminal() => return self.drain_tail(id, last, on_chunk).await,
+                        Ok(_) => {}
+                        // {"type":"lagged"}: events were dropped; catch up from the store.
+                        Err(_) => last = self.logs_from(id, last, &mut on_chunk).await?,
+                    },
+                    Ok(Some(Ok(_))) => {}
+                    Ok(None) | Ok(Some(Err(_))) => {
+                        failures += 1;
+                        if failures > RECONNECTS {
+                            bail!("event stream closed; follow again with `weft logs -f {id}`");
+                        }
+                        eprintln!("weft: event stream closed; reconnecting");
+                        tokio::time::sleep(backoff(failures)).await;
+                        break;
                     }
-                    Ok(Event::Job { job }) if job.state.is_terminal() => return self.drain_tail(id, last, on_chunk).await,
-                    _ => {}
-                },
-                Ok(Some(Ok(_))) => {}
-                Ok(None) | Ok(Some(Err(_))) => bail!("event stream closed"),
-                Err(_) => {
-                    // Quiet for a while: make sure we did not miss the end.
-                    let job = self.job(id).await?;
-                    if job.state.is_terminal() {
-                        return self.drain_tail(id, last, on_chunk).await;
+                    Err(_) => {
+                        // Quiet for a while: make sure we did not miss the end.
+                        if self.job(id).await?.state.is_terminal() {
+                            return self.drain_tail(id, last, on_chunk).await;
+                        }
                     }
                 }
             }
         }
     }
 
-    async fn drain_tail(&self, id: &str, last: Option<u64>, mut on_chunk: impl FnMut(&LogChunk)) -> Result<Job> {
-        for c in self.logs(id, last).await? {
-            on_chunk(&c);
-        }
+    async fn drain_tail(&self, id: &str, last: Option<u64>, on_chunk: impl FnMut(&LogChunk)) -> Result<Job> {
+        self.logs_from(id, last, on_chunk).await?;
         self.job(id).await
     }
 
     /// Wait up to `secs` for a job to finish; returns it either way.
     pub async fn wait(&self, id: &str, secs: u64) -> Result<Job> {
-        let end = std::time::Instant::now() + Duration::from_secs(secs);
+        let now = std::time::Instant::now();
+        let end = now.checked_add(Duration::from_secs(secs)).unwrap_or(now + Duration::from_secs(86_400));
         loop {
             let job = self.job(id).await?;
             if job.state.is_terminal() || std::time::Instant::now() >= end {
@@ -235,5 +309,135 @@ impl Client {
             }
             tokio::time::sleep(Duration::from_millis(500)).await;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Arc;
+    use weft_coordinator::{Config, Coordinator};
+    use weft_proto::{DeviceInfo, ExitReason, JobOutcome, Resources, Role, Stream, WorkerMsg};
+
+    #[test]
+    fn addresses_become_base_urls() {
+        let port = weft_proto::DEFAULT_PORT;
+        assert_eq!(normalize_url("10.0.0.5"), format!("http://10.0.0.5:{port}"));
+        assert_eq!(normalize_url(" host:8080/ "), "http://host:8080");
+        assert_eq!(normalize_url("HTTP://host"), format!("http://host:{port}"));
+        assert_eq!(normalize_url("https://weft.example.com"), "https://weft.example.com");
+        assert_eq!(normalize_url("https://weft.example.com:8443/api/"), "https://weft.example.com:8443");
+        assert_eq!(normalize_url("[::1]"), format!("http://[::1]:{port}"));
+        assert_eq!(normalize_url("[::1]:9000"), "http://[::1]:9000");
+        assert_eq!(normalize_url("fd7a:115c::1"), format!("http://[fd7a:115c::1]:{port}"));
+    }
+
+    #[test]
+    fn path_segments_are_encoded() {
+        assert_eq!(enc("abc-1.2_~"), "abc-1.2_~");
+        assert_eq!(enc("my laptop"), "my%20laptop");
+        assert_eq!(enc("../x?y#z"), "..%2Fx%3Fy%23z");
+        assert_eq!(enc("é"), "%C3%A9");
+    }
+
+    const TOKEN: &str = "cli-test-token-0123456789";
+
+    /// A coordinator plus a fake worker that has started `job` and will
+    /// report whatever output the test sends through `worker_message`.
+    async fn running_job() -> (Arc<Coordinator>, Client, String, u64) {
+        let (c, url) = weft_coordinator::spawn_local(Config { admin_token: Some(TOKEN.into()), ..Config::default() }).await.unwrap();
+        let (code, _) = c.new_pairing_code(Role::Worker);
+        let worker_token = c.pair(&code, "fake").unwrap().token;
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let hello = WorkerMsg::Hello {
+            protocol: weft_proto::PROTOCOL_VERSION,
+            token: worker_token,
+            device: DeviceInfo {
+                device_id: "fake".into(),
+                name: "fake".into(),
+                platform: weft_proto::Platform::Other,
+                os_version: String::new(),
+                arch: String::new(),
+                hostname: String::new(),
+                backends: vec![weft_proto::BackendKind::Process],
+                agents: vec![],
+                tags: vec![],
+                max_concurrent_jobs: 4,
+                reserve_mb: 0,
+                worker_version: String::new(),
+            },
+            resources: Resources { cpu_cores: 4, mem_total_mb: 8000, mem_available_mb: 8000, accepting: true, ..Resources::default() },
+            running_jobs: vec![],
+            paused_jobs: vec![],
+        };
+        let (_, conn) = c.worker_connected(hello, tx).unwrap();
+        let job = c.submit(JobSpec::shell("echo")).unwrap();
+        // Wait for the scheduler to hand it to the fake worker.
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while let Some(m) = rx.recv().await {
+                if matches!(m, weft_proto::CoordMsg::StartJob { .. }) {
+                    break;
+                }
+            }
+        })
+        .await
+        .unwrap_or_else(|_| panic!("job was never placed: {:?}", c.job(&job.id).map(|j| j.pending_reason)));
+        std::mem::forget(rx); // keep the channel open, like a live connection
+        c.worker_message("fake", conn, WorkerMsg::JobStarted { job_id: job.id.clone(), pid: None });
+        let client = Client::new(&Profile { url, token: TOKEN.into() });
+        (c, client, job.id, conn)
+    }
+
+    fn out(c: &Coordinator, conn: u64, id: &str, data: String) {
+        let chunk = LogChunk { seq: 0, stream: Stream::Stdout, data, ts_ms: 0 };
+        c.worker_message("fake", conn, WorkerMsg::JobOutput { job_id: id.into(), chunk });
+    }
+
+    fn exit(c: &Coordinator, conn: u64, id: &str) {
+        let outcome = JobOutcome { reason: ExitReason::Exited, exit_code: Some(0), peak_mem_mb: None, duration_ms: 1 };
+        c.worker_message("fake", conn, WorkerMsg::JobExited { job_id: id.into(), outcome });
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn reads_every_page_of_a_long_log() {
+        let (c, client, id, conn) = running_job().await;
+        for i in 0..2500 {
+            out(&c, conn, &id, format!("{i}\n"));
+        }
+        exit(&c, conn, &id);
+        let mut seen = Vec::new();
+        client.logs_from(&id, None, |ch| seen.push(ch.data.trim().parse::<u32>().unwrap())).await.unwrap();
+        assert_eq!(seen, (0..2500).collect::<Vec<_>>());
+        assert_eq!(client.output(&id).await.unwrap().lines().count(), 2500);
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn follow_prints_every_chunk_once_in_order() {
+        let (c, client, id, conn) = running_job().await;
+        // Some output before following, more than one page of it.
+        for i in 0..1500 {
+            out(&c, conn, &id, format!("{i}\n"));
+        }
+        let writer = {
+            let (c, id) = (c.clone(), id.clone());
+            tokio::spawn(async move {
+                tokio::time::sleep(Duration::from_millis(300)).await;
+                for i in 1500..4000 {
+                    out(&c, conn, &id, format!("{i}\n"));
+                    if i % 500 == 0 {
+                        tokio::task::yield_now().await;
+                    }
+                }
+                exit(&c, conn, &id);
+            })
+        };
+        let mut seen = Vec::new();
+        let job = tokio::time::timeout(Duration::from_secs(30), client.follow(&id, |ch| seen.push(ch.data.trim().parse::<u32>().unwrap())))
+            .await
+            .expect("follow never ended")
+            .unwrap();
+        writer.await.unwrap();
+        assert!(job.state.is_terminal());
+        assert_eq!(seen, (0..4000).collect::<Vec<_>>());
     }
 }

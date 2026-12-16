@@ -75,7 +75,7 @@ pub enum AlertsCmd {
 pub async fn run(c: &Client, cmd: MonitorCmd) -> Result<i32> {
     match cmd {
         MonitorCmd::Stats { window, json } => {
-            let v: Value = c.get(&format!("/api/stats?window={window}")).await?;
+            let v: Value = c.get(&format!("/api/stats?window={}", crate::client::enc(&window))).await?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&v)?);
             } else {
@@ -83,7 +83,7 @@ pub async fn run(c: &Client, cmd: MonitorCmd) -> Result<i32> {
             }
         }
         MonitorCmd::History { device, window, json } => {
-            let v: Value = c.get(&format!("/api/devices/{device}/history?window={window}")).await?;
+            let v: Value = c.get(&format!("/api/devices/{}/history?window={}", crate::client::enc(&device), crate::client::enc(&window))).await?;
             if json {
                 println!("{}", serde_json::to_string_pretty(&v)?);
             } else {

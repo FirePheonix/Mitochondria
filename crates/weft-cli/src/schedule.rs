@@ -283,17 +283,17 @@ pub async fn dispatch(c: &Client, cmd: SchedCmd) -> Result<i32> {
         SchedCmd::Pause { id } => change(c, &id, "pause").await,
         SchedCmd::Resume { id } => change(c, &id, "resume").await,
         SchedCmd::RunNow { id } => {
-            let v: Value = c.post(&format!("/api/schedules/{id}/run-now"), &json!({})).await?;
+            let v: Value = c.post(&format!("/api/schedules/{}/run-now", crate::client::enc(&id)), &json!({})).await?;
             println!("started job {}", v["job_id"].as_str().unwrap_or("?"));
             Ok(0)
         }
         SchedCmd::Rm { id } => {
-            let _: Value = c.delete(&format!("/api/schedules/{id}")).await?;
+            let _: Value = c.delete(&format!("/api/schedules/{}", crate::client::enc(&id))).await?;
             println!("deleted {id}");
             Ok(0)
         }
         SchedCmd::Runs { id, limit } => {
-            let runs: Vec<ScheduleRun> = c.get(&format!("/api/schedules/{id}/runs?limit={limit}")).await?;
+            let runs: Vec<ScheduleRun> = c.get(&format!("/api/schedules/{}/runs?limit={limit}", crate::client::enc(&id))).await?;
             print_runs(&runs);
             Ok(0)
         }
@@ -307,7 +307,7 @@ async fn created(c: &Client, req: NewSchedule) -> Result<i32> {
 }
 
 async fn change(c: &Client, id: &str, verb: &str) -> Result<i32> {
-    let s: Schedule = c.post(&format!("/api/schedules/{id}/{verb}"), &json!({})).await?;
+    let s: Schedule = c.post(&format!("/api/schedules/{}/{verb}", crate::client::enc(id)), &json!({})).await?;
     println!("{} {}", s.id, state_str(&s));
     Ok(0)
 }
