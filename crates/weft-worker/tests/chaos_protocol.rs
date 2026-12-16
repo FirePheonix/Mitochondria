@@ -376,7 +376,7 @@ async fn malformed_http_input_gets_4xx_not_5xx() {
 
 // 10b. A numeric `after` that does not fit i64 must not wrap to "from the start".
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "bug: db.rs Db::logs casts after_seq u64 -> i64 (`s as i64`), so after >= 2^63 wraps negative and the API returns the whole log instead of nothing"]
+
 async fn logs_after_a_huge_sequence_number_returns_nothing() {
     let k = cluster(30_000).await;
     let mut dev = RawDev::join(&k.url, TOKEN, "dev-raw", 4000, vec![]).await.unwrap();

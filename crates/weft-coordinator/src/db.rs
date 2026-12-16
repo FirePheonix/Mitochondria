@@ -264,7 +264,8 @@ impl Db {
         let mut st = self.conn.prepare(
             "SELECT seq, stream, data, ts_ms FROM job_logs WHERE job_id = ?1 AND seq > ?2 ORDER BY seq LIMIT ?3",
         )?;
-        let after = after_seq.map(|s| s as i64).unwrap_or(-1);
+        // A seq past i64::MAX can't exist in the table: clamp instead of wrapping negative.
+        let after = after_seq.map(|s| i64::try_from(s).unwrap_or(i64::MAX)).unwrap_or(-1);
         let rows = st.query_map(params![job_id, after, limit as i64], |r| {
             let stream: String = r.get(1)?;
             Ok(LogChunk {
