@@ -14,10 +14,10 @@ use tokio::sync::{Notify, broadcast, mpsc};
 use tracing::{info, warn};
 use weft_proto::{
     BackendKind, ClusterSummary, CoordMsg, DeviceId, DeviceInfo, DeviceView, Event, ExitReason, Job, JobId, JobKind,
-    JobSpec, JobState, LogChunk, PROTOCOL_VERSION, Resources, Role, WorkerMsg, new_id, now_ms,
+    JobSpec, JobState, LogChunk, PROTOCOL_VERSION, Resources, Role, Stream, WorkerMsg, new_id, now_ms,
 };
 
-use crate::db::Db;
+use crate::db::{Db, hash_token};
 use crate::scheduler::{self, ActiveJob, Candidate};
 
 #[derive(Clone, Debug)]
@@ -34,6 +34,9 @@ pub struct Config {
     pub log_cap_bytes: usize,
     /// Fixed admin token (otherwise generated once and stored).
     pub admin_token: Option<String>,
+    /// After a failed pairing attempt, further attempts within this long are
+    /// refused without being checked.
+    pub pair_throttle_ms: i64,
 }
 
 impl Default for Config {
@@ -43,14 +46,17 @@ impl Default for Config {
             orphan_grace_ms: 30_000,
             heartbeat_ms: 2_000,
             offline_after_ms: 15_000,
-            log_cap_bytes: 8 << 20,
+            log_cap_bytes: 32 << 20,
             admin_token: None,
+            pair_throttle_ms: 1_000,
         }
     }
 }
 
 struct Conn {
     id: u64,
+    /// Who authenticated this connection: a token hash, or `ADMIN_OWNER`.
+    owner: String,
     tx: mpsc::UnboundedSender<CoordMsg>,
 }
 
@@ -58,6 +64,8 @@ struct DeviceEntry {
     info: DeviceInfo,
     resources: Resources,
     draining: bool,
+    /// Hash of the token that first registered this device (or `admin`).
+    owner: Option<String>,
     last_seen_ms: i64,
     connected_ms: Option<i64>,
     conn: Option<Conn>,
@@ -92,8 +100,36 @@ impl JobEntry {
 struct Inner {
     devices: HashMap<DeviceId, DeviceEntry>,
     jobs: HashMap<JobId, JobEntry>,
-    tokens: HashMap<String, (String, Role)>,
+    /// Keyed by the SHA-256 of the token.
+    tokens: HashMap<String, TokenRec>,
     pairing: Option<Pairing>,
+    last_pair_failure_ms: i64,
+}
+
+struct TokenRec {
+    name: String,
+    role: Role,
+    created_ms: i64,
+}
+
+/// What `GET /api/tokens` shows: never the secret.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct TokenView {
+    pub id: String,
+    pub name: String,
+    pub role: Role,
+    pub created_ms: i64,
+}
+
+/// Owner id of the admin token (it is not in the token table).
+const ADMIN_OWNER: &str = "admin";
+
+fn cap_label(bytes: usize) -> String {
+    if bytes >= 1 << 20 && bytes.is_multiple_of(1 << 20) { format!("{} MiB", bytes >> 20) } else { format!("{bytes} bytes") }
+}
+
+fn short_id(hash: &str) -> String {
+    hash[..8].to_string()
 }
 
 pub struct Coordinator {
@@ -119,7 +155,11 @@ struct Pairing {
     role: Role,
     /// Also mint a worker token (the desktop app joins as both).
     with_worker: bool,
+    /// Wrong guesses so far; the code dies at `MAX_PAIR_FAILURES`.
+    failures: u32,
 }
+
+const MAX_PAIR_FAILURES: u32 = 5;
 
 /// What a pairing code was traded for.
 #[derive(Debug, Clone)]
@@ -152,14 +192,23 @@ impl Coordinator {
                 t
             }
         };
-        let tokens: HashMap<String, (String, Role)> = db.tokens()?.into_iter().map(|(t, n, r)| (t, (n, r))).collect();
+        let tokens: HashMap<String, TokenRec> =
+            db.tokens()?.into_iter().map(|(h, name, role, created_ms)| (h, TokenRec { name, role, created_ms })).collect();
 
         let now = now_ms();
         let mut devices = HashMap::new();
-        for (info, last_seen_ms, draining) in db.devices()? {
+        for (info, last_seen_ms, draining, owner) in db.devices()? {
             devices.insert(
                 info.device_id.clone(),
-                DeviceEntry { info, resources: Resources::default(), draining, last_seen_ms, connected_ms: None, conn: None },
+                DeviceEntry {
+                    info,
+                    resources: Resources::default(),
+                    draining,
+                    owner,
+                    last_seen_ms,
+                    connected_ms: None,
+                    conn: None,
+                },
             );
         }
         let mut jobs = HashMap::new();
@@ -175,12 +224,13 @@ impl Coordinator {
             let mut e = JobEntry::new(job);
             e.orphaned_ms = entry_orphaned;
             e.next_seq = next_seq;
+            (e.log_bytes, e.log_truncated) = db.log_usage(&e.job.id)?;
             jobs.insert(e.job.id.clone(), e);
         }
 
         let (events, _) = broadcast::channel(4096);
         Ok(Arc::new(Coordinator {
-            inner: Mutex::new(Inner { devices, jobs, tokens, pairing: None }),
+            inner: Mutex::new(Inner { devices, jobs, tokens, pairing: None, last_pair_failure_ms: 0 }),
             db: Mutex::new(db),
             events,
             wake: Notify::new(),
@@ -217,12 +267,47 @@ impl Coordinator {
         &self.admin_token
     }
 
+    /// Who a token is and what it may do: an owner id (the token's hash, or
+    /// `admin`) and a role. `None` if it is not a valid token.
+    fn authenticate(&self, token: &str) -> Option<(String, Role)> {
+        if ct_eq(token, &self.admin_token) {
+            return Some((ADMIN_OWNER.to_string(), Role::Admin));
+        }
+        let hash = hash_token(token);
+        let role = self.lock().tokens.get(&hash).map(|t| t.role)?;
+        Some((hash, role))
+    }
+
     /// The role a token grants, or `None` if it is not a valid token.
     pub fn token_role(&self, token: &str) -> Option<Role> {
-        if ct_eq(token, &self.admin_token) {
-            return Some(Role::Admin);
+        self.authenticate(token).map(|(_, role)| role)
+    }
+
+    /// Issued tokens, oldest first. The admin token is not listed.
+    pub fn list_tokens(&self) -> Vec<TokenView> {
+        let mut v: Vec<TokenView> = self
+            .lock()
+            .tokens
+            .iter()
+            .map(|(h, t)| TokenView { id: short_id(h), name: t.name.clone(), role: t.role, created_ms: t.created_ms })
+            .collect();
+        v.sort_by(|a, b| a.created_ms.cmp(&b.created_ms).then(a.id.cmp(&b.id)));
+        v
+    }
+
+    /// Delete a token and cut off any worker connected with it.
+    pub fn revoke_token(&self, id: &str) -> Result<()> {
+        let mut inner = self.lock();
+        let hash = inner.tokens.keys().find(|h| short_id(h) == id).cloned().ok_or_else(|| anyhow!("no such token"))?;
+        self.db().delete_token(&hash)?;
+        inner.tokens.remove(&hash);
+        for d in inner.devices.values() {
+            if let Some(conn) = d.conn.as_ref().filter(|c| c.owner == hash) {
+                let _ = conn.tx.send(CoordMsg::Refused { reason: "this token was revoked".into() });
+            }
         }
-        self.lock().tokens.iter().find(|(t, _)| ct_eq(t, token)).map(|(_, (_, role))| *role)
+        info!(token = id, "token revoked");
+        Ok(())
     }
 
     /// A fresh 6-digit pairing code, valid for ten minutes. The token it
@@ -237,22 +322,51 @@ impl Coordinator {
         let n = uuid::Uuid::new_v4().as_u128() % 1_000_000;
         let code = format!("{n:06}");
         let expires_ms = now_ms() + PAIRING_TTL_MS;
-        self.lock().pairing = Some(Pairing { code: code.clone(), expires_ms, role, with_worker });
+        self.lock().pairing = Some(Pairing { code: code.clone(), expires_ms, role, with_worker, failures: 0 });
         (code, expires_ms)
     }
 
-    /// Trade a pairing code for a long-lived token. Codes are single-use.
+    /// Trade a pairing code for a long-lived token. Codes are single-use, and
+    /// die after `MAX_PAIR_FAILURES` wrong guesses so the 6 digits cannot be
+    /// brute-forced from the LAN.
     pub fn pair(&self, code: &str, name: &str) -> Result<Paired> {
+        let now = now_ms();
         let mut inner = self.lock();
-        let (role, with_worker) = match &inner.pairing {
-            Some(p) if ct_eq(&p.code, code.trim()) && p.expires_ms > now_ms() => (p.role, p.with_worker),
-            _ => bail!("invalid or expired pairing code"),
+        if now - inner.last_pair_failure_ms < self.config.pair_throttle_ms {
+            bail!("too many attempts, wait a moment");
+        }
+        let hit = match inner.pairing.as_mut() {
+            Some(p) if p.expires_ms > now => {
+                if ct_eq(&p.code, code.trim()) {
+                    Some((p.role, p.with_worker))
+                } else {
+                    p.failures += 1;
+                    if p.failures >= MAX_PAIR_FAILURES {
+                        warn!("pairing code invalidated after {MAX_PAIR_FAILURES} wrong attempts");
+                        inner.pairing = None;
+                    }
+                    None
+                }
+            }
+            _ => None,
+        };
+        let Some((role, with_worker)) = hit else {
+            inner.last_pair_failure_ms = now;
+            bail!("invalid or expired pairing code");
         };
         inner.pairing = None;
         let mut mint = |role: Role| -> Result<String> {
-            let token = random_token();
-            self.db().add_token(&token, name, role, now_ms())?;
-            inner.tokens.insert(token.clone(), (name.to_string(), role));
+            let (token, hash) = loop {
+                let token = random_token();
+                let hash = hash_token(&token);
+                // Short ids must be unique so revoking by id is unambiguous.
+                if !inner.tokens.keys().any(|h| short_id(h) == short_id(&hash)) {
+                    break (token, hash);
+                }
+            };
+            let created_ms = now_ms();
+            self.db().add_token(&hash, name, role, created_ms)?;
+            inner.tokens.insert(hash, TokenRec { name: name.to_string(), role, created_ms });
             Ok(token)
         };
         let token = mint(role)?;
@@ -381,7 +495,7 @@ impl Coordinator {
         let id = find_device(&inner, id_or_name).map(|d| d.info.device_id.clone()).ok_or_else(|| anyhow!("no such device"))?;
         let d = inner.devices.get_mut(&id).unwrap();
         d.draining = draining;
-        self.db().save_device(&d.info, d.last_seen_ms, draining)?;
+        self.db().save_device(&d.info, d.last_seen_ms, draining, d.owner.as_deref())?;
         let v = view(&inner, inner.devices.get(&id).unwrap());
         self.emit(Event::Device { device: Box::new(v.clone()) });
         drop(inner);
@@ -441,13 +555,13 @@ impl Coordinator {
         if protocol != PROTOCOL_VERSION {
             return Err(Refusal(format!("protocol {protocol} unsupported (coordinator speaks {PROTOCOL_VERSION})")));
         }
-        match self.token_role(&token) {
+        let owner = match self.authenticate(&token) {
             None => return Err(Refusal("invalid token".into())),
-            Some(role) if !role.can_work() => {
+            Some((_, role)) if !role.can_work() => {
                 return Err(Refusal(format!("a {} token cannot join as a worker", role.as_str())));
             }
-            Some(_) => {}
-        }
+            Some((owner, _)) => owner,
+        };
         if device.device_id.is_empty() {
             return Err(Refusal("empty device id".into()));
         }
@@ -456,12 +570,20 @@ impl Coordinator {
         let id = device.device_id.clone();
         let mut inner = self.lock();
 
+        // A device belongs to the token that first registered it; nobody
+        // else may connect as it (that would hijack its jobs). Devices from
+        // before owners were recorded are claimed by whoever connects first.
+        let existing_owner = inner.devices.get(&id).and_then(|d| d.owner.clone());
+        if existing_owner.as_ref().is_some_and(|o| *o != owner) {
+            warn!(device = %id, "refused a connection from a token that does not own the device");
+            return Err(Refusal("this device id belongs to another token".into()));
+        }
         let draining = inner.devices.get(&id).map(|d| d.draining).unwrap_or(false);
         if let Some(old) = inner.devices.get(&id).and_then(|d| d.conn.as_ref()) {
             info!(device = %id, "replacing an older connection from the same device");
             let _ = old.tx.send(CoordMsg::Refused { reason: "superseded by a newer connection".into() });
         }
-        let _ = self.db().save_device(&device, now, draining);
+        let _ = self.db().save_device(&device, now, draining, Some(&owner));
         let _ = tx.send(CoordMsg::Welcome {
             heartbeat_ms: self.config.heartbeat_ms,
             coordinator_version: env!("CARGO_PKG_VERSION").into(),
@@ -472,9 +594,10 @@ impl Coordinator {
                 info: device,
                 resources,
                 draining,
+                owner: Some(owner.clone()),
                 last_seen_ms: now,
                 connected_ms: Some(now),
-                conn: Some(Conn { id: conn_id, tx: tx.clone() }),
+                conn: Some(Conn { id: conn_id, owner, tx: tx.clone() }),
             },
         );
 
@@ -566,6 +689,18 @@ impl Coordinator {
                     if !e.log_truncated {
                         e.log_truncated = true;
                         warn!(job = %job_id, "log cap reached; dropping further output");
+                        let marker = LogChunk {
+                            seq: e.next_seq,
+                            stream: Stream::System,
+                            data: format!("[output truncated: over {}]", cap_label(self.config.log_cap_bytes)),
+                            ts_ms: now,
+                        };
+                        e.next_seq += 1;
+                        e.log_bytes += marker.data.len();
+                        if let Err(err) = self.db().append_log(&job_id, &marker) {
+                            warn!(%err, "storing log failed");
+                        }
+                        self.emit(Event::Log { job_id, chunk: marker });
                     }
                     return;
                 }
@@ -835,5 +970,196 @@ fn view(inner: &Inner, d: &DeviceEntry) -> DeviceView {
         reserved_mb: cap.committed_mb,
         schedulable_mb: if d.conn.is_some() { cap.schedulable_mb } else { 0 },
         schedulable_disk_mb: if d.conn.is_some() { cap.schedulable_disk_mb } else { None },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn coord() -> Arc<Coordinator> {
+        Coordinator::new(Config { pair_throttle_ms: 0, ..Config::default() }).unwrap()
+    }
+
+    #[test]
+    fn right_code_pairs_once() {
+        let c = coord();
+        let (code, _) = c.new_pairing_code(Role::Client);
+        assert!(c.pair(&code, "phone").is_ok());
+        assert!(c.pair(&code, "phone").is_err());
+    }
+
+    #[test]
+    fn five_wrong_codes_kill_the_live_code() {
+        let c = coord();
+        let (code, _) = c.new_pairing_code(Role::Client);
+        let wrong = if code == "000000" { "000001" } else { "000000" };
+        for _ in 0..5 {
+            assert!(c.pair(wrong, "x").is_err());
+        }
+        assert!(c.pair(&code, "x").is_err());
+    }
+
+    #[test]
+    fn four_wrong_codes_leave_it_alive() {
+        let c = coord();
+        let (code, _) = c.new_pairing_code(Role::Client);
+        let wrong = if code == "000000" { "000001" } else { "000000" };
+        for _ in 0..4 {
+            assert!(c.pair(wrong, "x").is_err());
+        }
+        assert!(c.pair(&code, "x").is_ok());
+    }
+
+    #[test]
+    fn expired_code_fails() {
+        let c = coord();
+        let (code, _) = c.new_pairing_code(Role::Client);
+        c.lock().pairing.as_mut().unwrap().expires_ms = now_ms() - 1;
+        assert!(c.pair(&code, "x").is_err());
+    }
+
+    #[test]
+    fn a_failed_attempt_throttles_the_next() {
+        let c = Coordinator::new(Config::default()).unwrap();
+        let (code, _) = c.new_pairing_code(Role::Client);
+        let wrong = if code == "000000" { "000001" } else { "000000" };
+        assert!(c.pair(wrong, "x").is_err());
+        let err = c.pair(&code, "x").unwrap_err().to_string();
+        assert!(err.contains("wait"), "{err}");
+        // The throttled attempt was not counted against the code.
+        assert_eq!(c.lock().pairing.as_ref().unwrap().failures, 1);
+    }
+
+    fn hello(token: &str, device_id: &str) -> WorkerMsg {
+        WorkerMsg::Hello {
+            protocol: PROTOCOL_VERSION,
+            token: token.into(),
+            device: DeviceInfo {
+                device_id: device_id.into(),
+                name: device_id.into(),
+                platform: weft_proto::Platform::Other,
+                os_version: String::new(),
+                arch: String::new(),
+                hostname: String::new(),
+                backends: vec![],
+                agents: vec![],
+                tags: vec![],
+                max_concurrent_jobs: 1,
+                reserve_mb: 0,
+                worker_version: String::new(),
+            },
+            resources: Resources::default(),
+            running_jobs: vec![],
+            paused_jobs: vec![],
+        }
+    }
+
+    fn paired(c: &Coordinator, role: Role) -> String {
+        let (code, _) = c.new_pairing_code(role);
+        c.pair(&code, "t").unwrap().token
+    }
+
+    #[test]
+    fn tokens_are_stored_hashed_and_listed_without_secrets() {
+        let c = coord();
+        let tok = paired(&c, Role::Client);
+        assert_eq!(c.token_role(&tok), Some(Role::Client));
+        assert_eq!(c.token_role("nope"), None);
+        assert!(c.lock().tokens.keys().all(|k| *k != tok));
+        assert!(c.db().tokens().unwrap().iter().all(|t| t.0 != tok));
+        let list = c.list_tokens();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id.len(), 8);
+        assert!(!serde_json::to_string(&list).unwrap().contains(&tok));
+    }
+
+    #[test]
+    fn revoking_a_token_removes_it_and_cuts_its_worker() {
+        let c = coord();
+        let tok = paired(&c, Role::Worker);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        c.worker_connected(hello(&tok, "dev1"), tx).unwrap();
+        let id = c.list_tokens()[0].id.clone();
+        c.revoke_token(&id).unwrap();
+        assert_eq!(c.token_role(&tok), None);
+        assert!(c.list_tokens().is_empty());
+        let mut refused = false;
+        while let Ok(m) = rx.try_recv() {
+            refused |= matches!(m, CoordMsg::Refused { reason } if reason.contains("revoked"));
+        }
+        assert!(refused);
+        assert!(c.revoke_token(&id).is_err());
+    }
+
+    #[test]
+    fn a_device_belongs_to_the_token_that_registered_it() {
+        let c = coord();
+        let a = paired(&c, Role::Worker);
+        let b = paired(&c, Role::Worker);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        c.worker_connected(hello(&a, "dev"), tx).unwrap();
+        let (tx, _rx2) = mpsc::unbounded_channel();
+        let err = c.worker_connected(hello(&b, "dev"), tx).unwrap_err();
+        assert_eq!(err.0, "this device id belongs to another token");
+        // The owner is untouched and reconnects fine.
+        let (tx, _rx3) = mpsc::unbounded_channel();
+        assert!(c.worker_connected(hello(&a, "dev"), tx).is_ok());
+    }
+
+    #[test]
+    fn forgetting_a_device_frees_its_id() {
+        let c = coord();
+        let a = paired(&c, Role::Worker);
+        let b = paired(&c, Role::Worker);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (_, conn) = c.worker_connected(hello(&a, "dev"), tx).unwrap();
+        c.worker_disconnected("dev", conn);
+        c.forget_device("dev").unwrap();
+        let (tx, _rx2) = mpsc::unbounded_channel();
+        assert!(c.worker_connected(hello(&b, "dev"), tx).is_ok());
+    }
+
+    #[test]
+    fn an_unowned_device_is_claimed_by_the_first_token() {
+        let c = coord();
+        let a = paired(&c, Role::Worker);
+        let b = paired(&c, Role::Worker);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (_, conn) = c.worker_connected(hello(&a, "dev"), tx).unwrap();
+        c.worker_disconnected("dev", conn);
+        c.lock().devices.get_mut("dev").unwrap().owner = None; // as loaded from an old DB
+        let (tx, _rx2) = mpsc::unbounded_channel();
+        let (_, conn) = c.worker_connected(hello(&b, "dev"), tx).unwrap();
+        c.worker_disconnected("dev", conn);
+        let (tx, _rx3) = mpsc::unbounded_channel();
+        assert!(c.worker_connected(hello(&a, "dev"), tx).is_err());
+    }
+
+    #[test]
+    fn output_past_the_cap_is_replaced_by_one_marker() {
+        let c = Coordinator::new(Config { log_cap_bytes: 100, ..Config::default() }).unwrap();
+        let tok = paired(&c, Role::Worker);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (dev, conn) = c.worker_connected(hello(&tok, "dev"), tx).unwrap();
+        let job = c.submit(JobSpec::shell("echo hi")).unwrap();
+        {
+            let mut inner = c.lock();
+            let e = inner.jobs.get_mut(&job.id).unwrap();
+            e.job.state = JobState::Running;
+            e.job.device_id = Some(dev.clone());
+        }
+        for _ in 0..10 {
+            let chunk = LogChunk { seq: 0, stream: Stream::Stdout, data: "x".repeat(40), ts_ms: 0 };
+            c.worker_message(&dev, conn, WorkerMsg::JobOutput { job_id: job.id.clone(), chunk });
+        }
+        let logs = c.logs(&job.id, None, 100).unwrap();
+        // 40 + 40 + 40 crosses the cap; then one marker; nothing after.
+        assert_eq!(logs.len(), 4, "{logs:?}");
+        let last = logs.last().unwrap();
+        assert_eq!(last.stream, Stream::System);
+        assert!(last.data.starts_with("[output truncated: over "));
+        let (_, marked) = c.db().log_usage(&job.id).unwrap();
+        assert!(marked);
     }
 }
