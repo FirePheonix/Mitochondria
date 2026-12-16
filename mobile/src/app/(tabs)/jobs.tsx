@@ -1,10 +1,10 @@
 import { router } from "expo-router";
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { RefreshControl, SectionList, Text, View } from "react-native";
 import { useStore } from "../../store";
 import { ago, dur, gb, useTheme } from "../../theme";
 import { ACTIVE, type Job } from "../../types";
-import { Badge, Dot, GroupHeader, Row, jobBadge, jobColor, jobTitle, s } from "../../ui";
+import { Badge, Dot, useNow, GroupHeader, Row, jobBadge, jobColor, jobTitle, s } from "../../ui";
 
 function group(j: Job) {
   if (ACTIVE.includes(j.state)) return "running";
@@ -24,11 +24,7 @@ export default function Jobs() {
   const t = useTheme();
   const { jobs, refresh, deviceName } = useStore();
   const [refreshing, setRefreshing] = useState(false);
-  const [, tick] = useState(0);
-  useEffect(() => {
-    const id = setInterval(() => tick((n) => n + 1), 1000);
-    return () => clearInterval(id);
-  }, []);
+  const now = useNow(1000);
 
   const sections = ORDER.map(([key, title]) => ({ key, title, data: jobs.filter((j) => group(j) === key) })).filter((x) => x.data.length);
 
@@ -36,6 +32,7 @@ export default function Jobs() {
     <SectionList<Job>
       style={{ backgroundColor: t.panel }}
       sections={sections}
+      extraData={now}
       keyExtractor={(j) => j.id}
       stickySectionHeadersEnabled
       refreshControl={
@@ -57,7 +54,7 @@ export default function Jobs() {
       renderItem={({ item: j }) => {
         const running = ACTIVE.includes(j.state);
         const time = running
-          ? dur(Date.now() - (j.started_ms ?? j.created_ms))
+          ? dur(now - (j.started_ms ?? j.created_ms))
           : j.finished_ms ? dur(j.finished_ms - (j.started_ms ?? j.created_ms)) : "";
         const sub =
           j.state === "queued" || j.state === "orphaned"

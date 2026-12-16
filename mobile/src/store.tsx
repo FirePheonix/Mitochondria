@@ -59,7 +59,8 @@ export function WeftProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     if (!api) return;
-    refresh().catch(() => {});
+    // Deferred so the effect itself sets no state; the socket's first "up" also refreshes.
+    const first = setTimeout(() => { refresh().catch(() => {}); }, 0);
     const sub = api.events(
       (e) => {
         if (e.type === "device") setDevices((m) => new Map(m).set(e.device.info.device_id, e.device));
@@ -72,7 +73,7 @@ export function WeftProvider({ children }: { children: ReactNode }) {
         if (up) refresh().catch(() => {});
       },
     );
-    return () => sub.close();
+    return () => { clearTimeout(first); sub.close(); };
   }, [api, refresh]);
 
   const signIn = useCallback(async (s: Session) => { await saveSession(s); setSession(s); }, []);
