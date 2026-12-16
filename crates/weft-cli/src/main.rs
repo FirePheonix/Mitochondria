@@ -1,6 +1,7 @@
 mod client;
 mod mcp;
 mod monitor_cmd;
+mod schedule;
 
 use std::io::Write;
 
@@ -62,6 +63,7 @@ struct Place {
 }
 
 #[derive(Subcommand)]
+#[allow(clippy::large_enum_variant)]
 enum Cmd {
     /// Save the coordinator address and token.
     Login {
@@ -136,6 +138,11 @@ enum Cmd {
         /// (submit and watch jobs: a phone app, the CLI) or admin.
         #[arg(long, default_value = "worker")]
         role: String,
+    },
+    /// Scheduled jobs: run a command or agent later, once or on a repeat.
+    Schedule {
+        #[command(subcommand)]
+        cmd: schedule::SchedCmd,
     },
     /// Serve the Model Context Protocol on stdio for agents.
     Mcp,
@@ -307,6 +314,7 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
             }
             Ok(0)
         }
+        Cmd::Schedule { cmd } => schedule::dispatch(c, cmd).await,
         Cmd::Mcp => {
             mcp::serve(c.clone()).await?;
             Ok(0)

@@ -103,7 +103,25 @@ Agents use the device's own login and config. To keep a stray environment variab
 claude mcp add weft -- weft mcp
 ```
 
-This gives Claude Code (or any MCP client) these tools: `weft_devices` (free memory, battery and installed agents per device), `weft_run`, `weft_spawn_agent`, `weft_job`, `weft_jobs` and `weft_cancel`. An agent can then fan work out across your machines and collect the results.
+This gives Claude Code (or any MCP client) these tools: `weft_devices` (free memory, battery and installed agents per device), `weft_run`, `weft_spawn_agent`, `weft_job`, `weft_jobs` and `weft_cancel`, plus the scheduling tools below. An agent can then fan work out across your machines and collect the results.
+
+### Scheduled jobs
+
+The coordinator can start a job for you later, once or on a repeat. Schedules are stored in its database, so they survive restarts, and a restart never replays a backlog of missed runs.
+
+```sh
+weft schedule add --cron "0 2 * * *" --device desktop -- cargo test     # nightly
+weft schedule agent --every 6h --device laptop --repo https://github.com/me/app claude "triage new issues"
+weft schedule add --in 20m -- ./check-deploy.sh                          # once, soon
+weft schedule add --at 2026-12-17T09:00 --tz Asia/Kolkata -- ./report.sh
+weft schedule list
+weft schedule pause|resume|run-now|rm <id>
+weft schedule runs <id>                                                  # started / skipped / missed
+```
+
+Useful flags: `--if-unavailable skip|wait|catch-up` (default `wait` up to `--wait-limit`, 1 hour for repeats), `--if-running skip|queue|allow` (default `skip`), `--only-when-charging`, `--min-battery 50`, `--jitter 300`. Cron uses the coordinator's time zone unless you pass `--tz`; a time that does not exist when clocks spring forward runs at the next valid minute, and one that happens twice runs once. Scheduled agent jobs get a 30 minute time limit unless you set `--timeout`.
+
+Agents can schedule too, through MCP: `weft_schedule`, `weft_schedules`, `weft_unschedule`, `weft_schedule_pause`, `weft_schedule_resume`. The coordinator limits them: 20 active schedules per token, repeats no faster than every 5 minutes, repeats expire after 30 days (resume renews), and a scheduled agent can nest schedules 3 deep. Clients manage their own schedules and see everyone's; admins manage all. API: `/api/schedules` (see `docs/scheduling.md`).
 
 ## How placement works
 

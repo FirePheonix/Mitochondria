@@ -1,6 +1,6 @@
 # Scheduled jobs and agents
 
-Status: plan, not built. Follows token roles in the roadmap.
+Status: built (build order steps 1 to 3: core, missed runs and conditions, agent scheduling through the CLI and MCP). The dashboard and phone UI (step 4), schedule events on the event stream and revoke interaction are not built yet. Owner is stored as `<role>:<token fingerprint>` until tokens have ids. Decisions taken: default `if_unavailable` is `wait`; scheduled agent jobs default to a 30 minute timeout; timezone is set on the schedule (default the coordinator host's zone, UTC if undetectable).
 
 ## What it is
 

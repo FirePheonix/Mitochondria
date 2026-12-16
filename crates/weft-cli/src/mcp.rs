@@ -139,6 +139,46 @@ fn tools() -> Value {
             "name": "weft_resume",
             "description": "Let a paused job carry on where it stopped.",
             "inputSchema": { "type": "object", "required": ["job_id"], "properties": { "job_id": { "type": "string" } } }
+        },
+        {
+            "name": "weft_schedule",
+            "description": "Schedule a shell command or a coding agent to run later on a device, once or on a repeat. Give exactly one of cron, every, at, after. Limits for agents: 20 active schedules, repeats no faster than every 5 minutes and they expire after 30 days, and scheduled agents can nest schedules only 3 deep. For a self follow-up (\"check again in an hour\") use after with the same agent, device and repo.",
+            "inputSchema": { "type": "object", "properties": with(json!({
+                "name": { "type": "string" },
+                "command": { "type": "string", "description": "Shell script to run (use this or agent+prompt)." },
+                "agent": { "type": "string", "description": "Coding agent to run (claude, codex...); needs prompt." },
+                "prompt": { "type": "string" },
+                "repo": { "type": "string", "description": "Git URL to clone into the workspace." },
+                "cron": { "type": "string", "description": "Five-field cron, e.g. \"0 9 * * 1-5\"." },
+                "every": { "type": "string", "description": "Interval such as 30m, 6h, 1d (minimum 5m)." },
+                "at": { "type": "string", "description": "One time: 2026-12-17T09:00 (in timezone) or RFC 3339." },
+                "after": { "type": "string", "description": "One time, after a delay such as 20m or 2h." },
+                "timezone": { "type": "string", "description": "IANA zone for cron and local times; default the coordinator's." },
+                "if_unavailable": { "type": "string", "enum": ["skip", "wait", "catch_up"], "description": "When the device is off at fire time (default wait)." },
+                "if_still_running": { "type": "string", "enum": ["skip", "queue", "allow"] },
+                "only_when_charging": { "type": "boolean" },
+                "min_battery": { "type": "number" }
+            })) }
+        },
+        {
+            "name": "weft_schedules",
+            "description": "List schedules with their next run, state, target device and owner.",
+            "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "weft_unschedule",
+            "description": "Delete a schedule you created.",
+            "inputSchema": { "type": "object", "required": ["schedule_id"], "properties": { "schedule_id": { "type": "string" } } }
+        },
+        {
+            "name": "weft_schedule_pause",
+            "description": "Pause a schedule you created; it stops firing until resumed.",
+            "inputSchema": { "type": "object", "required": ["schedule_id"], "properties": { "schedule_id": { "type": "string" } } }
+        },
+        {
+            "name": "weft_schedule_resume",
+            "description": "Resume a paused schedule, or renew an expired one. Missed runs are not replayed.",
+            "inputSchema": { "type": "object", "required": ["schedule_id"], "properties": { "schedule_id": { "type": "string" } } }
         }
     ])
 }
@@ -198,6 +238,24 @@ fn apply_placement(spec: &mut JobSpec, args: &Value) -> Result<()> {
         spec.limits.timeout_secs = Some(t);
     }
     Ok(())
+}
+
+fn schedule_json(sc: &weft_proto::schedule::Schedule) -> Value {
+    json!({
+        "schedule_id": sc.id,
+        "name": sc.name,
+        "kind": sc.kind,
+        "expr": sc.expr,
+        "timezone": sc.timezone,
+        "state": sc.state,
+        "next_run": sc.next_fire_ms.map(crate::schedule::fmt_time),
+        "device": sc.spec.placement.device,
+        "owner": sc.owner,
+        "depth": sc.depth,
+        "expires": sc.expires_ms.map(crate::schedule::fmt_time),
+        "runs": sc.run_count,
+        "waiting": sc.pending_reason,
+    })
 }
 
 pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
@@ -285,6 +343,61 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
             let id = s(args, "job_id").ok_or_else(|| anyhow::anyhow!("job_id is required"))?;
             let job = client.set_paused(&id, name == "weft_pause").await?;
             Ok(json!({ "job_id": job.id, "state": job.state, "note": "the state changes once the device confirms" }))
+        }
+        "weft_schedule" => {
+            let mut spec = match (s(args, "command"), s(args, "agent")) {
+                (Some(cmd), None) => JobSpec::shell(cmd),
+                (None, Some(agent)) => {
+                    let req = AgentRequest {
+                        agent,
+                        prompt: s(args, "prompt").ok_or_else(|| anyhow::anyhow!("prompt is required with agent"))?,
+                        args: vec![],
+                        device: None,
+                        repo: None,
+                        mem_mb: None,
+                        timeout_secs: None,
+                        env: Default::default(),
+                        unset_env: vec![],
+                    };
+                    req.into_spec()
+                }
+                _ => anyhow::bail!("give either command, or agent with prompt"),
+            };
+            let default_mem = spec.resources.mem_mb;
+            apply_placement(&mut spec, args)?;
+            if n(args, "mem_mb").is_none() {
+                spec.resources.mem_mb = default_mem;
+            }
+            if let Some(url) = s(args, "repo") {
+                spec.workspace = weft_proto::WorkspaceSpec::Git { url, rev: None };
+            }
+            let timing = crate::schedule::Timing { cron: s(args, "cron"), every: s(args, "every"), at: s(args, "at"), after: s(args, "after"), tz: s(args, "timezone") };
+            let opts = crate::schedule::Opts {
+                name: s(args, "name"),
+                if_unavailable: s(args, "if_unavailable"),
+                if_running: s(args, "if_still_running"),
+                only_when_charging: args.get("only_when_charging").and_then(|v| v.as_bool()) == Some(true),
+                min_battery: args.get("min_battery").and_then(|v| v.as_f64()).map(|v| v as f32),
+                ..Default::default()
+            };
+            // The server enforces the guard rails for anything marked "mcp".
+            let req = crate::schedule::build(spec, &timing, &opts, "mcp")?;
+            let sc: weft_proto::schedule::Schedule = client.post("/api/schedules", &req).await?;
+            Ok(schedule_json(&sc))
+        }
+        "weft_schedules" => {
+            let list: Vec<weft_proto::schedule::Schedule> = client.get("/api/schedules").await?;
+            Ok(json!(list.iter().map(schedule_json).collect::<Vec<_>>()))
+        }
+        "weft_unschedule" => {
+            let id = s(args, "schedule_id").ok_or_else(|| anyhow::anyhow!("schedule_id is required"))?;
+            client.delete::<Value>(&format!("/api/schedules/{id}")).await
+        }
+        "weft_schedule_pause" | "weft_schedule_resume" => {
+            let id = s(args, "schedule_id").ok_or_else(|| anyhow::anyhow!("schedule_id is required"))?;
+            let verb = if name == "weft_schedule_pause" { "pause" } else { "resume" };
+            let sc: weft_proto::schedule::Schedule = client.post(&format!("/api/schedules/{id}/{verb}"), &json!({})).await?;
+            Ok(schedule_json(&sc))
         }
         other => anyhow::bail!("unknown tool {other}"),
     }
