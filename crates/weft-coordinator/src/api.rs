@@ -50,6 +50,7 @@ pub fn router(c: Shared) -> Router {
         .route("/api/jobs/{id}/pause", post(pause))
         .route("/api/jobs/{id}/resume", post(resume))
         .route("/api/jobs/{id}/logs", get(logs))
+        .route("/api/jobs/{id}/changes", get(changes))
         .route("/api/agents", post(spawn_agent))
         .route("/api/events", get(events))
         .merge(crate::monitor::router());
@@ -246,6 +247,13 @@ fn set_paused(c: &Shared, id: &str, paused: bool) -> ApiResult<weft_proto::Job> 
 struct LogsQuery {
     after: Option<u64>,
     limit: Option<usize>,
+}
+
+async fn changes(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<weft_proto::JobChanges> {
+    if c.job(&id).is_none() {
+        return Err(not_found("job"));
+    }
+    c.changes(&id).map_err(bad)?.map(Json).ok_or_else(|| not_found("change record for this job (only jobs in a git workspace have one)"))
 }
 
 async fn logs(State(c): State<Shared>, Path(id): Path<String>, Query(q): Query<LogsQuery>) -> ApiResult<Vec<weft_proto::LogChunk>> {

@@ -9,7 +9,7 @@ use std::path::Path;
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
 use sha2::{Digest, Sha256};
-use weft_proto::{DeviceInfo, Job, JobState, LogChunk, Role, Stream};
+use weft_proto::{DeviceInfo, Job, JobChanges, JobState, LogChunk, Role, Stream};
 
 /// Tokens are stored as the SHA-256 (hex) of the secret, never the secret.
 pub fn hash_token(token: &str) -> String {
@@ -58,6 +58,10 @@ CREATE TABLE IF NOT EXISTS job_logs (
     data TEXT NOT NULL,
     ts_ms INTEGER NOT NULL,
     PRIMARY KEY (job_id, seq)
+);
+CREATE TABLE IF NOT EXISTS job_changes (
+    job_id TEXT PRIMARY KEY,
+    body TEXT NOT NULL
 );
 "#;
 
@@ -223,11 +227,30 @@ impl Db {
         .map(|s| s.as_str())
         .collect();
         let list = terminal.iter().map(|s| format!("'{s}'")).collect::<Vec<_>>().join(",");
-        self.conn.execute(
-            &format!("DELETE FROM job_logs WHERE job_id IN (SELECT id FROM jobs WHERE created_ms < ?1 AND state IN ({list}))"),
-            [cutoff_ms],
-        )?;
+        for table in ["job_logs", "job_changes"] {
+            self.conn.execute(
+                &format!("DELETE FROM {table} WHERE job_id IN (SELECT id FROM jobs WHERE created_ms < ?1 AND state IN ({list}))"),
+                [cutoff_ms],
+            )?;
+        }
         Ok(self.conn.execute(&format!("DELETE FROM jobs WHERE created_ms < ?1 AND state IN ({list})"), [cutoff_ms])?)
+    }
+
+    /// A job's changes; a later attempt's replace an earlier one's.
+    pub fn save_changes(&self, job_id: &str, changes: &JobChanges) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO job_changes (job_id, body) VALUES (?1, ?2) ON CONFLICT(job_id) DO UPDATE SET body = excluded.body",
+            params![job_id, serde_json::to_string(changes)?],
+        )?;
+        Ok(())
+    }
+
+    pub fn changes(&self, job_id: &str) -> Result<Option<JobChanges>> {
+        let body: Option<String> = self.conn.query_row("SELECT body FROM job_changes WHERE job_id = ?1", [job_id], |r| r.get(0)).optional()?;
+        Ok(match body {
+            Some(b) => Some(serde_json::from_str(&b)?),
+            None => None,
+        })
     }
 
     pub fn append_log(&self, job_id: &str, chunk: &LogChunk) -> Result<()> {
@@ -304,6 +327,7 @@ mod tests {
             error: None,
             peak_mem_mb: None,
             pending_reason: None,
+            changes: None,
         };
         db.save_job(&job).unwrap();
         let mut done = job.clone();
