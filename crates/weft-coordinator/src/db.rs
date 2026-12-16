@@ -20,6 +20,9 @@ pub fn hash_token(token: &str) -> String {
     })
 }
 
+/// (info, last_seen_ms, draining, owner)
+pub type StoredDevice = (DeviceInfo, i64, bool, Option<String>);
+
 pub struct Db {
     conn: Connection,
 }
@@ -171,7 +174,7 @@ impl Db {
     }
 
     /// (info, last_seen_ms, draining, owner)
-    pub fn devices(&self) -> Result<Vec<(DeviceInfo, i64, bool, Option<String>)>> {
+    pub fn devices(&self) -> Result<Vec<StoredDevice>> {
         let mut st = self.conn.prepare("SELECT info, last_seen_ms, draining, owner FROM devices")?;
         let rows = st.query_map([], |r| {
             Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, Option<String>>(3)?))

@@ -374,7 +374,7 @@ fn dashboard_csp() -> &'static str {
         while let Some(start) = rest.find("<script>") {
             let body = &rest[start + "<script>".len()..];
             let Some(end) = body.find("</script>") else { break };
-            hashes.push_str(&format!(" 'sha256-{}'", base64(&Sha256::digest(body[..end].as_bytes()))));
+            hashes.push_str(&format!(" 'sha256-{}'", base64(&Sha256::digest(&body.as_bytes()[..end]))));
             rest = &body[end..];
         }
         format!(

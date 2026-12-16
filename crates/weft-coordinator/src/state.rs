@@ -125,7 +125,7 @@ pub struct TokenView {
 const ADMIN_OWNER: &str = "admin";
 
 fn cap_label(bytes: usize) -> String {
-    if bytes >= 1 << 20 && bytes % (1 << 20) == 0 { format!("{} MiB", bytes >> 20) } else { format!("{bytes} bytes") }
+    if bytes >= 1 << 20 && bytes.is_multiple_of(1 << 20) { format!("{} MiB", bytes >> 20) } else { format!("{bytes} bytes") }
 }
 
 fn short_id(hash: &str) -> String {
