@@ -162,18 +162,58 @@ pub fn prepare(cmd: &mut tokio::process::Command) {
     }
     #[cfg(windows)]
     {
-        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
         cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP);
     }
 }
 
+#[cfg(windows)]
+const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+#[cfg(windows)]
+const CREATE_NEW_PROCESS_GROUP: u32 = 0x0000_0200;
+#[cfg(windows)]
+const CREATE_SUSPENDED: u32 = 0x0000_0004;
+
+/// [`prepare`] for the job's main process, to be followed by [`adopt`]. On
+/// Windows the process starts suspended and `adopt` resumes it once it is in
+/// its Job Objects, so no grandchild can be spawned outside them. Never use
+/// this for a command that is not passed to `adopt`: it would stay suspended.
+pub fn prepare_job(cmd: &mut tokio::process::Command) {
+    prepare(cmd);
+    #[cfg(windows)]
+    cmd.creation_flags(CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP | CREATE_SUSPENDED);
+}
+
 /// The hard memory cap the kernel enforces for a job whose nominal limit is
 /// `limit_mb`. The worker's once-a-second sampler stops a job at its nominal
-/// limit; the kernel cap sits a little above it and catches spikes faster
-/// than the sampler can see them.
+/// limit (by resident memory); the kernel cap sits above it and catches
+/// spikes faster than the sampler can see them.
+///
+/// On Windows the cap is a job *commit* limit, which counts reserved address
+/// space (JVM, Go, .NET reserve far more than they touch), so it gets much
+/// more headroom than the Linux RSS-based cgroup limit.
 pub fn kernel_cap_mb(limit_mb: u64) -> u64 {
-    limit_mb + (limit_mb / 4).max(128)
+    static RAM_MB: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
+    let ram = *RAM_MB.get_or_init(|| {
+        match sysinfo::System::new() {
+            Ok(mut sys) => {
+                sys.refresh_memory();
+                sys.total_memory() / (1024 * 1024)
+            }
+            Err(_) => 0,
+        }
+    });
+    cap_for(limit_mb, ram, cfg!(windows))
+}
+
+/// Pure form of [`kernel_cap_mb`]: no overflow for absurd limits, never below
+/// the limit itself, and not above physical RAM (`ram_mb` 0 = unknown).
+fn cap_for(limit_mb: u64, ram_mb: u64, windows: bool) -> u64 {
+    let raw = if windows {
+        limit_mb.saturating_mul(2).max(limit_mb.saturating_add(1024))
+    } else {
+        limit_mb.saturating_add((limit_mb / 4).max(128))
+    };
+    if ram_mb == 0 { raw } else { raw.min(ram_mb.max(limit_mb)) }
 }
 
 /// A job's hold on its processes, from spawn until it is reported finished.
@@ -187,6 +227,12 @@ pub struct JobGuard {
     cap_mb: Option<u64>,
     /// Running inside a cgroup-limited systemd scope (Linux).
     scoped: bool,
+    /// The scope's cgroup directory, once found (Linux).
+    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    cgroup: std::sync::Mutex<Option<PathBuf>>,
+    /// Highest `oom_kill` count seen in the cgroup: the scope vanishes when
+    /// its last process dies, so it has to be remembered while it exists.
+    oom_seen: std::sync::atomic::AtomicU64,
     #[cfg(windows)]
     job: Option<winjob::Owned>,
 }
@@ -197,12 +243,16 @@ impl JobGuard {
         let Some(cap) = self.cap_mb else { return false };
         #[cfg(windows)]
         if let Some(job) = &self.job {
-            let _ = (exit_code, peak_rss_mb);
-            return job.peak_commit_mb() + 4 >= cap;
+            let _ = peak_rss_mb;
+            // A job that exited 0 finished its work; only a non-zero or
+            // abnormal exit can have been the commit limit's doing.
+            return exit_code != Some(0) && job.peak_commit_mb() + 4 >= cap;
         }
-        // The cgroup OOM killer sends SIGKILL (no exit code); the last sample
-        // before it was close to the cap.
-        self.scoped && exit_code.is_none() && peak_rss_mb * 10 >= cap * 7
+        // The cgroup OOM killer kills one process, usually a child of `sh`,
+        // so the job itself may exit 137 rather than die by signal. The
+        // cgroup's own `oom_kill` counter is authoritative; failing that, a
+        // SIGKILL-ish exit with the last sample close to the cap.
+        self.scoped && (self.oom_kills() > 0 || (matches!(exit_code, None | Some(137)) && peak_rss_mb * 10 >= cap * 7))
     }
 
     /// Has the kernel already refused the job memory at its cap? (Windows
@@ -213,12 +263,63 @@ impl JobGuard {
         if let (Some(job), Some(cap)) = (&self.job, self.cap_mb) {
             return job.peak_commit_mb() + 4 >= cap;
         }
-        false
+        self.oom_kills() > 0
+    }
+
+    /// How many processes the cgroup OOM killer has killed in this job's
+    /// scope (0 when there is no scope). Call it while the job runs (e.g.
+    /// with each memory sample) so the count is remembered after the scope
+    /// is gone.
+    pub fn oom_kills(&self) -> u64 {
+        use std::sync::atomic::Ordering::Relaxed;
+        #[cfg(target_os = "linux")]
+        if let Some(dir) = self.cgroup_dir()
+            && let Ok(text) = std::fs::read_to_string(dir.join("memory.events"))
+        {
+            self.oom_seen.fetch_max(parse_oom_kill(&text), Relaxed);
+        }
+        self.oom_seen.load(Relaxed)
+    }
+
+    /// Pids of every process in the job's cgroup, including daemons that
+    /// `setsid`/double-forked out of the process tree and group. Empty when
+    /// there is no cgroup (then only the parent-pid tree and process group
+    /// are known, and such daemons escape accounting, pause and kill).
+    pub fn member_pids(&self) -> Vec<u32> {
+        #[cfg(target_os = "linux")]
+        if let Some(dir) = self.cgroup_dir() {
+            self.oom_kills();
+            if let Ok(text) = std::fs::read_to_string(dir.join("cgroup.procs")) {
+                return text.lines().filter_map(|l| l.trim().parse().ok()).collect();
+            }
+        }
+        Vec::new()
+    }
+
+    /// The scope's cgroup v2 directory. `systemd-run --scope` moves itself
+    /// into the scope just before exec, so right after spawn the child may
+    /// still be in the worker's cgroup: only a different cgroup counts.
+    #[cfg(target_os = "linux")]
+    fn cgroup_dir(&self) -> Option<PathBuf> {
+        if !self.scoped || self.pid == 0 {
+            return None;
+        }
+        let mut cached = self.cgroup.lock().ok()?;
+        if cached.is_none() {
+            let mine = std::fs::read_to_string("/proc/self/cgroup").ok().and_then(|t| parse_cgroup_v2(&t));
+            let theirs = std::fs::read_to_string(format!("/proc/{}/cgroup", self.pid)).ok().and_then(|t| parse_cgroup_v2(&t));
+            if let Some(c) = theirs.filter(|c| Some(c) != mine.as_ref() && c.ends_with(".scope")) {
+                *cached = Some(Path::new("/sys/fs/cgroup").join(c.trim_start_matches('/')));
+            }
+        }
+        cached.clone()
     }
 
     /// Freeze (or thaw) every process of the job: SIGSTOP/SIGCONT to its
-    /// process group on Linux, macOS and Android; on Windows every thread of
-    /// every process in its Job Object is suspended (or resumed).
+    /// process group (and, in a cgroup, to each member, which also reaches
+    /// daemons that left the group) on Linux, macOS and Android; on Windows
+    /// every thread of every process in its Job Object is suspended (or
+    /// resumed). Without a cgroup a `setsid` daemon is not paused.
     pub fn set_frozen(&self, frozen: bool) -> bool {
         if self.pid == 0 {
             return false;
@@ -226,7 +327,11 @@ impl JobGuard {
         #[cfg(unix)]
         unsafe {
             let sig = if frozen { libc::SIGSTOP } else { libc::SIGCONT };
-            libc::kill(-(self.pid as i32), sig) == 0 || libc::kill(self.pid as i32, sig) == 0
+            let mut ok = libc::kill(-(self.pid as i32), sig) == 0 || libc::kill(self.pid as i32, sig) == 0;
+            for m in self.member_pids() {
+                ok |= libc::kill(m as i32, sig) == 0;
+            }
+            ok
         }
         #[cfg(windows)]
         {
@@ -244,20 +349,78 @@ impl JobGuard {
     }
 
     /// End every process the job started that is still running (a job's
-    /// background processes do not outlive it).
+    /// background processes do not outlive it). Call it AFTER the main
+    /// process has been reaped (as `exec` does): it then refuses to signal
+    /// the process group if the leader's pid exists again, because that pid
+    /// was reused by an unrelated process and the group is no longer ours (a
+    /// pgid cannot be reused while any member of the group is alive, so if
+    /// the pid is free any group members are ours). A tiny race remains
+    /// between that check and the kill; the only fully safe order is
+    /// [`JobGuard::end_unreaped`] before reaping.
     pub fn end(&self) {
         #[cfg(windows)]
         if let Some(job) = &self.job {
             job.terminate();
         }
         #[cfg(unix)]
-        if self.pid != 0 {
-            unsafe {
-                libc::kill(-(self.pid as i32), libc::SIGKILL);
-            }
-        }
+        self.end_unix(true);
         let _ = self.pid;
     }
+
+    /// Like [`JobGuard::end`] for use while the main process has not been
+    /// reaped yet (a zombie still owns its pid, so the group is certainly
+    /// ours): kills the group unconditionally.
+    pub fn end_unreaped(&self) {
+        #[cfg(windows)]
+        if let Some(job) = &self.job {
+            job.terminate();
+        }
+        #[cfg(unix)]
+        self.end_unix(false);
+    }
+
+    #[cfg(unix)]
+    fn end_unix(&self, reaped: bool) {
+        if self.pid == 0 {
+            return;
+        }
+        // The cgroup first: it holds daemons that left the process group.
+        #[cfg(target_os = "linux")]
+        if let Some(dir) = self.cgroup_dir() {
+            // cgroup.kill (Linux 5.14+) kills the whole subtree atomically.
+            if std::fs::write(dir.join("cgroup.kill"), "1").is_err() {
+                for m in self.member_pids() {
+                    unsafe {
+                        libc::kill(m as i32, libc::SIGKILL);
+                    }
+                }
+            }
+        }
+        unsafe {
+            if reaped && pid_exists(self.pid) {
+                return;
+            }
+            libc::kill(-(self.pid as i32), libc::SIGKILL);
+        }
+    }
+}
+
+/// Does a process with this pid exist (zombies included)?
+#[cfg(unix)]
+fn pid_exists(pid: u32) -> bool {
+    unsafe { libc::kill(pid as i32, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
+}
+
+/// `oom_kill` from a cgroup v2 `memory.events`.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_oom_kill(text: &str) -> u64 {
+    text.lines().find_map(|l| l.strip_prefix("oom_kill ")).and_then(|n| n.trim().parse().ok()).unwrap_or(0)
+}
+
+/// The cgroup v2 path (`0::/a/b.scope`) out of `/proc/<pid>/cgroup`.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn parse_cgroup_v2(text: &str) -> Option<String> {
+    text.lines().find_map(|l| l.strip_prefix("0::")).map(|p| p.trim().to_string()).filter(|p| p.starts_with('/'))
 }
 
 /// Tie a spawned job to the worker's lifetime and give it its own kernel
@@ -278,12 +441,18 @@ pub fn adopt(child: &tokio::process::Child, cap_mb: Option<u64>, scoped: bool) -
                 job = winjob::Owned::new(cap_mb).filter(|j| j.assign(handle as _));
             }
         }
-        JobGuard { pid, cap_mb: if job.is_some() { cap_mb } else { None }, scoped, job }
+        // A process made with `prepare_job` starts suspended so it could not
+        // spawn anything before this point; let it run now. For a process
+        // that was not suspended ResumeThread changes nothing.
+        if pid != 0 {
+            winjob::freeze(&[pid], false);
+        }
+        JobGuard { pid, cap_mb: if job.is_some() { cap_mb } else { None }, scoped, cgroup: Default::default(), oom_seen: Default::default(), job }
     }
     #[cfg(not(windows))]
     {
         let _ = child;
-        JobGuard { pid, cap_mb: if scoped { cap_mb } else { None }, scoped }
+        JobGuard { pid, cap_mb: if scoped { cap_mb } else { None }, scoped, cgroup: Default::default(), oom_seen: Default::default() }
     }
 }
 
@@ -409,7 +578,7 @@ mod winjob {
             info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
             if let Some(cap) = cap_mb {
                 info.BasicLimitInformation.LimitFlags |= JOB_OBJECT_LIMIT_JOB_MEMORY;
-                info.JobMemoryLimit = cap as usize * MB;
+                info.JobMemoryLimit = (cap as u128 * MB as u128).min(usize::MAX as u128) as usize;
             }
             SetInformationJobObject(
                 h,
@@ -518,7 +687,10 @@ mod winjob {
 pub async fn kill_tree(pid: u32) {
     #[cfg(unix)]
     unsafe {
-        // The job leads its own process group (see `prepare`).
+        // The job leads its own process group (see `prepare`). Callers run
+        // this before reaping the child, so the pgid is still ours. Daemons
+        // that left the group are only reached through `JobGuard::end`'s
+        // cgroup kill.
         libc::kill(-(pid as i32), libc::SIGKILL);
         libc::kill(pid as i32, libc::SIGKILL);
     }
@@ -585,8 +757,32 @@ mod tests {
             s.join(" "),
             "--user --scope --quiet --collect -p MemoryMax=1280M -p MemorySwapMax=0 -- node app.js --x"
         );
-        assert_eq!(kernel_cap_mb(400), 528);
-        assert_eq!(kernel_cap_mb(4000), 5000);
+    }
+
+    #[test]
+    fn caps_have_headroom_and_never_overflow() {
+        let big = 1 << 40;
+        assert_eq!(cap_for(400, big, false), 528);
+        assert_eq!(cap_for(4000, big, false), 5000);
+        assert_eq!(cap_for(150, big, true), 1174);
+        assert_eq!(cap_for(4000, big, true), 8000);
+        // Clamped to physical RAM, but never under the limit itself.
+        assert_eq!(cap_for(10_000, 16_000, true), 16_000);
+        assert_eq!(cap_for(20_000, 16_000, false), 20_000);
+        assert_eq!(cap_for(u64::MAX, 16_000, true), u64::MAX);
+        assert_eq!(cap_for(u64::MAX / 2 + 5, 0, true), u64::MAX);
+        assert!(kernel_cap_mb(500) >= 500);
+    }
+
+    #[test]
+    fn cgroup_text_parses() {
+        assert_eq!(parse_oom_kill("low 0\nhigh 0\nmax 3\noom 2\noom_kill 1\noom_group_kill 0\n"), 1);
+        assert_eq!(parse_oom_kill("oom 0\n"), 0);
+        assert_eq!(
+            parse_cgroup_v2("0::/user.slice/user-1000.slice/user@1000.service/app.slice/run-r1.scope\n").as_deref(),
+            Some("/user.slice/user-1000.slice/user@1000.service/app.slice/run-r1.scope")
+        );
+        assert_eq!(parse_cgroup_v2("12:memory:/x\n"), None);
     }
 
     #[test]
