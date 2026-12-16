@@ -80,9 +80,13 @@ struct RunArgs {
     /// Coordinator address (host:port or ws://host:port). Omit to discover one on the LAN.
     #[arg(long, short, env = "WEFT_COORDINATOR")]
     coordinator: Option<String>,
-    /// Access token (saved after pairing, so usually only needed once).
-    #[arg(long, env = "WEFT_TOKEN")]
+    /// Access token. Visible to other local users in `ps`; prefer --token-file,
+    /// or just pair once (the token is saved in the data dir).
+    #[arg(long, env = "WEFT_TOKEN", hide_env_values = true)]
     token: Option<String>,
+    /// Read the access token from this file (preferred over --token).
+    #[arg(long, env = "WEFT_TOKEN_FILE")]
+    token_file: Option<PathBuf>,
     /// One-time pairing code shown by the coordinator.
     #[arg(long)]
     pair: Option<String>,
@@ -189,13 +193,13 @@ fn default_data_dir() -> PathBuf {
     home.unwrap_or_else(|| PathBuf::from(".")).join(".weft").join("worker")
 }
 
-fn config(a: RunArgs) -> WorkerConfig {
+fn config(a: RunArgs) -> anyhow::Result<WorkerConfig> {
     let data_dir = a.data_dir.unwrap_or_else(default_data_dir);
     let box_dir = a.box_dir.unwrap_or_else(|| data_dir.join("box"));
     let mut c = WorkerConfig::new(data_dir);
     c.linux_box = a.proot.map(|proot| weft_worker::linuxbox::BoxConfig { dir: box_dir, proot, loader: a.proot_loader });
     c.coordinator = a.coordinator;
-    c.token = a.token;
+    c.token = resolve_token(a.token, a.token_file.as_deref())?;
     c.pair_code = a.pair;
     c.pair_only = a.pair_only;
     c.name = a.name;
@@ -210,7 +214,16 @@ fn config(a: RunArgs) -> WorkerConfig {
     c.sim = Simulation { mem_mb: a.sim_mem_mb, cpus: a.sim_cpus, battery: a.sim_battery, platform: a.sim_platform };
     c.sharing = weft_worker::Sharing { mem_mb: a.share_mem, cpus: a.share_cpus, disk_mb: a.share_disk, paused: false };
     c.keep_workspaces = std::time::Duration::from_secs_f64(a.keep_workspaces_hours.max(0.0) * 3600.0);
-    c
+    Ok(c)
+}
+
+/// The token file wins over --token / WEFT_TOKEN.
+fn resolve_token(token: Option<String>, file: Option<&std::path::Path>) -> anyhow::Result<Option<String>> {
+    let Some(path) = file else { return Ok(token) };
+    let t = std::fs::read_to_string(path).map_err(|e| anyhow::anyhow!("cannot read token file {}: {e}", path.display()))?;
+    let t = t.trim();
+    anyhow::ensure!(!t.is_empty(), "token file {} is empty", path.display());
+    Ok(Some(t.to_string()))
 }
 
 
@@ -257,7 +270,7 @@ async fn main() -> anyhow::Result<()> {
         }
         Some(Cmd::LinuxBox { cmd }) => box_command(cmd),
         Some(Cmd::Info { run }) => {
-            let c = config(run);
+            let c = config(run)?;
             let mut probe = weft_worker::telemetry::Probe::new(&c.data_dir, c.sim.clone());
             let r = probe.resources(0, &c.policy);
             println!("platform   {}", probe.platform().as_str());
@@ -289,7 +302,7 @@ async fn main() -> anyhow::Result<()> {
             tracing_subscriber::fmt()
                 .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
                 .init();
-            let handle = weft_worker::spawn(config(cli.run));
+            let handle = weft_worker::spawn(config(cli.run)?);
             let ctl = handle.ctl.clone();
             tokio::spawn(async move {
                 if tokio::signal::ctrl_c().await.is_ok() {
@@ -311,5 +324,17 @@ mod tests {
         assert_eq!(super::parse_size_mb("1500M"), Ok(1500));
         assert_eq!(super::parse_size_mb("800"), Ok(800));
         assert!(super::parse_size_mb("lots").is_err());
+    }
+
+    #[test]
+    fn token_file_wins_and_is_trimmed() {
+        let f = std::env::temp_dir().join(format!("weft-tf-{}", std::process::id()));
+        std::fs::write(&f, "  abc\n").unwrap();
+        assert_eq!(super::resolve_token(Some("argv".into()), Some(&f)).unwrap().as_deref(), Some("abc"));
+        assert_eq!(super::resolve_token(Some("argv".into()), None).unwrap().as_deref(), Some("argv"));
+        std::fs::write(&f, "\n").unwrap();
+        assert!(super::resolve_token(None, Some(&f)).is_err());
+        std::fs::remove_file(&f).ok();
+        assert!(super::resolve_token(None, Some(&f)).is_err());
     }
 }
