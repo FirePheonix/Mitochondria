@@ -58,6 +58,8 @@ pub fn router(c: Shared) -> Router {
         .route("/api/devices/{id}", axum::routing::delete(forget_device))
         .route("/api/devices/{id}/drain", post(drain))
         .route("/api/pair/code", post(new_pairing_code))
+        .route("/api/tokens", get(list_tokens))
+        .route("/api/tokens/{id}", axum::routing::delete(revoke_token))
         .route_layer(middleware::from_fn(require_admin));
 
     let protected = protected
@@ -154,6 +156,15 @@ async fn device(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<we
 
 async fn forget_device(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<serde_json::Value> {
     c.forget_device(&id).map_err(bad)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn list_tokens(State(c): State<Shared>) -> Json<Vec<crate::state::TokenView>> {
+    Json(c.list_tokens())
+}
+
+async fn revoke_token(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<serde_json::Value> {
+    c.revoke_token(&id).map_err(|_| not_found("token"))?;
     Ok(Json(json!({ "ok": true })))
 }
 

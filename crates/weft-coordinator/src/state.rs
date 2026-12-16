@@ -17,7 +17,7 @@ use weft_proto::{
     JobSpec, JobState, LogChunk, PROTOCOL_VERSION, Resources, Role, WorkerMsg, new_id, now_ms,
 };
 
-use crate::db::Db;
+use crate::db::{Db, hash_token};
 use crate::scheduler::{self, ActiveJob, Candidate};
 
 #[derive(Clone, Debug)]
@@ -55,6 +55,8 @@ impl Default for Config {
 
 struct Conn {
     id: u64,
+    /// Who authenticated this connection: a token hash, or `ADMIN_OWNER`.
+    owner: String,
     tx: mpsc::UnboundedSender<CoordMsg>,
 }
 
@@ -96,9 +98,32 @@ impl JobEntry {
 struct Inner {
     devices: HashMap<DeviceId, DeviceEntry>,
     jobs: HashMap<JobId, JobEntry>,
-    tokens: HashMap<String, (String, Role)>,
+    /// Keyed by the SHA-256 of the token.
+    tokens: HashMap<String, TokenRec>,
     pairing: Option<Pairing>,
     last_pair_failure_ms: i64,
+}
+
+struct TokenRec {
+    name: String,
+    role: Role,
+    created_ms: i64,
+}
+
+/// What `GET /api/tokens` shows: never the secret.
+#[derive(Debug, Clone, serde::Serialize)]
+pub struct TokenView {
+    pub id: String,
+    pub name: String,
+    pub role: Role,
+    pub created_ms: i64,
+}
+
+/// Owner id of the admin token (it is not in the token table).
+const ADMIN_OWNER: &str = "admin";
+
+fn short_id(hash: &str) -> String {
+    hash[..8].to_string()
 }
 
 pub struct Coordinator {
@@ -161,7 +186,8 @@ impl Coordinator {
                 t
             }
         };
-        let tokens: HashMap<String, (String, Role)> = db.tokens()?.into_iter().map(|(t, n, r)| (t, (n, r))).collect();
+        let tokens: HashMap<String, TokenRec> =
+            db.tokens()?.into_iter().map(|(h, name, role, created_ms)| (h, TokenRec { name, role, created_ms })).collect();
 
         let now = now_ms();
         let mut devices = HashMap::new();
@@ -226,12 +252,47 @@ impl Coordinator {
         &self.admin_token
     }
 
+    /// Who a token is and what it may do: an owner id (the token's hash, or
+    /// `admin`) and a role. `None` if it is not a valid token.
+    fn authenticate(&self, token: &str) -> Option<(String, Role)> {
+        if ct_eq(token, &self.admin_token) {
+            return Some((ADMIN_OWNER.to_string(), Role::Admin));
+        }
+        let hash = hash_token(token);
+        let role = self.lock().tokens.get(&hash).map(|t| t.role)?;
+        Some((hash, role))
+    }
+
     /// The role a token grants, or `None` if it is not a valid token.
     pub fn token_role(&self, token: &str) -> Option<Role> {
-        if ct_eq(token, &self.admin_token) {
-            return Some(Role::Admin);
+        self.authenticate(token).map(|(_, role)| role)
+    }
+
+    /// Issued tokens, oldest first. The admin token is not listed.
+    pub fn list_tokens(&self) -> Vec<TokenView> {
+        let mut v: Vec<TokenView> = self
+            .lock()
+            .tokens
+            .iter()
+            .map(|(h, t)| TokenView { id: short_id(h), name: t.name.clone(), role: t.role, created_ms: t.created_ms })
+            .collect();
+        v.sort_by(|a, b| a.created_ms.cmp(&b.created_ms).then(a.id.cmp(&b.id)));
+        v
+    }
+
+    /// Delete a token and cut off any worker connected with it.
+    pub fn revoke_token(&self, id: &str) -> Result<()> {
+        let mut inner = self.lock();
+        let hash = inner.tokens.keys().find(|h| short_id(h) == id).cloned().ok_or_else(|| anyhow!("no such token"))?;
+        self.db().delete_token(&hash)?;
+        inner.tokens.remove(&hash);
+        for d in inner.devices.values() {
+            if let Some(conn) = d.conn.as_ref().filter(|c| c.owner == hash) {
+                let _ = conn.tx.send(CoordMsg::Refused { reason: "this token was revoked".into() });
+            }
         }
-        self.lock().tokens.iter().find(|(t, _)| ct_eq(t, token)).map(|(_, (_, role))| *role)
+        info!(token = id, "token revoked");
+        Ok(())
     }
 
     /// A fresh 6-digit pairing code, valid for ten minutes. The token it
@@ -280,9 +341,17 @@ impl Coordinator {
         };
         inner.pairing = None;
         let mut mint = |role: Role| -> Result<String> {
-            let token = random_token();
-            self.db().add_token(&token, name, role, now_ms())?;
-            inner.tokens.insert(token.clone(), (name.to_string(), role));
+            let (token, hash) = loop {
+                let token = random_token();
+                let hash = hash_token(&token);
+                // Short ids must be unique so revoking by id is unambiguous.
+                if !inner.tokens.keys().any(|h| short_id(h) == short_id(&hash)) {
+                    break (token, hash);
+                }
+            };
+            let created_ms = now_ms();
+            self.db().add_token(&hash, name, role, created_ms)?;
+            inner.tokens.insert(hash, TokenRec { name: name.to_string(), role, created_ms });
             Ok(token)
         };
         let token = mint(role)?;
@@ -471,13 +540,13 @@ impl Coordinator {
         if protocol != PROTOCOL_VERSION {
             return Err(Refusal(format!("protocol {protocol} unsupported (coordinator speaks {PROTOCOL_VERSION})")));
         }
-        match self.token_role(&token) {
+        let owner = match self.authenticate(&token) {
             None => return Err(Refusal("invalid token".into())),
-            Some(role) if !role.can_work() => {
+            Some((_, role)) if !role.can_work() => {
                 return Err(Refusal(format!("a {} token cannot join as a worker", role.as_str())));
             }
-            Some(_) => {}
-        }
+            Some((owner, _)) => owner,
+        };
         if device.device_id.is_empty() {
             return Err(Refusal("empty device id".into()));
         }
@@ -504,7 +573,7 @@ impl Coordinator {
                 draining,
                 last_seen_ms: now,
                 connected_ms: Some(now),
-                conn: Some(Conn { id: conn_id, tx: tx.clone() }),
+                conn: Some(Conn { id: conn_id, owner, tx: tx.clone() }),
             },
         );
 
@@ -924,5 +993,66 @@ mod tests {
         assert!(err.contains("wait"), "{err}");
         // The throttled attempt was not counted against the code.
         assert_eq!(c.lock().pairing.as_ref().unwrap().failures, 1);
+    }
+
+    fn hello(token: &str, device_id: &str) -> WorkerMsg {
+        WorkerMsg::Hello {
+            protocol: PROTOCOL_VERSION,
+            token: token.into(),
+            device: DeviceInfo {
+                device_id: device_id.into(),
+                name: device_id.into(),
+                platform: weft_proto::Platform::Other,
+                os_version: String::new(),
+                arch: String::new(),
+                hostname: String::new(),
+                backends: vec![],
+                agents: vec![],
+                tags: vec![],
+                max_concurrent_jobs: 1,
+                reserve_mb: 0,
+                worker_version: String::new(),
+            },
+            resources: Resources::default(),
+            running_jobs: vec![],
+            paused_jobs: vec![],
+        }
+    }
+
+    fn paired(c: &Coordinator, role: Role) -> String {
+        let (code, _) = c.new_pairing_code(role);
+        c.pair(&code, "t").unwrap().token
+    }
+
+    #[test]
+    fn tokens_are_stored_hashed_and_listed_without_secrets() {
+        let c = coord();
+        let tok = paired(&c, Role::Client);
+        assert_eq!(c.token_role(&tok), Some(Role::Client));
+        assert_eq!(c.token_role("nope"), None);
+        assert!(c.lock().tokens.keys().all(|k| *k != tok));
+        assert!(c.db().tokens().unwrap().iter().all(|t| t.0 != tok));
+        let list = c.list_tokens();
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].id.len(), 8);
+        assert!(!serde_json::to_string(&list).unwrap().contains(&tok));
+    }
+
+    #[test]
+    fn revoking_a_token_removes_it_and_cuts_its_worker() {
+        let c = coord();
+        let tok = paired(&c, Role::Worker);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        c.worker_connected(hello(&tok, "dev1"), tx).unwrap();
+        let id = c.list_tokens()[0].id.clone();
+        c.revoke_token(&id).unwrap();
+        assert_eq!(c.token_role(&tok), None);
+        assert!(c.list_tokens().is_empty());
+        let mut refused = false;
+        while let Ok(m) = rx.try_recv() {
+            refused |= matches!(m, CoordMsg::Refused { reason } if reason.contains("revoked"));
+        }
+        assert!(refused);
+        assert!(c.revoke_token(&id).is_err());
     }
 }

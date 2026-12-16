@@ -8,7 +8,17 @@ use std::path::Path;
 
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
+use sha2::{Digest, Sha256};
 use weft_proto::{DeviceInfo, Job, JobState, LogChunk, Role, Stream};
+
+/// Tokens are stored as the SHA-256 (hex) of the secret, never the secret.
+pub fn hash_token(token: &str) -> String {
+    use std::fmt::Write;
+    Sha256::digest(token.as_bytes()).iter().fold(String::with_capacity(64), |mut s, b| {
+        let _ = write!(s, "{b:02x}");
+        s
+    })
+}
 
 pub struct Db {
     conn: Connection,
@@ -55,6 +65,7 @@ impl Db {
         let conn = Connection::open(path)?;
         conn.execute_batch(SCHEMA)?;
         Self::migrate(&conn)?;
+        Self::hash_plaintext_tokens(&conn)?;
         Ok(Db { conn })
     }
 
@@ -62,6 +73,7 @@ impl Db {
         let conn = Connection::open_in_memory()?;
         conn.execute_batch(SCHEMA)?;
         Self::migrate(&conn)?;
+        Self::hash_plaintext_tokens(&conn)?;
         Ok(Db { conn })
     }
 
@@ -77,6 +89,22 @@ impl Db {
         Ok(())
     }
 
+    /// Databases from before tokens were hashed hold the secrets themselves.
+    /// Hash them in place, once (a plaintext token and a hash look alike, so
+    /// a kv flag records that it was done).
+    fn hash_plaintext_tokens(conn: &Connection) -> Result<()> {
+        let done = conn.query_row("SELECT value FROM kv WHERE key = 'tokens_hashed'", [], |r| r.get::<_, String>(0)).optional()?;
+        if done.is_some() {
+            return Ok(());
+        }
+        let rows: Vec<String> = conn.prepare("SELECT token FROM tokens")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        for plain in rows {
+            conn.execute("UPDATE tokens SET token = ?2 WHERE token = ?1", params![plain, hash_token(&plain)])?;
+        }
+        conn.execute("INSERT INTO kv (key, value) VALUES ('tokens_hashed', '1')", [])?;
+        Ok(())
+    }
+
     pub fn kv_get(&self, key: &str) -> Result<Option<String>> {
         Ok(self.conn.query_row("SELECT value FROM kv WHERE key = ?1", [key], |r| r.get(0)).optional()?)
     }
@@ -89,6 +117,7 @@ impl Db {
         Ok(())
     }
 
+    /// `token` is the hash from [`hash_token`].
     pub fn add_token(&self, token: &str, name: &str, role: Role, now: i64) -> Result<()> {
         self.conn.execute(
             "INSERT OR REPLACE INTO tokens (token, name, created_ms, role) VALUES (?1, ?2, ?3, ?4)",
@@ -97,14 +126,20 @@ impl Db {
         Ok(())
     }
 
-    pub fn tokens(&self) -> Result<Vec<(String, String, Role)>> {
-        let mut st = self.conn.prepare("SELECT token, name, role FROM tokens")?;
+    /// (hash, name, role, created_ms)
+    pub fn tokens(&self) -> Result<Vec<(String, String, Role, i64)>> {
+        let mut st = self.conn.prepare("SELECT token, name, role, created_ms FROM tokens")?;
         let rows = st.query_map([], |r| {
             let role: String = r.get(2)?;
             // An unreadable role gets the least power, not the most.
-            Ok((r.get(0)?, r.get(1)?, Role::parse(&role).unwrap_or(Role::Worker)))
+            Ok((r.get(0)?, r.get(1)?, Role::parse(&role).unwrap_or(Role::Worker), r.get(3)?))
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
+    }
+
+    pub fn delete_token(&self, hash: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM tokens WHERE token = ?1", [hash])?;
+        Ok(())
     }
 
     pub fn save_device(&self, info: &DeviceInfo, last_seen_ms: i64, draining: bool) -> Result<()> {
@@ -265,7 +300,9 @@ mod tests {
         db.kv_set("a", "2").unwrap();
         assert_eq!(db.kv_get("a").unwrap().as_deref(), Some("2"));
         db.add_token("t", "phone", Role::Client, 1).unwrap();
-        assert_eq!(db.tokens().unwrap(), vec![("t".to_string(), "phone".to_string(), Role::Client)]);
+        assert_eq!(db.tokens().unwrap(), vec![("t".to_string(), "phone".to_string(), Role::Client, 1)]);
+        db.delete_token("t").unwrap();
+        assert!(db.tokens().unwrap().is_empty());
     }
 
     #[test]
@@ -277,6 +314,19 @@ mod tests {
         Db::migrate(&conn).unwrap();
         Db::migrate(&conn).unwrap(); // idempotent
         let db = Db { conn };
-        assert_eq!(db.tokens().unwrap(), vec![("old".to_string(), "laptop".to_string(), Role::Admin)]);
+        assert_eq!(db.tokens().unwrap(), vec![("old".to_string(), "laptop".to_string(), Role::Admin, 1)]);
+    }
+
+    #[test]
+    fn plaintext_tokens_are_hashed_once_on_open() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA).unwrap();
+        conn.execute("INSERT INTO tokens (token, name, created_ms, role) VALUES ('secret', 'laptop', 1, 'client')", []).unwrap();
+        Db::hash_plaintext_tokens(&conn).unwrap();
+        Db::hash_plaintext_tokens(&conn).unwrap(); // not hashed twice
+        let db = Db { conn };
+        let t = db.tokens().unwrap();
+        assert_eq!(t[0].0, hash_token("secret"));
+        assert_eq!(t[0].0.len(), 64);
     }
 }
