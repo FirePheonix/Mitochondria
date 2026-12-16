@@ -34,6 +34,9 @@ pub struct Config {
     pub log_cap_bytes: usize,
     /// Fixed admin token (otherwise generated once and stored).
     pub admin_token: Option<String>,
+    /// After a failed pairing attempt, further attempts within this long are
+    /// refused without being checked.
+    pub pair_throttle_ms: i64,
 }
 
 impl Default for Config {
@@ -45,6 +48,7 @@ impl Default for Config {
             offline_after_ms: 15_000,
             log_cap_bytes: 8 << 20,
             admin_token: None,
+            pair_throttle_ms: 1_000,
         }
     }
 }
@@ -94,6 +98,7 @@ struct Inner {
     jobs: HashMap<JobId, JobEntry>,
     tokens: HashMap<String, (String, Role)>,
     pairing: Option<Pairing>,
+    last_pair_failure_ms: i64,
 }
 
 pub struct Coordinator {
@@ -119,7 +124,11 @@ struct Pairing {
     role: Role,
     /// Also mint a worker token (the desktop app joins as both).
     with_worker: bool,
+    /// Wrong guesses so far; the code dies at `MAX_PAIR_FAILURES`.
+    failures: u32,
 }
+
+const MAX_PAIR_FAILURES: u32 = 5;
 
 /// What a pairing code was traded for.
 #[derive(Debug, Clone)]
@@ -180,7 +189,7 @@ impl Coordinator {
 
         let (events, _) = broadcast::channel(4096);
         Ok(Arc::new(Coordinator {
-            inner: Mutex::new(Inner { devices, jobs, tokens, pairing: None }),
+            inner: Mutex::new(Inner { devices, jobs, tokens, pairing: None, last_pair_failure_ms: 0 }),
             db: Mutex::new(db),
             events,
             wake: Notify::new(),
@@ -237,16 +246,37 @@ impl Coordinator {
         let n = uuid::Uuid::new_v4().as_u128() % 1_000_000;
         let code = format!("{n:06}");
         let expires_ms = now_ms() + PAIRING_TTL_MS;
-        self.lock().pairing = Some(Pairing { code: code.clone(), expires_ms, role, with_worker });
+        self.lock().pairing = Some(Pairing { code: code.clone(), expires_ms, role, with_worker, failures: 0 });
         (code, expires_ms)
     }
 
-    /// Trade a pairing code for a long-lived token. Codes are single-use.
+    /// Trade a pairing code for a long-lived token. Codes are single-use, and
+    /// die after `MAX_PAIR_FAILURES` wrong guesses so the 6 digits cannot be
+    /// brute-forced from the LAN.
     pub fn pair(&self, code: &str, name: &str) -> Result<Paired> {
+        let now = now_ms();
         let mut inner = self.lock();
-        let (role, with_worker) = match &inner.pairing {
-            Some(p) if ct_eq(&p.code, code.trim()) && p.expires_ms > now_ms() => (p.role, p.with_worker),
-            _ => bail!("invalid or expired pairing code"),
+        if now - inner.last_pair_failure_ms < self.config.pair_throttle_ms {
+            bail!("too many attempts, wait a moment");
+        }
+        let hit = match inner.pairing.as_mut() {
+            Some(p) if p.expires_ms > now => {
+                if ct_eq(&p.code, code.trim()) {
+                    Some((p.role, p.with_worker))
+                } else {
+                    p.failures += 1;
+                    if p.failures >= MAX_PAIR_FAILURES {
+                        warn!("pairing code invalidated after {MAX_PAIR_FAILURES} wrong attempts");
+                        inner.pairing = None;
+                    }
+                    None
+                }
+            }
+            _ => None,
+        };
+        let Some((role, with_worker)) = hit else {
+            inner.last_pair_failure_ms = now;
+            bail!("invalid or expired pairing code");
         };
         inner.pairing = None;
         let mut mint = |role: Role| -> Result<String> {
@@ -835,5 +865,64 @@ fn view(inner: &Inner, d: &DeviceEntry) -> DeviceView {
         reserved_mb: cap.committed_mb,
         schedulable_mb: if d.conn.is_some() { cap.schedulable_mb } else { 0 },
         schedulable_disk_mb: if d.conn.is_some() { cap.schedulable_disk_mb } else { None },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn coord() -> Arc<Coordinator> {
+        Coordinator::new(Config { pair_throttle_ms: 0, ..Config::default() }).unwrap()
+    }
+
+    #[test]
+    fn right_code_pairs_once() {
+        let c = coord();
+        let (code, _) = c.new_pairing_code(Role::Client);
+        assert!(c.pair(&code, "phone").is_ok());
+        assert!(c.pair(&code, "phone").is_err());
+    }
+
+    #[test]
+    fn five_wrong_codes_kill_the_live_code() {
+        let c = coord();
+        let (code, _) = c.new_pairing_code(Role::Client);
+        let wrong = if code == "000000" { "000001" } else { "000000" };
+        for _ in 0..5 {
+            assert!(c.pair(wrong, "x").is_err());
+        }
+        assert!(c.pair(&code, "x").is_err());
+    }
+
+    #[test]
+    fn four_wrong_codes_leave_it_alive() {
+        let c = coord();
+        let (code, _) = c.new_pairing_code(Role::Client);
+        let wrong = if code == "000000" { "000001" } else { "000000" };
+        for _ in 0..4 {
+            assert!(c.pair(wrong, "x").is_err());
+        }
+        assert!(c.pair(&code, "x").is_ok());
+    }
+
+    #[test]
+    fn expired_code_fails() {
+        let c = coord();
+        let (code, _) = c.new_pairing_code(Role::Client);
+        c.lock().pairing.as_mut().unwrap().expires_ms = now_ms() - 1;
+        assert!(c.pair(&code, "x").is_err());
+    }
+
+    #[test]
+    fn a_failed_attempt_throttles_the_next() {
+        let c = Coordinator::new(Config::default()).unwrap();
+        let (code, _) = c.new_pairing_code(Role::Client);
+        let wrong = if code == "000000" { "000001" } else { "000000" };
+        assert!(c.pair(wrong, "x").is_err());
+        let err = c.pair(&code, "x").unwrap_err().to_string();
+        assert!(err.contains("wait"), "{err}");
+        // The throttled attempt was not counted against the code.
+        assert_eq!(c.lock().pairing.as_ref().unwrap().failures, 1);
     }
 }
