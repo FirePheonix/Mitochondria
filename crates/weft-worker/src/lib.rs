@@ -781,6 +781,9 @@ impl Worker {
     }
 
     fn refuse(&self, job_id: &str, spec: &weft_proto::JobSpec) -> Option<String> {
+        if !exec::valid_job_id(job_id) {
+            return Some("invalid job id".into());
+        }
         if self.jobs.contains_key(job_id) {
             return Some("already running here".into());
         }
@@ -793,8 +796,13 @@ impl Worker {
         if !self.info.backends.contains(&spec.backend) {
             return Some(format!("no {:?} backend", spec.backend).to_lowercase());
         }
-        if matches!(spec.workspace, WorkspaceSpec::Path { .. }) && !self.cfg.allow_path_workspaces {
-            return Some("existing-directory workspaces are disabled".into());
+        if let WorkspaceSpec::Path { path } = &spec.workspace {
+            if !self.cfg.allow_path_workspaces {
+                return Some("existing-directory workspaces are disabled".into());
+            }
+            if spec.backend == BackendKind::Docker && !exec::docker_mountable(path) {
+                return Some("a Docker job's directory cannot contain ':'".into());
+            }
         }
         None
     }
