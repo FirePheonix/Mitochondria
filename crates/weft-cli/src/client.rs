@@ -96,6 +96,11 @@ impl Client {
         Self::read(r).await
     }
 
+    pub async fn delete<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
+        let r = self.http.delete(format!("{}{path}", self.base)).bearer_auth(&self.token).send().await.with_context(|| format!("cannot reach {}", self.base))?;
+        Self::read(r).await
+    }
+
     pub async fn post<T: DeserializeOwned>(&self, path: &str, body: &impl Serialize) -> Result<T> {
         let r = self
             .http

@@ -1,10 +1,12 @@
 //! Weft coordinator: device registry, scheduler, job store and API.
 
 pub mod api;
+pub mod cron;
 pub mod db;
 pub mod discovery;
 pub mod monitor;
 pub mod scheduler;
+pub mod schedules;
 pub mod state;
 
 use std::net::SocketAddr;
@@ -17,6 +19,7 @@ pub use state::{Config, Coordinator};
 pub async fn serve(c: Arc<Coordinator>, listener: tokio::net::TcpListener) -> anyhow::Result<()> {
     tokio::spawn(c.clone().run());
     monitor::spawn(c.clone());
+    tokio::spawn(schedules::run(c.clone()));
     let app = api::router(c);
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>()).await?;
     Ok(())
