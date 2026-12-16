@@ -1,9 +1,19 @@
 // Small shared building blocks in the Weft/SwiftDL style: grouped lists
 // with sticky-looking headers, hairline rows, quiet metadata.
-import type { ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { useTheme } from "./theme";
 import type { DeviceView, Job } from "./types";
+
+/** The current time, refreshed every `intervalMs`, so render stays pure. */
+export function useNow(intervalMs: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), intervalMs);
+    return () => clearInterval(id);
+  }, [intervalMs]);
+  return now;
+}
 
 export function GroupHeader({ title, count, right }: { title: string; count?: number; right?: string }) {
   const t = useTheme();

@@ -7,7 +7,27 @@ import { dur, gb, mono, useTheme } from "../../theme";
 import { ACTIVE, type LogChunk } from "../../types";
 import { Badge, Button, Dot, KV, jobBadge, jobColor, jobTitle, s } from "../../ui";
 
-const MAX_CHUNKS = 4000;
+const MAX_CHUNKS = 5000;
+const FLUSH_MS = 100;
+
+/** Merge by seq: deduped, sorted, capped to the newest MAX_CHUNKS. */
+function merge(prev: LogChunk[], incoming: LogChunk[]): LogChunk[] {
+  const tail = prev.length ? prev[prev.length - 1].seq : -1;
+  let ordered = true;
+  for (let i = 0; i < incoming.length; i++) {
+    if (incoming[i].seq <= (i ? incoming[i - 1].seq : tail)) { ordered = false; break; }
+  }
+  let out: LogChunk[];
+  if (ordered) {
+    out = prev.concat(incoming);
+  } else {
+    const m = new Map<number, LogChunk>();
+    for (const c of prev) m.set(c.seq, c);
+    for (const c of incoming) m.set(c.seq, c);
+    out = [...m.values()].sort((x, y) => x.seq - y.seq);
+  }
+  return out.length > MAX_CHUNKS ? out.slice(-MAX_CHUNKS) : out;
+}
 
 export default function JobDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -15,29 +35,40 @@ export default function JobDetail() {
   const insets = useSafeAreaInsets();
   const { jobs, api, onLog, deviceName, upsertJob } = useStore();
   const job = jobs.find((j) => j.id === id);
-  const [chunks, setChunks] = useState<LogChunk[]>([]);
-  const last = useRef(-1);
+  const [logs, setLogs] = useState<{ id?: string; list: LogChunk[] }>({ list: [] });
+  const chunks = logs.id === id ? logs.list : [];
   const scroller = useRef<ScrollViewInstance>(null);
 
-  // Catch up on stored output, then follow it live.
+  // Catch up on stored output, then follow it live. Chunks are collected and
+  // merged in batches so a burst of output is one render, not one per chunk.
   useEffect(() => {
     if (!api || !id) return;
     let cancelled = false;
+    let pending: LogChunk[] = [];
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const flush = () => {
+      timer = undefined;
+      if (cancelled || pending.length === 0) return;
+      const batch = pending;
+      pending = [];
+      setLogs((prev) => ({ id, list: merge(prev.id === id ? prev.list : [], batch) }));
+    };
     const add = (c: LogChunk) => {
-      if (c.seq <= last.current) return;
-      last.current = c.seq;
-      setChunks((prev) => (prev.length > MAX_CHUNKS ? [...prev.slice(-MAX_CHUNKS / 2), c] : [...prev, c]));
+      pending.push(c);
+      timer ??= setTimeout(flush, FLUSH_MS);
     };
     const off = onLog((jobId, c) => { if (jobId === id) add(c); });
     (async () => {
+      let after: number | undefined;
       for (;;) {
-        const page = await api.logs(id, last.current >= 0 ? last.current : undefined).catch(() => []);
+        const page = await api.logs(id, after).catch(() => []);
         if (cancelled) return;
         page.forEach(add);
         if (page.length < 5000) break;
+        after = page[page.length - 1].seq;
       }
     })();
-    return () => { cancelled = true; off(); };
+    return () => { cancelled = true; clearTimeout(timer); off(); };
   }, [api, id, onLog]);
 
   if (!job) {

@@ -27,6 +27,8 @@ interface WeftWorkerNative {
   deviceName(): string;
   start(coordinator: string, token: string, name: string, minBattery: number, onlyCharging: boolean): void;
   stop(): void;
+  /** Stop and clear the stored coordinator and token (sign-out). */
+  forget(): void;
   status(): WorkerStatus;
   logs(): string[];
   boxState(): BoxState;
