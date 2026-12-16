@@ -90,7 +90,10 @@ async fn auth(State(c): State<Shared>, Query(q): Query<TokenQuery>, headers: Hea
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .map(str::to_string);
-    let role = bearer.or(q.token).and_then(|t| c.token_role(t.trim()));
+    // Browsers cannot set headers on a WebSocket, so only the event stream
+    // may carry the token in the URL (URLs end up in logs and history).
+    let query_token = if req.uri().path() == "/api/events" { q.token } else { None };
+    let role = bearer.or(query_token).and_then(|t| c.token_role(t.trim()));
     match role {
         None => ApiError(StatusCode::UNAUTHORIZED, "missing or invalid token".into()).into_response(),
         Some(role) if !role.can_use_api() => {
