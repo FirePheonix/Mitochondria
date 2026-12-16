@@ -61,7 +61,7 @@ const MARK = `<svg viewBox="0 0 32 32"><path d="M9 11h14M9 16h14M9 21h14M13 7v18
 
 // ----- formatting ---------------------------------------------------------------
 
-const gb = (mb) => (mb >= 1024 ? `${(mb / 1024).toFixed(mb >= 10240 ? 0 : 1)} GB` : `${Math.round(mb)} MB`);
+const gb = (v) => { const mb = Number(v) || 0; return (mb >= 1024 ? `${(mb / 1024).toFixed(mb >= 10240 ? 0 : 1)} GB` : `${Math.round(mb)} MB`); };
 function dur(ms) {
   if (ms == null || ms < 0) return "–";
   const s = Math.floor(ms / 1000);
@@ -128,7 +128,7 @@ const needsYou = () => S.jobs.filter((j) => ["failed", "timed_out", "memory_exce
 
 function stateChip(state) {
   const s = STATE[state] || { label: state, c: "c-dim" };
-  return `<span class="chip"><span class="dot ${s.c} ${s.pulse ? "pulse" : ""}"></span>${s.label}</span>`;
+  return `<span class="chip"><span class="dot ${s.c} ${s.pulse ? "pulse" : ""}"></span>${esc(s.label)}</span>`;
 }
 function deviceState(d) {
   if (!d.online) return ["Offline", "c-dim"];
@@ -288,7 +288,7 @@ function renderSide() {
   $("#side-new").innerHTML = icon("pencil");
   const recent = S.jobs.slice(0, 30);
   $("#recent").innerHTML = recent.length
-    ? recent.map((j) => `<button data-job="${j.id}" title="${esc(jobTitle(j))}"><span class="dot ${STATE[j.state]?.c || "c-dim"} ${STATE[j.state]?.pulse ? "pulse" : ""}"></span><span>${esc(jobTitle(j))}</span></button>`).join("")
+    ? recent.map((j) => `<button data-job="${esc(j.id)}" title="${esc(jobTitle(j))}"><span class="dot ${STATE[j.state]?.c || "c-dim"} ${STATE[j.state]?.pulse ? "pulse" : ""}"></span><span>${esc(jobTitle(j))}</span></button>`).join("")
     : `<div class="recent-empty">${a.can_control ? "Jobs you run show up here." : "This computer only shares."}</div>`;
   $("#profile").innerHTML = `<span class="avatar">${initials(PROFILE.name)}</span><div class="who"><b>${esc(PROFILE.name)}</b><span>${esc(PROFILE.email)}</span></div>
     <button class="ghost-ic" data-x="theme" title="Theme">${icon("moon")}</button><button class="ghost-ic" data-x="fake" title="Sign out">${icon("logout")}</button>`;
@@ -428,8 +428,8 @@ async function submitComposer() {
 function jobRow(j, withCheck = true) {
   const [nc, note] = jobNote(j);
   const sub = j.device_id ? `${esc(devName(j.device_id) || j.device_id)} · ${esc(jobKind(j))}` : `<span class="${nc} c-text">${esc(note)}</span>`;
-  return `<div class="row ${withCheck ? "jobs-grid" : ""} ${S.sel.has(j.id) ? "sel" : ""} ${S.focus?.id === j.id ? "focus" : ""}" data-job="${j.id}" ${withCheck ? "" : 'style="grid-template-columns:minmax(0,1fr) auto 76px"'}>
-    ${withCheck ? `<div class="cb ${S.sel.has(j.id) ? "on" : ""}" data-sel="${j.id}"></div>` : ""}
+  return `<div class="row ${withCheck ? "jobs-grid" : ""} ${S.sel.has(j.id) ? "sel" : ""} ${S.focus?.id === j.id ? "focus" : ""}" data-job="${esc(j.id)}" ${withCheck ? "" : 'style="grid-template-columns:minmax(0,1fr) auto 76px"'}>
+    ${withCheck ? `<div class="cb ${S.sel.has(j.id) ? "on" : ""}" data-sel="${esc(j.id)}"></div>` : ""}
     <div class="main">${jobBubble(j)}<div class="t"><b><span class="tx">${esc(jobTitle(j))}</span></b><span>${sub}</span></div></div>
     <div class="r">${j.spec.kind.type === "agent" ? `<span class="chip">${icon("bot")}${esc(j.spec.kind.agent)}</span>` : ""}${stateChip(j.state)}</div>
     ${withCheck ? `<div class="cell">${gb(j.spec.resources?.mem_mb || 0)}${j.peak_mem_mb ? `<small>peak ${gb(j.peak_mem_mb)}</small>` : ""}</div>` : ""}
@@ -440,7 +440,7 @@ function jobRow(j, withCheck = true) {
 function jobCard(j) {
   const [nc, note] = jobNote(j);
   const dn = devName(j.device_id);
-  return `<div class="card ${S.focus?.id === j.id ? "focus" : ""}" data-job="${j.id}">
+  return `<div class="card ${S.focus?.id === j.id ? "focus" : ""}" data-job="${esc(j.id)}">
     <div class="top">${jobBubble(j, true)}<span>${esc(dn || "No device yet")}</span></div>
     <b>${esc(jobTitle(j))}</b>
     <div class="note ${nc} ${nc.startsWith("c-") ? "c-text" : ""}">${esc(note)}</div>
@@ -502,9 +502,9 @@ function viewDevices() {
       const id = d.info.device_id;
       const used = r.mem_total_mb ? 1 - r.mem_available_mb / r.mem_total_mb : 0;
       const bat = r.battery ? ` · ${Math.round(r.battery.percent)}%${r.battery.charging ? " charging" : ""}` : "";
-      return `<div class="row dev-grid ${S.focus?.id === id ? "focus" : ""}" data-device="${id}">
+      return `<div class="row dev-grid ${S.focus?.id === id ? "focus" : ""}" data-device="${esc(id)}">
         <div class="main"><span class="bubble">${icon(platformIcon(d.info.platform))}</span><div class="t"><b><span class="tx">${esc(d.info.name)}</span>${id === me ? `<span class="chip">This computer</span>` : ""}</b><span>${esc(d.info.platform)} · ${esc(d.info.os_version)}${bat}</span></div></div>
-        <div class="cell">${d.online ? `${Math.round(r.cpu_usage)}%` : "–"} <span class="dim">· ${r.cpu_cores} cores</span>${d.online ? `<div class="meter"><i style="width:${Math.round(r.cpu_usage)}%"></i></div>` : ""}</div>
+        <div class="cell">${d.online ? `${Math.round(r.cpu_usage)}%` : "–"} <span class="dim">· ${esc(r.cpu_cores)} cores</span>${d.online ? `<div class="meter"><i style="width:${Math.round(r.cpu_usage)}%"></i></div>` : ""}</div>
         <div class="cell">${d.online ? `${gb(r.mem_available_mb)} free` : "–"}<small>of ${gb(r.mem_total_mb)} · ${d.running_jobs.length} job${d.running_jobs.length === 1 ? "" : "s"}</small>${d.online ? `<div class="meter ${used > .85 ? "warn" : ""}"><i style="width:${Math.round(used * 100)}%"></i></div>` : ""}</div>
         <div class="r agents" style="justify-content:flex-start">${d.info.agents.slice(0, 3).map((x) => `<span class="chip">${esc(x.kind)}</span>`).join("") || `<span class="dim">–</span>`}</div>
         <div class="r">${deviceChip(d)}</div>
@@ -616,20 +616,20 @@ function viewAdd() {
   const c = code?.code;
   const how = {
     app: `<p class="hint">On the other computer, open Weft and choose <b>Join a network</b>. On an Android phone, install the <a href="#" data-x="apk">Weft app</a>. Then enter:</p>
-          <dl class="kv"><dt>Address</dt><dd class="mono">${esc(addr)}</dd><dt>Code</dt><dd class="mono">${c}</dd></dl>
+          <dl class="kv"><dt>Address</dt><dd class="mono">${esc(addr)}</dd><dt>Code</dt><dd class="mono">${esc(c)}</dd></dl>
           <p class="hint" style="margin-top:14px">It shares its CPU and memory (on a phone, once you turn on <b>Share this phone</b>) and can run jobs. It can't add or remove devices.</p>`,
-    worker: `<p class="hint">On the new computer, unpack the <a href="#" data-x="releases">command-line download</a> for its system, then run:</p><code class="codeline" data-copy>weft-worker --coordinator ${esc(addr)} --pair ${c}</code>
+    worker: `<p class="hint">On the new computer, unpack the <a href="#" data-x="releases">command-line download</a> for its system, then run:</p><code class="codeline" data-copy>weft-worker --coordinator ${esc(addr)} --pair ${esc(c)}</code>
           <p class="hint">On the same Wi-Fi you can leave out <span class="mono">--coordinator</span>.</p>`,
     phone: `<p class="hint">Install <b>Termux</b> from F-Droid on the phone, open it, and paste this. It downloads the latest Weft for Android and pairs it:</p>
-          <code class="codeline" data-copy>pkg install -y curl && curl -fsSL ${RELEASES}/weft-android-arm64.tar.gz | tar xz && cd weft-android-arm64 && bash packaging/termux/install.sh --binary ./weft-worker --coordinator ${esc(addr)} --pair ${c}</code>
+          <code class="codeline" data-copy>pkg install -y curl && curl -fsSL ${RELEASES}/weft-android-arm64.tar.gz | tar xz && cd weft-android-arm64 && bash packaging/termux/install.sh --binary ./weft-worker --coordinator ${esc(addr)} --pair ${esc(c)}</code>
           <p class="hint">Click the command to copy it, then send it to your phone. Afterwards set Termux's battery use to Unrestricted. Below 30% and not charging, the phone takes no new work.</p>`,
-    controller: `<p class="hint">For the Weft phone app, or the CLI on another machine:</p><code class="codeline" data-copy>weft pair --url http://${esc(addr)} ${c}</code>
+    controller: `<p class="hint">For the Weft phone app, or the CLI on another machine:</p><code class="codeline" data-copy>weft pair --url http://${esc(addr)} ${esc(c)}</code>
           <p class="hint">A controller runs and watches jobs but lends no compute.</p>`,
   }[k];
   return `<div class="toolbar"><div class="seg">${ADD_KINDS.map(([id, label, ic]) => `<button class="${k === id ? "on" : ""}" data-add="${id}">${icon(ic)}${label}</button>`).join("")}</div></div>
   <div class="grid2">
     <div class="box">${code
-      ? `<div class="code-big"><div class="digits">${c.slice(0, 3)} ${c.slice(3)}</div><div class="exp">Valid until ${new Date(code.expires_ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</div></div>${how}
+      ? `<div class="code-big"><div class="digits">${esc(c.slice(0, 3))} ${esc(c.slice(3))}</div><div class="exp">Valid until ${new Date(code.expires_ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}</div></div>${how}
          <div class="actions" style="justify-content:flex-start"><button class="btn" data-x="code">${icon("redo")}New code</button></div>`
       : `<div class="empty" style="padding:44px 10px"><span class="bubble">${icon(kind[2])}</span><h3>${esc(kind[1])}</h3><p>Get a one-time code, then enter it on the new device.</p><button class="btn ink lg" data-x="code">Get a code</button></div>`}
     </div>
@@ -671,15 +671,15 @@ function drawerJob(j) {
       ${active ? `<button class="btn sm danger" data-act="cancel">${icon("stop")}Cancel</button>` : `<button class="btn sm" data-act="rerun">${icon("redo")}Run again</button>`}
     </div>
     <dl class="kv">
-      <dt>Job ID</dt><dd class="mono">${j.id}</dd>
-      <dt>Device</dt><dd>${esc(devName(j.device_id) || "–")}${j.attempt > 1 ? ` · attempt ${j.attempt}` : ""}</dd>
+      <dt>Job ID</dt><dd class="mono">${esc(j.id)}</dd>
+      <dt>Device</dt><dd>${esc(devName(j.device_id) || "–")}${j.attempt > 1 ? ` · attempt ${esc(j.attempt)}` : ""}</dd>
       <dt>${j.spec.kind.type === "agent" ? "Prompt" : "Runs"}</dt><dd class="mono">${esc(jobWhat(j))}</dd>
       ${j.pending_reason ? `<dt>Waiting</dt><dd>${esc(j.pending_reason)}</dd>` : ""}
       ${j.error ? `<dt>Error</dt><dd style="color:var(--red)">${esc(j.error)}</dd>` : ""}
       <dt>Memory</dt><dd>${gb(j.spec.resources?.mem_mb || 0)} reserved${j.peak_mem_mb ? ` · peak ${gb(j.peak_mem_mb)}` : ""}</dd>
       <dt>Created</dt><dd>${time(j.created_ms)}</dd>
       <dt>Ran for</dt><dd>${j.started_ms ? dur((j.finished_ms || Date.now()) - j.started_ms) : "–"}</dd>
-      ${j.exit_code != null ? `<dt>Exit code</dt><dd>${j.exit_code}</dd>` : ""}
+      ${j.exit_code != null ? `<dt>Exit code</dt><dd>${esc(j.exit_code)}</dd>` : ""}
     </dl>
   </div>`;
 }
@@ -695,7 +695,7 @@ function drawerDevice(d) {
     <dl class="kv">
       <dt>Hostname</dt><dd>${esc(d.info.hostname)}</dd>
       <dt>System</dt><dd>${esc(d.info.platform)} · ${esc(d.info.os_version)} · ${esc(d.info.arch)}</dd>
-      <dt>CPU</dt><dd>${r.cpu_cores} cores · ${Math.round(r.cpu_usage)}% busy</dd>
+      <dt>CPU</dt><dd>${esc(r.cpu_cores)} cores · ${Math.round(r.cpu_usage)}% busy</dd>
       <dt>Memory</dt><dd>${gb(r.mem_available_mb)} free of ${gb(r.mem_total_mb)} · ${gb(d.schedulable_mb)} for jobs</dd>
       <dt>Disk</dt><dd>${gb(r.disk_available_mb)} free of ${gb(r.disk_total_mb)}</dd>
       ${r.battery ? `<dt>Battery</dt><dd>${Math.round(r.battery.percent)}%${r.battery.charging ? ", charging" : ""}</dd>` : ""}
@@ -712,7 +712,7 @@ async function pullLogs() {
   const L = S.logs;
   if (!L) return;
   try {
-    const chunks = await api("GET", `/api/jobs/${L.id}/logs${L.after == null ? "" : `?after=${L.after}`}`);
+    const chunks = await api("GET", `/api/jobs/${encodeURIComponent(L.id)}/logs${L.after == null ? "" : `?after=${L.after}`}`);
     const el = $("#log");
     if (S.logs !== L || !el || !chunks?.length) return;
     const stick = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
@@ -733,12 +733,12 @@ async function act(what) {
   try {
     if (what === "close") { S.focus = null; renderDrawer(); return renderContent(true); }
     if (!item) return;
-    if (["pause", "resume", "cancel"].includes(what)) await api("POST", `/api/jobs/${item.id}/${what}`);
+    if (["pause", "resume", "cancel"].includes(what)) await api("POST", `/api/jobs/${encodeURIComponent(item.id)}/${what}`);
     if (what === "rerun") { const j = await api("POST", "/api/jobs", item.spec); S.focus = { type: "job", id: j.id }; toast("Started again"); }
-    if (what === "drain" || what === "undrain") await api("POST", `/api/devices/${item.info.device_id}/drain`, { drain: what === "drain" });
+    if (what === "drain" || what === "undrain") await api("POST", `/api/devices/${encodeURIComponent(item.info.device_id)}/drain`, { drain: what === "drain" });
     if (what === "forget") {
       return confirmModal(`Forget ${item.info.name}?`, "It disappears from the list. If it comes back online with its token it reappears.", "Forget", async () => {
-        await api("DELETE", `/api/devices/${item.info.device_id}`);
+        await api("DELETE", `/api/devices/${encodeURIComponent(item.info.device_id)}`);
         S.focus = null;
         await tick(true);
       });
@@ -819,7 +819,7 @@ document.addEventListener("click", async (e) => {
   if (bulk) {
     if (bulk === "clear") { S.sel.clear(); return renderContent(true); }
     const ids = [...S.sel];
-    const res = await Promise.allSettled(ids.map((id) => api("POST", `/api/jobs/${id}/${bulk}`)));
+    const res = await Promise.allSettled(ids.map((id) => api("POST", `/api/jobs/${encodeURIComponent(id)}/${bulk}`)));
     const bad = res.filter((r) => r.status === "rejected").length;
     toast(bad ? `${ids.length - bad} done, ${bad} couldn't ${bulk}` : `${bulk === "cancel" ? "Cancelled" : bulk === "pause" ? "Paused" : "Resumed"} ${ids.length} job${ids.length === 1 ? "" : "s"}`, !!bad);
     S.sel.clear();
