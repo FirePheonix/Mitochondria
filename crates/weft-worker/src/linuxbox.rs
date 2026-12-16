@@ -161,7 +161,12 @@ pub fn install(cfg: &BoxConfig, archive: &Path, sha256: &str, mut progress: impl
     fs::create_dir_all(&staging).map_err(|e| e.to_string())?;
 
     let files = match unpack(archive, &staging, &mut progress) {
-        Ok(n) => n,
+        Ok((n, skipped)) => {
+            if skipped > 0 {
+                tracing::warn!(skipped, "skipped unsafe or unsupported entries in the Linux box archive");
+            }
+            n
+        }
         Err(e) => {
             let _ = fs::remove_dir_all(&staging);
             return Err(format!("unpacking failed: {e}"));
@@ -191,45 +196,96 @@ fn hash_file(p: &Path) -> io::Result<String> {
     Ok(h.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn unpack(archive: &Path, dst: &Path, progress: &mut impl FnMut(Progress)) -> io::Result<u64> {
+/// True when `path` (which must be under `root`) passes through a symlink
+/// below `root`. Components that don't exist yet are fine.
+fn crosses_symlink(root: &Path, path: &Path) -> bool {
+    let Ok(rel) = path.strip_prefix(root) else { return true };
+    let mut cur = root.to_path_buf();
+    for part in rel.components() {
+        cur.push(part);
+        match fs::symlink_metadata(&cur) {
+            Ok(m) if m.file_type().is_symlink() => return true,
+            Ok(_) => {}
+            Err(_) => return false,
+        }
+    }
+    false
+}
+
+/// `rel` inside `root`, only if it is reached without going through a symlink.
+fn plain_join(root: &Path, rel: &str) -> Option<PathBuf> {
+    safe_join(root, rel).filter(|p| !crosses_symlink(root, p))
+}
+
+/// Hard-link (or copy) `target` to `name`, both inside `dst`. Refuses, and
+/// returns false, when either path goes through a symlink the archive made,
+/// or when the source isn't a regular file: otherwise `evil -> /` followed by
+/// a link entry through `evil/` would read or write outside the filesystem.
+fn link_entry(dst: &Path, name: &str, target: &str) -> io::Result<bool> {
+    let (Some(from), Some(to)) = (plain_join(dst, target), plain_join(dst, name)) else { return Ok(false) };
+    if !fs::symlink_metadata(&from).is_ok_and(|m| m.file_type().is_file()) {
+        return Ok(false);
+    }
+    if let Some(parent) = to.parent() {
+        fs::create_dir_all(parent)?;
+    }
+    // Replace what is there; remove_file on a symlink removes the link itself.
+    if fs::symlink_metadata(&to).is_ok_and(|m| m.file_type().is_dir()) {
+        return Ok(false);
+    }
+    let _ = fs::remove_file(&to);
+    // App storage may refuse hard links: link if allowed, else copy.
+    if fs::hard_link(&from, &to).is_err() {
+        fs::copy(&from, &to)?;
+    }
+    Ok(true)
+}
+
+/// Returns (entries written, entries skipped as unsafe).
+fn unpack(archive: &Path, dst: &Path, progress: &mut impl FnMut(Progress)) -> io::Result<(u64, u64)> {
     let mut tar = tar::Archive::new(GzDecoder::new(io::BufReader::new(fs::File::open(archive)?)));
     tar.set_preserve_permissions(true);
     tar.set_unpack_xattrs(false);
     tar.set_preserve_ownerships(false);
     let mut files = 0u64;
+    let mut skipped = 0u64;
     for entry in tar.entries()? {
         let mut entry = entry?;
         let kind = entry.header().entry_type();
         if kind.is_hard_link() {
-            // App storage may refuse hard links: link if allowed, else copy.
             let (Some(name), Some(target)) = (entry.path()?.to_str().map(str::to_owned), entry.link_name()?.and_then(|t| t.to_str().map(str::to_owned)))
             else {
+                skipped += 1;
                 continue;
             };
-            let (from, to) = (safe_join(dst, &target), safe_join(dst, &name));
-            if let (Some(from), Some(to)) = (from, to) {
-                if let Some(parent) = to.parent() {
-                    fs::create_dir_all(parent)?;
-                }
-                let _ = fs::remove_file(&to);
-                if fs::hard_link(&from, &to).is_err() {
-                    fs::copy(&from, &to)?;
-                }
+            if link_entry(dst, &name, &target)? {
                 files += 1;
+            } else {
+                skipped += 1;
             }
         } else if kind.is_character_special() || kind.is_block_special() || kind.is_fifo() {
             // Device nodes need root; proot binds the real /dev instead.
             continue;
         } else {
-            entry.unpack_in(dst)?;
+            // tar errors (failing the install) on a parent that leads outside;
+            // an entry written through a symlink is skipped instead.
+            let parent_ok = safe_join(dst, &entry.path()?.to_string_lossy())
+                .is_some_and(|p| p.parent().is_none_or(|parent| !crosses_symlink(dst, parent)));
+            if !parent_ok || !entry.unpack_in(dst)? {
+                skipped += 1;
+                continue;
+            }
             files += 1;
             // Let the owner always read and write what it unpacked, so later
             // extraction into a read-only directory and `apt` both work.
+            // set_permissions follows symlinks, so only touch a real file or
+            // directory reached without passing through a symlink.
             #[cfg(unix)]
             if kind.is_file() || kind.is_dir() {
                 use std::os::unix::fs::PermissionsExt;
-                if let Some(p) = safe_join(dst, &entry.path()?.to_string_lossy())
+                if let Some(p) = plain_join(dst, &entry.path()?.to_string_lossy())
                     && let Ok(meta) = fs::symlink_metadata(&p)
+                    && (meta.file_type().is_file() || meta.file_type().is_dir())
                 {
                     let mode = meta.permissions().mode();
                     let want = if kind.is_dir() { mode | 0o700 } else { mode | 0o600 };
@@ -243,7 +299,7 @@ fn unpack(archive: &Path, dst: &Path, progress: &mut impl FnMut(Progress)) -> io
             progress(Progress::Unpacking { files });
         }
     }
-    Ok(files)
+    Ok((files, skipped))
 }
 
 /// `root` + `rel`, refusing paths that climb out of `root`.
@@ -453,6 +509,94 @@ mod tests {
         assert!(install(&c, &archive, &"f".repeat(64), |_| {}).is_err());
         assert!(c.rootfs().join("etc/os-release").is_file());
         assert!(c.is_installed());
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    /// Build an archive from raw (kind, name, target-or-body) steps.
+    #[cfg(unix)]
+    fn crafted_archive(path: &Path, steps: &[(tar::EntryType, &str, &str)]) {
+        let gz = flate2::write::GzEncoder::new(fs::File::create(path).unwrap(), flate2::Compression::fast());
+        let mut b = tar::Builder::new(gz);
+        for (kind, name, extra) in steps {
+            let mut h = tar::Header::new_gnu();
+            h.set_entry_type(*kind);
+            h.set_mode(0o644);
+            match kind {
+                tar::EntryType::Symlink | tar::EntryType::Link => {
+                    h.set_size(0);
+                    b.append_link(&mut h, name, extra).unwrap();
+                }
+                tar::EntryType::Directory => {
+                    h.set_mode(0o500);
+                    h.set_size(0);
+                    b.append_data(&mut h, name, io::empty()).unwrap();
+                }
+                _ => {
+                    h.set_size(extra.len() as u64);
+                    b.append_data(&mut h, name, extra.as_bytes()).unwrap();
+                }
+            }
+        }
+        b.into_inner().unwrap().finish().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn links_through_symlinks_cannot_reach_outside_the_rootfs() {
+        use std::os::unix::fs::PermissionsExt;
+        use tar::EntryType::{Link, Regular, Symlink, Directory};
+        let d = scratch("evil");
+        let outside = d.join("outside");
+        fs::create_dir_all(&outside).unwrap();
+        fs::write(outside.join("secret"), "hunter2").unwrap();
+        fs::set_permissions(&outside, fs::Permissions::from_mode(0o500)).unwrap();
+        let out = outside.to_str().unwrap();
+        let archive = d.join("evil.tar.gz");
+        crafted_archive(
+            &archive,
+            &[
+                (Regular, "./ok", "fine"),
+                (Symlink, "./evil", out),
+                // write through the symlink
+                (Link, "./evil/planted", "./ok"),
+                // read through the symlink
+                (Link, "./stolen", "./evil/secret"),
+                // a directory entry under the symlink (permission fixup)
+                (Directory, "./evil/", ""),
+                (Regular, "./evil/file", "x"),
+                // a link whose source is a symlink, not a file
+                (Link, "./viasym", "./evil"),
+                (Link, "./fine-link", "./ok"),
+            ],
+        );
+        let c = cfg(&d.join("box"));
+        fs::create_dir_all(&c.dir).unwrap();
+        fs::write(&c.proot, "").unwrap();
+        install(&c, &archive, &sha_of(&archive), |_| {}).unwrap();
+
+        let names: Vec<_> = fs::read_dir(&outside).unwrap().flatten().map(|e| e.file_name().to_string_lossy().into_owned()).collect();
+        assert_eq!(names, ["secret"], "nothing was created outside");
+        assert_eq!(fs::read_to_string(outside.join("secret")).unwrap(), "hunter2");
+        assert_eq!(fs::metadata(&outside).unwrap().permissions().mode() & 0o777, 0o500, "outside permissions untouched");
+        let root = c.rootfs();
+        assert!(!root.join("stolen").exists(), "no copy of a file from outside");
+        assert!(!root.join("viasym").exists());
+        assert_eq!(fs::read_to_string(root.join("fine-link")).unwrap(), "fine", "ordinary links still work");
+        fs::set_permissions(&outside, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn crossing_a_symlink_is_detected() {
+        let d = scratch("cross");
+        fs::create_dir_all(d.join("a/b")).unwrap();
+        assert!(!crosses_symlink(&d, &d.join("a/b/new/deeper")));
+        #[cfg(unix)]
+        {
+            std::os::unix::fs::symlink("/", d.join("l")).unwrap();
+            assert!(crosses_symlink(&d, &d.join("l")));
+            assert!(crosses_symlink(&d, &d.join("l/etc/passwd")));
+        }
         fs::remove_dir_all(&d).unwrap();
     }
 }
