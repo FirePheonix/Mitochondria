@@ -2366,6 +2366,7 @@ dependencies = [
  "chrono",
  "clap",
  "futures-util",
+ "reqwest",
  "rusqlite",
  "serde",
  "serde_json",
