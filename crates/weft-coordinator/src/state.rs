@@ -743,6 +743,16 @@ impl Coordinator {
             WorkerMsg::JobRejected { job_id, reason } => {
                 let Some(e) = owned(&mut inner.jobs, &job_id, device_id) else { return };
                 warn!(job = %job_id, device = device_id, %reason, "worker rejected job");
+                if e.cancel_requested {
+                    // Cancelled while it was on its way: finish it, don't re-queue it.
+                    e.job.state = JobState::Cancelled;
+                    e.job.device_id = None;
+                    e.job.finished_ms = Some(now);
+                    e.job.pending_reason = None;
+                    let job = e.job.clone();
+                    self.persist_job(&job);
+                    return;
+                }
                 e.job.state = JobState::Queued;
                 e.job.device_id = None;
                 e.job.pending_reason = Some(format!("rejected by a device: {reason}"));

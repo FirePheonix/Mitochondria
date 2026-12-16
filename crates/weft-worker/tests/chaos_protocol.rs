@@ -169,7 +169,7 @@ async fn cluster_summary_survives_huge_reported_totals() {
 
 // 5d. A cancelled job must not come back because its device rejected the start.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "bug: state.rs worker_message(JobRejected) re-queues a job whose cancel was already requested (cancel_requested stays true), so a cancelled job is placed and run again"]
+
 async fn rejected_start_after_cancel_does_not_resurrect_the_job() {
     let k = cluster(30_000).await;
     let mut dev = RawDev::join(&k.url, TOKEN, "dev-raw", 4000, vec![]).await.unwrap();
