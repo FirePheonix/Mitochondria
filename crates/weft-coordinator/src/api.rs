@@ -61,6 +61,7 @@ pub fn router(c: Shared) -> Router {
         .route_layer(middleware::from_fn(require_admin));
 
     let protected = protected
+        .merge(crate::schedules::router())
         .merge(admin)
         .route_layer(middleware::from_fn_with_state(c.clone(), auth));
 

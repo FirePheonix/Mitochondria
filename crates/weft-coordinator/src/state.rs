@@ -103,6 +103,7 @@ pub struct Coordinator {
     wake: Notify,
     next_conn: AtomicU64,
     admin_token: String,
+    pub schedules: crate::schedules::Schedules,
     pub config: Config,
 }
 
@@ -186,6 +187,7 @@ impl Coordinator {
             wake: Notify::new(),
             next_conn: AtomicU64::new(1),
             admin_token,
+            schedules: crate::schedules::Schedules::open(config.db_path.as_deref())?,
             config,
         }))
     }
