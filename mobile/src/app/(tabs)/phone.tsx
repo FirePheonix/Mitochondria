@@ -1,5 +1,5 @@
 import * as SecureStore from "expo-secure-store";
-import { router } from "expo-router";
+import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { WeftWorker, type BoxState, type WorkerStatus } from "../../../modules/weft-worker";
@@ -26,7 +26,16 @@ export default function ThisPhone() {
   const [boxMb, setBoxMb] = useState<number | null>(null);
 
   useEffect(() => {
-    SecureStore.getItemAsync(SETTINGS).then((raw) => raw && setSettings(JSON.parse(raw) as Settings));
+    SecureStore.getItemAsync(SETTINGS).then((raw) => {
+      if (!raw) return;
+      try {
+        const s = JSON.parse(raw) as Partial<Settings>;
+        setSettings((cur) => ({
+          minBattery: typeof s.minBattery === "number" ? s.minBattery : cur.minBattery,
+          onlyCharging: typeof s.onlyCharging === "boolean" ? s.onlyCharging : cur.onlyCharging,
+        }));
+      } catch { /* unreadable: keep the defaults */ }
+    }).catch(() => {});
   }, []);
 
   const poll = useCallback(() => {
@@ -39,11 +48,14 @@ export default function ThisPhone() {
     if (showLog) setLog(WeftWorker.logs().slice(-80));
   }, [showLog]);
 
-  useEffect(() => {
-    const first = setTimeout(poll, 0);
-    const id = setInterval(poll, 1500);
-    return () => { clearTimeout(first); clearInterval(id); };
-  }, [poll]);
+  // Only poll the native module while this tab is on screen.
+  useFocusEffect(
+    useCallback(() => {
+      const first = setTimeout(poll, 0);
+      const id = setInterval(poll, 1500);
+      return () => { clearTimeout(first); clearInterval(id); };
+    }, [poll]),
+  );
 
   const boxInstalled = box?.installed ?? false;
   useEffect(() => {
