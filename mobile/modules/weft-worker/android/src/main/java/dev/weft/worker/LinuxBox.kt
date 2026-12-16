@@ -28,6 +28,9 @@ object LinuxBox {
   @Volatile private var error: String? = null
   @Volatile private var cancelled = false
   @Volatile private var worker: Thread? = null
+  @Volatile private var child: Process? = null
+  private val lock = Any()
+  private const val MAX_DOWNLOAD_BYTES = 200L * 1024 * 1024
 
   private fun nativeDir(ctx: Context) = File(ctx.applicationInfo.nativeLibraryDir)
   fun proot(ctx: Context) = File(nativeDir(ctx), "libproot.so")
@@ -57,8 +60,9 @@ object LinuxBox {
   private fun busy() = worker?.isAlive == true
 
   fun install(ctx: Context) {
-    if (busy()) return
-    if (!supported(ctx)) return fail("This build of the app has no Linux box support.")
+    synchronized(lock) {
+    if (busy()) return@synchronized
+    if (!supported(ctx)) return@synchronized fail("This build of the app has no Linux box support.")
     val app = ctx.applicationContext
     cancelled = false
     error = null
@@ -76,7 +80,7 @@ object LinuxBox {
         download(dest)
         if (cancelled) throw InterruptedException()
         phase = "verifying"
-        runWorker(app, listOf("box", "install", "--archive", dest.path, "--sha256", ROOTFS_SHA256, "--dir", boxDir(app).path)) { line ->
+        runWorker(app, listOf("box", "install", "--archive", dest.path, "--sha256", ROOTFS_SHA256, "--dir", boxDir(app).path), track = true) { line ->
           when {
             line.startsWith("verifying") -> phase = "verifying"
             line.startsWith("unpacking") -> { phase = "unpacking"; files = line.substringAfter(' ').trim().toLongOrNull() ?: files }
@@ -88,28 +92,37 @@ object LinuxBox {
         // The worker offers the box backend only when it starts with one.
         WeftWorkerService.restartWorker()
       } catch (e: InterruptedException) {
+        // Cancelled: leave nothing half-installed behind.
         archive(app).delete()
+        File(archive(app).path + ".part").delete()
+        File(boxDir(app), "rootfs.partial").deleteRecursively()
         phase = "idle"
       } catch (e: Exception) {
         archive(app).delete()
         fail(e.message ?: e.toString())
       }
     }
+    }
   }
 
   fun cancel() {
+    // Only an install can be cancelled; a half-done removal must finish.
+    if (phase == "removing") return
     cancelled = true
     worker?.interrupt()
+    // Interrupting a thread does not stop the child it is waiting on.
+    child?.destroy()
   }
 
   /** Delete the filesystem and everything installed into it. */
   fun remove(ctx: Context) {
-    if (busy()) return
+    synchronized(lock) {
+    if (busy()) return@synchronized
     val app = ctx.applicationContext
     error = null
+    phase = "removing"
     worker = thread(name = "weft-box-remove") {
       try {
-        phase = "removing"
         // Restart first so the worker stops offering the box (and any job running
         // inside it, which would lose its files, ends with it).
         WeftWorkerService.restartWorker()
@@ -119,6 +132,7 @@ object LinuxBox {
       } catch (e: Exception) {
         fail(e.message ?: e.toString())
       }
+    }
     }
   }
 
@@ -161,33 +175,53 @@ object LinuxBox {
     }
     val c = conn ?: throw IllegalStateException("The download failed.")
     bytesTotal = c.contentLengthLong.coerceAtLeast(0)
-    c.inputStream.use { input ->
-      part.outputStream().use { out ->
-        val buf = ByteArray(128 * 1024)
-        while (true) {
-          if (cancelled) throw InterruptedException()
-          val n = input.read(buf)
-          if (n < 0) break
-          out.write(buf, 0, n)
-          bytesDone += n
+    if (bytesTotal > MAX_DOWNLOAD_BYTES) throw IllegalStateException("The download is larger than expected; refusing it.")
+    try {
+      c.inputStream.use { input ->
+        part.outputStream().use { out ->
+          val buf = ByteArray(128 * 1024)
+          while (true) {
+            if (cancelled) throw InterruptedException()
+            val n = input.read(buf)
+            if (n < 0) break
+            out.write(buf, 0, n)
+            bytesDone += n
+            if (bytesDone > MAX_DOWNLOAD_BYTES) throw IllegalStateException("The download is larger than expected; refusing it.")
+          }
         }
       }
+    } catch (e: Exception) {
+      part.delete()
+      throw e
     }
     if (!part.renameTo(dest)) throw IllegalStateException("Couldn't save the download.")
   }
 
   /** Run `libweftworker.so <args>`, feeding each output line to [onLine]; throws on failure. */
-  private fun runWorker(ctx: Context, args: List<String>, onLine: (String) -> Unit) {
+  private fun runWorker(ctx: Context, args: List<String>, track: Boolean = false, onLine: (String) -> Unit) {
     val exe = WeftWorkerService.binary(ctx)
     val pb = ProcessBuilder(listOf(exe.path) + args).redirectErrorStream(true)
     pb.environment()["HOME"] = ctx.filesDir.path
     val p = pb.start()
-    var last = ""
-    p.inputStream.bufferedReader().forEachLine { line ->
-      if (line.isNotBlank()) last = line
-      onLine(line)
+    if (track) {
+      child = p
+      // cancel() may have run just before the process existed.
+      if (cancelled) p.destroy()
     }
-    val code = p.waitFor()
+    var last = ""
+    val code = try {
+      p.inputStream.bufferedReader().forEachLine { line ->
+        if (line.isNotBlank()) last = line
+        onLine(line)
+      }
+      p.waitFor()
+    } catch (e: InterruptedException) {
+      p.destroy()
+      throw e
+    } finally {
+      if (track) child = null
+    }
+    if (track && cancelled) throw InterruptedException()
     if (code != 0) throw IllegalStateException(last.ifEmpty { "weft-worker exited with code $code" }.removePrefix("Error: "))
   }
 }
