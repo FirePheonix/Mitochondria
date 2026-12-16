@@ -72,10 +72,29 @@ fn is_executable(p: &Path) -> bool {
 }
 
 /// Program and arguments that run `script` through the platform shell.
+///
+/// On Windows a one-line script goes straight to `cmd /C` as before. `cmd /C`
+/// runs only the first line of a multi-line string, so a script with line
+/// breaks is written to a `.cmd` file under the temp dir and run with
+/// `call`. Semantic differences of a batch file: `%1`..`%9` and `%~x` are
+/// batch parameters (not literal), an unset `%VAR%` expands to nothing
+/// instead of staying literal, and a literal percent sign must be written
+/// `%%`. `^` and `&`/`|` behave as on the command line. The script file is
+/// removed by a sweep of files older than an hour (the caller does not hold
+/// a guard we could hang cleanup on).
 pub fn shell_command(script: &str) -> tokio::process::Command {
     #[cfg(windows)]
     {
         let mut c = tokio::process::Command::new("cmd");
+        if script_needs_file(script) {
+            match write_script_file(script) {
+                Ok(path) => {
+                    c.raw_arg(format!("/D /C call \"{}\"", path.display()));
+                    return c;
+                }
+                Err(e) => tracing::warn!("could not write the script file, running only its first line: {e}"),
+            }
+        }
         // raw_arg: hand the script to cmd untouched; /S strips the outer quotes.
         c.raw_arg(format!("/D /S /C \"{script}\""));
         c
@@ -86,6 +105,42 @@ pub fn shell_command(script: &str) -> tokio::process::Command {
         c.arg("-c").arg(script);
         c
     }
+}
+
+/// Does `cmd /C` need a batch file for this script (more than one line)?
+#[cfg_attr(not(windows), allow(dead_code))]
+fn script_needs_file(script: &str) -> bool {
+    script.trim_end_matches(['\r', '\n']).contains(['\r', '\n'])
+}
+
+/// The text of the `.cmd` file for a multi-line script: echo off (a batch
+/// file echoes by default, `/C` does not), UTF-8 code page, CRLF line ends.
+#[cfg_attr(not(windows), allow(dead_code))]
+fn batch_file_contents(script: &str) -> String {
+    let mut out = String::from("@echo off\r\n@chcp 65001 >nul\r\n");
+    for line in script.replace("\r\n", "\n").replace('\r', "\n").trim_end_matches('\n').split('\n') {
+        out.push_str(line);
+        out.push_str("\r\n");
+    }
+    out
+}
+
+#[cfg(windows)]
+fn write_script_file(script: &str) -> std::io::Result<PathBuf> {
+    let dir = std::env::temp_dir().join("weft-scripts");
+    std::fs::create_dir_all(&dir)?;
+    // Best-effort sweep of scripts left by earlier jobs.
+    if let Ok(rd) = std::fs::read_dir(&dir) {
+        for e in rd.flatten() {
+            let old = e.metadata().and_then(|m| m.modified()).ok().and_then(|t| t.elapsed().ok()).is_some_and(|a| a > std::time::Duration::from_secs(3600));
+            if old {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    }
+    let path = dir.join(format!("job-{}.cmd", uuid::Uuid::new_v4().simple()));
+    std::fs::write(&path, batch_file_contents(script))?;
+    Ok(path)
 }
 
 /// Settings every spawned job gets: own process group (so the whole tree can
@@ -532,6 +587,28 @@ mod tests {
         );
         assert_eq!(kernel_cap_mb(400), 528);
         assert_eq!(kernel_cap_mb(4000), 5000);
+    }
+
+    #[test]
+    fn multi_line_scripts_become_batch_files() {
+        assert!(!script_needs_file("echo hi"));
+        assert!(!script_needs_file("echo hi\n"));
+        assert!(!script_needs_file("echo hi\r\n"));
+        assert!(script_needs_file("echo a\necho b"));
+        assert!(script_needs_file("echo a\r\necho b\r\n"));
+        let b = batch_file_contents("echo a\necho b %X%\n");
+        assert_eq!(b, "@echo off\r\n@chcp 65001 >nul\r\necho a\r\necho b %X%\r\n");
+        assert_eq!(batch_file_contents("a\r\nb"), "@echo off\r\n@chcp 65001 >nul\r\na\r\nb\r\n");
+    }
+
+    #[tokio::test]
+    async fn a_multi_line_script_runs_every_line() {
+        let mut c = shell_command("echo one\necho two");
+        let out = c.output().await.unwrap();
+        let text = String::from_utf8_lossy(&out.stdout).replace('\r', "");
+        assert!(text.contains("one") && text.contains("two"), "{text}");
+        let mut c = shell_command("echo one\nexit 3");
+        assert_eq!(c.output().await.unwrap().status.code(), Some(3));
     }
 
     #[test]
