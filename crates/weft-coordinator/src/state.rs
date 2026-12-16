@@ -394,6 +394,7 @@ impl Coordinator {
             error: None,
             peak_mem_mb: None,
             pending_reason: Some("waiting for the scheduler".into()),
+            changes: None,
         };
         self.db().save_job(&job)?;
         self.lock().jobs.insert(job.id.clone(), JobEntry::new(job.clone()));
@@ -415,6 +416,11 @@ impl Coordinator {
         v.sort_by(|a, b| b.created_ms.cmp(&a.created_ms).then(b.id.cmp(&a.id)));
         v.truncate(limit);
         v
+    }
+
+    /// What a job changed in its git workspace, if it reported any.
+    pub fn changes(&self, id: &str) -> Result<Option<weft_proto::JobChanges>> {
+        self.db().changes(id)
     }
 
     pub fn logs(&self, id: &str, after_seq: Option<u64>, limit: usize) -> Result<Vec<LogChunk>> {
@@ -714,6 +720,17 @@ impl Coordinator {
                 }
                 self.emit(Event::Log { job_id, chunk });
             }
+            WorkerMsg::JobChanges { job_id, changes } => {
+                let Some(e) = owned(&mut inner.jobs, &job_id, device_id) else { return };
+                if let Err(err) = self.db().save_changes(&job_id, &changes) {
+                    warn!(%err, "storing job changes failed");
+                    return;
+                }
+                info!(job = %job_id, changes = %changes.summary, "job changes stored");
+                e.job.changes = Some(changes.summary.clone());
+                let job = e.job.clone();
+                self.persist_job(&job);
+            }
             WorkerMsg::JobExited { job_id, outcome } => {
                 let Some(e) = owned(&mut inner.jobs, &job_id, device_id) else { return };
                 let mut state = outcome.final_state();
@@ -933,6 +950,7 @@ fn lost(e: &mut JobEntry, now: i64, why: &str) {
         e.job.state = JobState::Queued;
         e.job.device_id = None;
         e.job.started_ms = None;
+        e.job.changes = None;
         e.job.pending_reason = Some(format!("re-queued (attempt {}) because {why}", e.job.attempt));
     } else {
         e.job.state = JobState::Failed;

@@ -545,6 +545,7 @@ mod tests {
             error: Some("exited with 3".into()),
             peak_mem_mb: None,
             pending_reason: None,
+            changes: None,
         }
     }
 

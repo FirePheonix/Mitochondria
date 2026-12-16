@@ -419,6 +419,59 @@ pub struct Job {
     /// Why it is still queued (no device fits, all busy…), for humans.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pending_reason: Option<String>,
+    /// What it changed in its git workspace (git workspaces only); the patch
+    /// itself is at `/api/jobs/{id}/changes`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub changes: Option<ChangeSummary>,
+}
+
+/// Size of a job's changes, shown with the job.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct ChangeSummary {
+    pub files: u32,
+    pub insertions: u64,
+    pub deletions: u64,
+    /// The patch was too large to keep; only this summary and the stat are.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub too_large: bool,
+}
+
+impl ChangeSummary {
+    pub fn is_empty(&self) -> bool {
+        self.files == 0
+    }
+}
+
+impl std::fmt::Display for ChangeSummary {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if self.is_empty() {
+            return write!(f, "no files changed");
+        }
+        write!(f, "{} file{} changed, +{} -{}", self.files, if self.files == 1 { "" } else { "s" }, self.insertions, self.deletions)?;
+        if self.too_large { write!(f, " (patch too large to keep)") } else { Ok(()) }
+    }
+}
+
+/// Everything a job changed in its git workspace, relative to the commit it
+/// was cloned at: edits, new and deleted files, and anything it committed.
+/// Files its `.gitignore` excludes are left out.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct JobChanges {
+    /// The commit the workspace was cloned at; the patch applies on top of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
+    pub summary: ChangeSummary,
+    /// `git diff --stat`.
+    pub stat: String,
+    /// `git diff --binary`, ready for `git apply`. Empty when `too_large`.
+    pub patch: String,
+    /// `patch` is base64 because the diff was not valid UTF-8.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub base64: bool,
+}
+
+fn is_false(b: &bool) -> bool {
+    !*b
 }
 
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -510,6 +563,12 @@ pub enum WorkerMsg {
     JobExited {
         job_id: JobId,
         outcome: JobOutcome,
+    },
+    /// What a job in a git workspace changed, sent just before `JobExited`.
+    /// Coordinators that predate it ignore it.
+    JobChanges {
+        job_id: JobId,
+        changes: Box<JobChanges>,
     },
     /// The job was frozen (`paused: true`) or let go again.
     JobPaused {
