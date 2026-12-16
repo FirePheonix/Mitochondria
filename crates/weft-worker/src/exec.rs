@@ -154,7 +154,8 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    platform::prepare(&mut cmd);
+    // Starts suspended on Windows; `adopt` resumes it once it is in its Job Object.
+    platform::prepare_job(&mut cmd);
 
     let mut child = match cmd.spawn() {
         Ok(c) => c,
@@ -223,21 +224,21 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
                         "Weft's jobs here are using {used_mb} MB, over the {share_mb} MB this device shares, \
                          and this job is the furthest over its reservation; stopping the process tree\n"
                     ));
-                    stop(&job_id, &spec, pid, &mut child).await;
+                    stop(&job_id, &spec, pid, &guard, &mut child).await;
                     break (ExitReason::MemoryExceeded, None);
                 }
                 em.emit(Stream::System, "cancelled; stopping the process tree\n");
-                stop(&job_id, &spec, pid, &mut child).await;
+                stop(&job_id, &spec, pid, &guard, &mut child).await;
                 break (ExitReason::Cancelled, None);
             }
             _ = &mut deadline, if timeout.is_some() && !paused => {
                 em.emit(Stream::System, format!("timed out after {}s; stopping the process tree\n", timeout.unwrap_or_default().as_secs()));
-                stop(&job_id, &spec, pid, &mut child).await;
+                stop(&job_id, &spec, pid, &guard, &mut child).await;
                 break (ExitReason::TimedOut, None);
             }
             changed = procs.changed() => {
                 if changed.is_err() { continue; }
-                let used = procs.borrow().tree_mem_mb(pid);
+                let used = procs.borrow().job_mem_mb(pid, &guard.member_pids());
                 peak = peak.max(used);
                 if let Some(max) = spec.limits.max_mem_mb
                     && used > max {
@@ -249,7 +250,7 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
                             ),
                             _ => em.emit(Stream::System, format!("using {used} MB, over its {max} MB limit; stopping the process tree\n")),
                         }
-                        stop(&job_id, &spec, pid, &mut child).await;
+                        stop(&job_id, &spec, pid, &guard, &mut child).await;
                         break (ExitReason::MemoryExceeded, None);
                     }
             }
@@ -287,7 +288,7 @@ async fn set_frozen(job_id: &str, spec: &JobSpec, guard: &platform::JobGuard, fr
     guard.set_frozen(frozen)
 }
 
-async fn stop(job_id: &str, spec: &JobSpec, pid: u32, child: &mut tokio::process::Child) {
+async fn stop(job_id: &str, spec: &JobSpec, pid: u32, guard: &platform::JobGuard, child: &mut tokio::process::Child) {
     if spec.backend == BackendKind::Docker {
         let mut c = tokio::process::Command::new("docker");
         c.args(["kill", &container_name(job_id)]).stdout(Stdio::null()).stderr(Stdio::null());
@@ -297,6 +298,9 @@ async fn stop(job_id: &str, spec: &JobSpec, pid: u32, child: &mut tokio::process
     if pid != 0 {
         platform::kill_tree(pid).await;
     }
+    // Kill the whole group while the leader is still unreaped, so its pid (and
+    // so its group id) can't have been reused by an unrelated process yet.
+    guard.end_unreaped();
     let _ = child.kill().await;
 }
 
