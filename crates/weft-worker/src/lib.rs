@@ -823,12 +823,31 @@ fn load_or_create(path: &std::path::Path, make: impl FnOnce() -> String) -> Resu
     Ok(v)
 }
 
+/// Write a secret file: private from creation (0600 on unix), written to a
+/// temp file in the same directory and renamed over the target, so a reader
+/// never sees a partial file and the contents are never world-readable.
 fn write_private(path: &std::path::Path, contents: &str) -> Result<()> {
-    std::fs::write(path, contents)?;
+    use std::io::Write;
+    let dir = path.parent().filter(|d| !d.as_os_str().is_empty()).unwrap_or_else(|| std::path::Path::new("."));
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "file".into());
+    let tmp = dir.join(format!(".{name}.{}.tmp", weft_proto::new_id()));
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600))?;
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let res = (|| -> std::io::Result<()> {
+        let mut f = opts.open(&tmp)?;
+        f.write_all(contents.as_bytes())?;
+        f.sync_all()?;
+        drop(f);
+        std::fs::rename(&tmp, path)
+    })();
+    if let Err(e) = res {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(e).with_context(|| format!("cannot write {}", path.display()));
     }
     Ok(())
 }
@@ -854,5 +873,31 @@ mod tests {
         o.pop();
         o.pop();
         assert_eq!(o.output_bytes, 0);
+    }
+
+    #[test]
+    fn write_private_overwrites_and_leaves_no_temp() {
+        let dir = std::env::temp_dir().join(format!("weft-wp-{}", weft_proto::new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("token");
+        write_private(&f, "one").unwrap();
+        write_private(&f, "two").unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "two");
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 1);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn write_private_is_0600_even_over_a_loose_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = std::env::temp_dir().join(format!("weft-wp-{}", weft_proto::new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("token");
+        std::fs::write(&f, "old").unwrap();
+        std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
+        write_private(&f, "new").unwrap();
+        assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+        std::fs::remove_dir_all(&dir).ok();
     }
 }
