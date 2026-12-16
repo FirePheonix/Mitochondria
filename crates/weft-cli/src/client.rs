@@ -108,6 +108,18 @@ impl Client {
         Self::read(r).await
     }
 
+    pub async fn put<T: DeserializeOwned>(&self, path: &str, body: &impl Serialize) -> Result<T> {
+        let r = self
+            .http
+            .put(format!("{}{path}", self.base))
+            .bearer_auth(&self.token)
+            .json(body)
+            .send()
+            .await
+            .with_context(|| format!("cannot reach {}", self.base))?;
+        Self::read(r).await
+    }
+
     pub async fn summary(&self) -> Result<ClusterSummary> {
         self.get("/api/cluster").await
     }
