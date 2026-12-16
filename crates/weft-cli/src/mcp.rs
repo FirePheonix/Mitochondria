@@ -163,6 +163,14 @@ fn tools() -> Value {
             } }
         },
         {
+            "name": "weft_diff",
+            "description": "Get what a finished job changed in its git workspace (jobs started with repo): a unified diff against the commit it was cloned at, covering edits, new and deleted files and its own commits. Review it before applying; the user can apply it with `weft apply <job_id>`.",
+            "inputSchema": { "type": "object", "required": ["job_id"], "properties": {
+                "job_id": { "type": "string" },
+                "max_bytes": { "type": "integer", "description": "Return at most this much of the patch (default 50000); the stat is always complete." }
+            } }
+        },
+        {
             "name": "weft_jobs",
             "description": "List recent jobs, newest first.",
             "inputSchema": { "type": "object", "properties": {
@@ -296,6 +304,7 @@ async fn result(client: &Client, job: Job, wait: u64, tail_bytes: usize) -> Resu
         "attempt": job.attempt,
         "output": tail(&output, tail_bytes),
         "finished": job.state.is_terminal(),
+        "changes": job.changes.as_ref().map(|c| c.to_string()),
     }))
 }
 
@@ -398,6 +407,26 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
             let id = s(args, "job_id").ok_or_else(|| anyhow::anyhow!("job_id is required"))?;
             let job = client.job(&id).await?;
             result(client, job, n(args, "wait_secs").unwrap_or(0).min(MAX_WAIT_SECS), tail_bytes).await
+        }
+        "weft_diff" => {
+            let id = s(args, "job_id").ok_or_else(|| anyhow::anyhow!("job_id is required"))?;
+            let ch = crate::changes_cmd::fetch(client, &id).await?;
+            let patch = String::from_utf8_lossy(&crate::changes_cmd::patch_bytes(&ch)?).into_owned();
+            let max = n(args, "max_bytes").unwrap_or(50_000) as usize;
+            let cut = patch.len() > max;
+            let mut end = max.min(patch.len());
+            while !patch.is_char_boundary(end) {
+                end -= 1;
+            }
+            Ok(json!({
+                "job_id": id,
+                "summary": ch.summary.to_string(),
+                "base_commit": ch.base,
+                "stat": ch.stat,
+                "patch": &patch[..end],
+                "patch_truncated": cut,
+                "too_large_to_keep": ch.summary.too_large,
+            }))
         }
         "weft_jobs" => {
             let jobs = client.jobs(s(args, "state").as_deref(), n(args, "limit").unwrap_or(20) as usize).await?;
