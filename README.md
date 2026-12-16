@@ -97,13 +97,26 @@ Workers detect `claude`, `codex`, `opencode`, `gemini` and `aider` on their PATH
 
 Agents use the device's own login and config. To keep a stray environment variable from overriding an agent's login, pass `--unset-env NAME`.
 
+### Getting the changes back
+
+When a job runs in a cloned repository (`--repo`), the worker records what it changed: edits, new and deleted files, and anything the agent committed, as one patch against the commit it was cloned from. Files the repository's `.gitignore` excludes are left out. The job's log ends with a line like `changes: 3 files changed, +40 -7`.
+
+```sh
+weft diff <id>            # the patch
+weft diff <id> --stat     # just the files
+weft apply <id>           # apply it to the repository you're in (3-way merge if it doesn't apply cleanly)
+weft apply <id> --check   # would it apply?
+```
+
+The dashboard shows the same diff on the job's page, and agents get it through the `weft_diff` MCP tool. An agent job that exits 0 having changed nothing gets a note in its log, because a headless agent denied permission to edit usually still reports success. The worker computes the diff with its own private git repository outside the workspace, so a job can't make git run commands on the host through its `.git/config`. Patches over 4 MB are summarised but not kept.
+
 ### From inside an agent (MCP)
 
 ```sh
 claude mcp add weft -- weft mcp
 ```
 
-This gives Claude Code (or any MCP client) these tools: `weft_devices` (free memory, battery and installed agents per device), `weft_run`, `weft_spawn_agent`, `weft_job`, `weft_jobs` and `weft_cancel`, plus the scheduling tools below. An agent can then fan work out across your machines and collect the results.
+This gives Claude Code (or any MCP client) these tools: `weft_devices` (free memory, battery and installed agents per device), `weft_run`, `weft_spawn_agent`, `weft_job`, `weft_jobs`, `weft_diff` (what a job changed) and `weft_cancel`, plus the scheduling tools below. An agent can then fan work out across your machines and collect the results.
 
 ### Scheduled jobs
 
