@@ -126,6 +126,19 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
         }
     };
 
+    // Record the fresh clone before any job code runs, to report what the job changed.
+    let baseline = if matches!(spec.workspace, WorkspaceSpec::Git { .. }) {
+        match crate::changes::Baseline::record(&ctx.data_dir, &job_id, &ws).await {
+            Ok(b) => Some(b),
+            Err(e) => {
+                em.emit(Stream::System, format!("changes will not be recorded: {e}\n"));
+                None
+            }
+        }
+    } else {
+        None
+    };
+
     let cmd = match build_command(&job_id, &spec, &ws, &ctx) {
         Ok(c) => c,
         Err(e) => {
@@ -270,12 +283,47 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
     for r in readers.into_iter().flatten() {
         let _ = tokio::time::timeout(Duration::from_secs(3), r).await;
     }
+    if let Some(b) = baseline {
+        report_changes(&job_id, &spec, b, &ws, &reason, exit_code, &em, &ctx.out).await;
+    }
     JobOutcome {
         reason,
         exit_code,
         peak_mem_mb: (peak > 0).then_some(peak),
         duration_ms: started.elapsed().as_millis() as u64,
     }
+}
+
+/// Compare the workspace with its baseline and send the result ahead of the
+/// job's exit, with a line in its log saying what changed.
+#[allow(clippy::too_many_arguments)]
+async fn report_changes(
+    job_id: &str,
+    spec: &JobSpec,
+    baseline: crate::changes::Baseline,
+    ws: &Path,
+    reason: &ExitReason,
+    exit_code: Option<i32>,
+    em: &Emitter,
+    out: &mpsc::UnboundedSender<WorkerMsg>,
+) {
+    let changes = match baseline.collect(ws).await {
+        Ok(c) => c,
+        Err(e) => {
+            em.emit(Stream::System, format!("could not record the job's changes: {e}\n"));
+            return;
+        }
+    };
+    if changes.summary.is_empty() {
+        // An agent that exits 0 having changed nothing was often denied
+        // permission to edit, which agents report as success.
+        if matches!(spec.kind, JobKind::Agent { .. }) && *reason == ExitReason::Exited && exit_code == Some(0) {
+            em.emit(Stream::System, "the agent changed no files; if it was asked to edit, check that it had permission to\n");
+        }
+    } else {
+        em.emit(Stream::System, format!("changes: {} (weft diff {job_id})\n", changes.summary));
+    }
+    let _ = out.send(WorkerMsg::JobChanges { job_id: job_id.to_string(), changes: Box::new(changes) });
 }
 
 async fn set_frozen(job_id: &str, spec: &JobSpec, guard: &platform::JobGuard, frozen: bool) -> bool {

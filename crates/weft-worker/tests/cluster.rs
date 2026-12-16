@@ -278,6 +278,50 @@ async fn the_kernel_caps_a_sudden_memory_spike() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_git_job_reports_what_it_changed() {
+    let mut k = cluster(30_000).await;
+    let cfg = k.device("laptop", 4000);
+    let _w = k.start(cfg).await;
+
+    // A repository to clone, made with the system git.
+    let repo = std::env::temp_dir().join(format!("weft-changes-repo-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&repo);
+    std::fs::create_dir_all(&repo).unwrap();
+    let git = |args: &[&str]| {
+        let o = std::process::Command::new("git")
+            .args(["-c", "user.name=t", "-c", "user.email=t@t", "-c", "core.autocrlf=false"])
+            .args(args)
+            .current_dir(&repo)
+            .output()
+            .unwrap();
+        assert!(o.status.success(), "{}", String::from_utf8_lossy(&o.stderr));
+    };
+    git(&["init", "-q"]);
+    std::fs::write(repo.join("README"), "hello\n").unwrap();
+    git(&["add", "-A"]);
+    git(&["commit", "-qm", "base"]);
+
+    let script = if cfg!(windows) { "echo added> NEW.txt" } else { "echo added > NEW.txt" };
+    let mut spec = JobSpec::shell(script);
+    spec.workspace = weft_proto::WorkspaceSpec::Git { url: repo.display().to_string(), rev: None };
+    let job = k.c.submit(spec).unwrap();
+    let done = k.finished(&job.id, 60).await;
+    assert_eq!(done.state, JobState::Succeeded, "{done:?} {}", all_logs(&k, &job.id));
+    let summary = done.changes.clone().expect("a git job reports its changes");
+    assert_eq!((summary.files, summary.insertions, summary.deletions), (1, 1, 0), "{summary:?}");
+    let changes = k.c.changes(&job.id).unwrap().unwrap();
+    assert!(changes.patch.contains("+++ b/NEW.txt") && changes.patch.contains("+added"), "{}", changes.patch);
+    assert!(changes.base.as_deref().is_some_and(|b| b.len() == 40));
+    assert!(all_logs(&k, &job.id).contains("changes: 1 file changed, +1 -0"));
+
+    // A job in a plain workspace has no change record.
+    let plain = k.c.submit(JobSpec::shell("echo hi")).unwrap();
+    let plain = k.finished(&plain.id, 30).await;
+    assert!(plain.changes.is_none() && k.c.changes(&plain.id).unwrap().is_none());
+    let _ = std::fs::remove_dir_all(&repo);
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn runs_a_shell_job_in_an_isolated_workspace() {
     let mut k = cluster(30_000).await;
     let cfg = k.device("laptop", 4000);
