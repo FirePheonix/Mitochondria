@@ -58,6 +58,7 @@ const S = {
   sel: null, // {kind: "device"|"job", id}
   q: "",
   logs: new Map(), // jobId -> {chunks, last}
+  changes: new Map(), // jobId -> {stat, patch, base64} or {error}
   devHist: new Map(), // deviceId -> [{cpu, free}]
   memHist: [],
   online: false,
@@ -381,6 +382,7 @@ function jobDetail(j) {
     ${j.pending_reason ? `<div class="r-warn" style="white-space:normal">${esc(j.pending_reason)}</div>` : ""}
     ${j.error ? `<div class="r-err" style="white-space:normal">${esc(j.error)}</div>` : ""}
     <div class="d-sec"><div class="d-label"><span>Output</span><span>${running ? "live" : ""}</span></div><pre class="term" id="term"></pre></div>
+    ${j.changes ? changesSection(j) : ""}
     <div class="d-sec"><div class="d-label"><span>Details</span></div><div class="kv">
       <div>Job id</div><div class="mono">${esc(j.id)}</div>
       <div>Device</div><div>${esc(deviceName(j.device_id))}</div>
@@ -398,6 +400,47 @@ function jobDetail(j) {
       ${j.state === "paused" ? `<button class="btn" data-action="resume">Resume</button>` : `<button class="btn" data-action="pause" ${j.state === "running" ? "" : "disabled"}>Pause</button>`}
       <button class="btn danger" data-action="cancel" ${j.state === "queued" || running ? "" : "disabled"}>Cancel</button>
     </div>`;
+}
+
+function changeSummary(c) {
+  if (!c.files) return "no files changed";
+  return `${c.files} file${c.files === 1 ? "" : "s"} changed, +${c.insertions} -${c.deletions}`;
+}
+
+// What a job changed in its git workspace, with the command that applies it.
+function changesSection(j) {
+  const c = j.changes;
+  let body;
+  if (!c.files) body = `<span class="sys">This job changed no files.</span>`;
+  else {
+    const e = S.changes.get(j.id);
+    if (!e) { loadChanges(j.id); body = `<span class="sys">Loading…</span>`; }
+    else if (e.error) body = `<span class="err">${esc(e.error)}</span>`;
+    else if (c.too_large || e.base64) body = esc(e.stat) + `<span class="sys">${c.too_large ? "The patch was too large to keep." : "Binary patch: use weft diff."}</span>`;
+    else body = diffHtml(e.patch);
+  }
+  const apply = c.files && !c.too_large ? `<div class="d-label" style="margin-top:8px"><span class="mono">weft apply ${esc(j.id)}</span></div>` : "";
+  return `<div class="d-sec"><div class="d-label"><span>Changes</span><span>${esc(changeSummary(c))}</span></div><pre class="term diff">${body}</pre>${apply}</div>`;
+}
+
+function diffHtml(patch) {
+  const lines = patch.split("\n");
+  const shown = lines.slice(0, 3000).map((l) => {
+    const cls = l.startsWith("+++") || l.startsWith("---") || l.startsWith("diff ") || l.startsWith("index ") ? "sys"
+      : l.startsWith("@@") ? "hunk" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : "";
+    return cls ? `<span class="${cls}">${esc(l)}</span>` : esc(l);
+  });
+  return shown.join("\n") + (lines.length > 3000 ? `\n<span class="sys">… ${lines.length - 3000} more lines (weft diff)</span>` : "");
+}
+
+async function loadChanges(id) {
+  if (S.changes.has(id)) return;
+  S.changes.set(id, null);
+  let e;
+  try { e = await api(`/api/jobs/${encodeURIComponent(id)}/changes`); }
+  catch (err) { e = { error: String(err.message || err) }; }
+  S.changes.set(id, e);
+  if (S.sel?.kind === "job" && S.sel.id === id) renderDetail();
 }
 
 async function loadLogs(id) {

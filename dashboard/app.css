@@ -250,6 +250,9 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 }
 .term .err { color: var(--red); }
 .term .sys { color: var(--faint); }
+.term.diff .add { color: var(--green); }
+.term.diff .del { color: var(--red); }
+.term.diff .hunk { color: var(--violet); }
 .d-foot { flex: none; display: flex; gap: 8px; padding: 14px 22px; border-top: 1px solid var(--border); }
 .btn { flex: 1; height: 34px; border-radius: 8px; background: var(--btn-bg); font-weight: 550; color: var(--text); transition: background .08s; display: inline-flex; align-items: center; justify-content: center; gap: 7px; }
 .btn:hover { background: var(--btn-hover); }
