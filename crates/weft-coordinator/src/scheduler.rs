@@ -136,11 +136,14 @@ pub fn place(spec: &JobSpec, candidates: &[Candidate], now_ms: i64, avoid: Optio
             continue;
         }
         matched += 1;
-        if avoid == Some(c.info.device_id.as_str()) {
-            continue;
-        }
+        // Size it before skipping the avoided device, so a job whose only
+        // eligible device just rejected it is told that device's real size.
         let cap = capacity(c, now_ms);
         largest_usable = largest_usable.max(cap.usable_mb);
+        if avoid == Some(c.info.device_id.as_str()) {
+            busy_reason.get_or_insert_with(|| format!("{} just turned it down", c.info.name));
+            continue;
+        }
         if c.draining {
             busy_reason.get_or_insert_with(|| format!("{} is draining", c.info.name));
             continue;
@@ -361,6 +364,16 @@ mod tests {
         assert_eq!(place(&s, &cands, 0, None).unwrap(), "b");
         assert!(place(&s, &cands, 0, Some("b")).is_err());
     }
+    #[test]
+    fn the_only_device_turning_a_job_down_is_named_not_sized_zero() {
+        let a = info("a", Platform::Linux);
+        let r = res(8_000, 8_000);
+        let cands = vec![Candidate { info: &a, resources: &r, online: true, draining: false, active: vec![] }];
+        let err = place(&spec(100), &cands, 0, Some("a")).unwrap_err();
+        assert!(err.contains("a just turned it down"), "{err}");
+        assert!(!err.contains("0 MB usable"), "{err}");
+    }
+
     #[test]
     fn memory_shortage_is_reported_over_a_paused_device() {
         let (a, phone) = (info("a", Platform::Linux), info("phone", Platform::Android));
