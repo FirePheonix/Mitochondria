@@ -49,3 +49,18 @@ async fn admins_list_and_revoke_tokens() {
     assert_eq!(request(&url, "DELETE", &format!("/api/tokens/{id}"), Some(&admin)).await.0, 200);
     assert_eq!(request(&url, "GET", "/api/cluster", Some(&client)).await.0, 401);
 }
+
+#[tokio::test]
+async fn responses_carry_security_headers() {
+    let (_c, url, admin) = local().await;
+    let (_, page) = request(&url, "GET", "/", None).await;
+    let page = page.to_lowercase();
+    assert!(page.contains("x-content-type-options: nosniff"));
+    assert!(page.contains("referrer-policy: no-referrer"));
+    assert!(page.contains("content-security-policy: default-src 'self'"));
+    let (_, api) = request(&url, "GET", "/api/cluster", Some(&admin)).await;
+    let api = api.to_lowercase();
+    assert!(api.contains("x-content-type-options: nosniff") && api.contains("referrer-policy: no-referrer"));
+    let (_, js) = request(&url, "GET", "/app.js", None).await;
+    assert!(js.to_lowercase().contains("x-content-type-options: nosniff"));
+}

@@ -13,6 +13,7 @@ use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use tokio::sync::{broadcast, mpsc};
 use tracing::{debug, warn};
 use weft_proto::{AgentRequest, CoordMsg, Event, JobSpec, JobState, PairRequest, PairResponse, Role, WorkerMsg};
@@ -74,7 +75,15 @@ pub fn router(c: Shared) -> Router {
         .route("/", get(dashboard))
         .route("/app.js", get(dashboard_js))
         .route("/app.css", get(dashboard_css))
+        .layer(middleware::map_response(security_headers))
         .with_state(c)
+}
+
+async fn security_headers<B>(mut res: axum::http::Response<B>) -> axum::http::Response<B> {
+    let h = res.headers_mut();
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+    h.insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
+    res
 }
 
 // ----- auth ----------------------------------------------------------------
@@ -352,8 +361,47 @@ async fn worker_session(c: Shared, socket: WebSocket) {
 
 // ----- dashboard -----------------------------------------------------------------
 
-async fn dashboard() -> Html<&'static str> {
-    Html(include_str!("../../../dashboard/index.html"))
+const DASHBOARD_HTML: &str = include_str!("../../../dashboard/index.html");
+
+/// The page's CSP. Scripts must come from this origin; the one small inline
+/// script (it sets the theme before first paint) is allowed by its hash so
+/// it cannot be swapped for another.
+fn dashboard_csp() -> &'static str {
+    static CSP: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    CSP.get_or_init(|| {
+        let mut hashes = String::new();
+        let mut rest = DASHBOARD_HTML;
+        while let Some(start) = rest.find("<script>") {
+            let body = &rest[start + "<script>".len()..];
+            let Some(end) = body.find("</script>") else { break };
+            hashes.push_str(&format!(" 'sha256-{}'", base64(&Sha256::digest(body[..end].as_bytes()))));
+            rest = &body[end..];
+        }
+        format!(
+            "default-src 'self'; script-src 'self'{hashes}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
+             connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'"
+        )
+    })
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in bytes.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            if i <= c.len() {
+                out.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+async fn dashboard() -> impl IntoResponse {
+    ([(header::CONTENT_SECURITY_POLICY, dashboard_csp())], Html(DASHBOARD_HTML))
 }
 
 async fn dashboard_js() -> impl IntoResponse {
@@ -362,4 +410,24 @@ async fn dashboard_js() -> impl IntoResponse {
 
 async fn dashboard_css() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../../dashboard/app.css"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_matches_known_vectors() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+    }
+
+    #[test]
+    fn csp_allows_the_inline_theme_script_by_hash() {
+        let csp = dashboard_csp();
+        assert!(csp.contains("script-src 'self' 'sha256-"), "{csp}");
+        assert!(csp.contains("frame-ancestors 'none'"));
+    }
 }
