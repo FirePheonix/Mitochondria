@@ -368,7 +368,7 @@ async fn coordinator_restart_orphans_then_reattaches_the_running_job() {
 
 // 4b. A job's stored log stays within the cap even across a restart.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "bug: state.rs Coordinator::new resets JobEntry.log_bytes to 0, so the per-job log cap is granted again after every restart"]
+
 async fn log_cap_survives_a_coordinator_restart() {
     let db_dir = temp_dir("logcap");
     let cap = 300usize;
