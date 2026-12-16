@@ -1,5 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Api, loadSession, saveSession, type Session } from "./api";
+import { WeftWorker } from "../modules/weft-worker";
 import type { DeviceView, Job, LogChunk } from "./types";
 
 type LogListener = (jobId: string, chunk: LogChunk) => void;
@@ -77,7 +78,7 @@ export function WeftProvider({ children }: { children: ReactNode }) {
     ),
     jobs: [...jobs.values()].sort((a, b) => b.created_ms - a.created_ms),
     signIn: async (s) => { await saveSession(s); setSession(s); },
-    signOut: async () => { await saveSession(null); setSession(null); setDevices(new Map()); setJobs(new Map()); },
+    signOut: async () => { try { WeftWorker?.forget(); } catch { /* not Android */ } await saveSession(null); setSession(null); setDevices(new Map()); setJobs(new Map()); },
     refresh,
     upsertJob: (j) => setJobs((m) => new Map(m).set(j.id, j)),
     upsertDevice: (d) => setDevices((m) => new Map(m).set(d.info.device_id, d)),

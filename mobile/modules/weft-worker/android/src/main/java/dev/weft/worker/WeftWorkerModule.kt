@@ -32,6 +32,9 @@ class WeftWorkerModule : Module() {
 
     Function("stop") { WeftWorkerService.stop(context) }
 
+    /** Sign-out: stop the worker and clear the stored coordinator and token. */
+    Function("forget") { WeftWorkerService.forget(context) }
+
     Function("status") { WeftWorkerService.status() }
 
     Function("logs") { WeftWorkerService.logs() }
