@@ -1,6 +1,7 @@
 //! Weft coordinator: device registry, scheduler, job store and API.
 
 pub mod api;
+pub mod cron;
 pub mod db;
 pub mod discovery;
 pub mod scheduler;
