@@ -18,6 +18,10 @@ struct Args {
     /// Fixed admin token (otherwise one is generated and stored).
     #[arg(long, env = "WEFT_TOKEN")]
     token: Option<String>,
+    /// Print the admin token and exit (the token is not printed at startup,
+    /// so it does not end up in service logs).
+    #[arg(long)]
+    print_admin_token: bool,
     /// Seconds a job waits for its disconnected device before re-running elsewhere.
     #[arg(long, default_value_t = 30)]
     orphan_grace_secs: u64,
@@ -48,6 +52,10 @@ async fn main() -> anyhow::Result<()> {
         ..Config::default()
     };
     let c = Coordinator::new(config)?;
+    if args.print_admin_token {
+        println!("{}", c.admin_token());
+        return Ok(());
+    }
     let listener = tokio::net::TcpListener::bind(args.listen).await?;
     let port = listener.local_addr()?.port();
     let (code, _) = c.new_pairing_code(weft_proto::Role::Worker);
@@ -55,8 +63,9 @@ async fn main() -> anyhow::Result<()> {
     let host = if args.listen.ip().is_unspecified() { "localhost".to_string() } else { args.listen.ip().to_string() };
     info!(data = %data_dir.display(), "weft coordinator listening on {}", args.listen);
     println!();
-    println!("  Dashboard     http://{host}:{port}/#token={}", c.admin_token());
-    println!("  Admin token   {}", c.admin_token());
+    // The token is a secret and stdout often goes to a journal: never print it.
+    println!("  Dashboard     http://{host}:{port}/");
+    println!("  Admin token   run `weft-coordinator --print-admin-token` (same --data-dir) to show it");
     println!("  Pairing code  {code}   (valid 10 minutes; new ones from the dashboard)");
     println!("  Add a device  weft-worker --coordinator ws://<this-ip>:{port} --pair {code}");
     println!();

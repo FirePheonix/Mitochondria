@@ -2,8 +2,10 @@
 #
 #   install -Dm755 target/release/weft-coordinator ~/.local/bin/weft-coordinator
 #   install -Dm644 packaging/systemd/weft-coordinator.service ~/.config/systemd/user/
+#   mkdir -p ~/.weft/coordinator              # the only place the sandbox lets it write
 #   systemctl --user enable --now weft-coordinator
-#   journalctl --user -u weft-coordinator    # shows the admin token and a pairing code
+#   journalctl --user -u weft-coordinator    # shows a pairing code (not the admin token)
+#   ~/.local/bin/weft-coordinator --print-admin-token    # shows the admin token
 #
 # Listens on 0.0.0.0:7070. On a machine with Tailscale, other devices reach it
 # at its 100.x address or MagicDNS name from any network.
@@ -19,6 +21,24 @@ ExecStart=%h/.local/bin/weft-coordinator --listen 0.0.0.0:7070
 Environment=RUST_LOG=info
 Restart=always
 RestartSec=2
+
+# Hardening. The coordinator only needs the network, its database under
+# ~/.weft and its own binary. ProtectHome is left off because both the binary
+# and the data dir are in $HOME; ProtectSystem=strict makes everything else
+# read-only instead.
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=%h/.weft
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
 
 [Install]
 WantedBy=default.target

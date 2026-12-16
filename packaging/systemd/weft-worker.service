@@ -26,6 +26,16 @@ Restart=always
 RestartSec=3
 KillMode=control-group
 # Lower priority than interactive work on the desktop.
+# Conservative hardening: the worker runs arbitrary jobs as you, so it needs
+# your home, the network and the docker socket. Docker is unaffected by
+# NoNewPrivileges (the docker CLI only talks to the daemon's socket); jobs that
+# rely on setuid helpers (sudo, ping) will not work, so drop that line if yours do.
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=full
+ProtectKernelModules=true
+ProtectControlGroups=true
+LockPersonality=true
 Nice=5
 IOSchedulingClass=best-effort
 IOSchedulingPriority=6
