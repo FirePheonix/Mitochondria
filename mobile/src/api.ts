@@ -14,10 +14,14 @@ const KEY = "weft-session";
 
 export function normalizeUrl(input: string): string {
   let u = input.trim().replace(/\/+$/, "");
-  if (!/^https?:\/\//.test(u)) u = "http://" + u;
-  const host = u.split("://")[1] ?? "";
-  if (!/:\d+$/.test(host) && !host.startsWith("[")) u += ":7070";
-  return u;
+  const m = /^(https?):\/\//i.exec(u);
+  const scheme = m ? m[1].toLowerCase() : "http";
+  u = m ? u.slice(m[0].length) : u;
+  u = u.replace(/\/.*$/, ""); // drop any path
+  // A bare IPv6 address has several colons and no brackets.
+  if (!u.startsWith("[") && (u.match(/:/g) ?? []).length > 1) u = `[${u}]`;
+  const hasPort = /:\d+$/.test(u);
+  return `${scheme}://${hasPort ? u : `${u}:7070`}`;
 }
 
 export async function loadSession(): Promise<Session | null> {
