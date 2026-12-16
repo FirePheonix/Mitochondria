@@ -70,7 +70,7 @@ sim-old-phone    paused   android      4         3.0G/3.0G        1.5G     0 14%
 ...
 ```
 
-Open the dashboard at `http://localhost:7070/#token=…`.
+Open the dashboard at `http://localhost:7070/`, then paste the admin token, which `weft-coordinator --print-admin-token` prints. The coordinator no longer writes the token to its log.
 
 ## Running work
 
