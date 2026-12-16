@@ -522,9 +522,9 @@ impl Coordinator {
             s.devices_total += 1;
             if d.conn.is_some() {
                 s.devices_online += 1;
-                s.cpu_cores += d.resources.cpu_cores;
-                s.mem_total_mb += d.resources.mem_total_mb;
-                s.mem_available_mb += d.resources.mem_available_mb;
+                s.cpu_cores = s.cpu_cores.saturating_add(d.resources.cpu_cores);
+                s.mem_total_mb = s.mem_total_mb.saturating_add(d.resources.mem_total_mb);
+                s.mem_available_mb = s.mem_available_mb.saturating_add(d.resources.mem_available_mb);
             }
         }
         for e in inner.jobs.values() {
@@ -532,7 +532,7 @@ impl Coordinator {
                 JobState::Queued => s.jobs_queued += 1,
                 st if st.is_active() => {
                     s.jobs_running += 1;
-                    s.mem_reserved_mb += e.job.spec.resources.mem_mb;
+                    s.mem_reserved_mb = s.mem_reserved_mb.saturating_add(e.job.spec.resources.mem_mb);
                 }
                 _ => s.jobs_finished += 1,
             }

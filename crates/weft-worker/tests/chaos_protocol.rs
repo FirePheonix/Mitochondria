@@ -152,7 +152,7 @@ async fn garbage_frames_and_absurd_telemetry_do_not_hurt_the_coordinator() {
 
 // 5c. Two devices reporting huge numbers must not break the cluster summary.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-#[ignore = "bug: state.rs Coordinator::summary adds devices' mem/cpu totals with unchecked +=, which overflows (panic in debug builds, silent wrap in release) when two devices report huge values"]
+
 async fn cluster_summary_survives_huge_reported_totals() {
     let k = cluster(30_000).await;
     let huge = Resources { cpu_cores: u32::MAX, mem_total_mb: u64::MAX, mem_available_mb: u64::MAX, ..raw_resources(1) };
