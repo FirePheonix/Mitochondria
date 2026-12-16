@@ -64,6 +64,8 @@ struct DeviceEntry {
     info: DeviceInfo,
     resources: Resources,
     draining: bool,
+    /// Hash of the token that first registered this device (or `admin`).
+    owner: Option<String>,
     last_seen_ms: i64,
     connected_ms: Option<i64>,
     conn: Option<Conn>,
@@ -191,10 +193,18 @@ impl Coordinator {
 
         let now = now_ms();
         let mut devices = HashMap::new();
-        for (info, last_seen_ms, draining) in db.devices()? {
+        for (info, last_seen_ms, draining, owner) in db.devices()? {
             devices.insert(
                 info.device_id.clone(),
-                DeviceEntry { info, resources: Resources::default(), draining, last_seen_ms, connected_ms: None, conn: None },
+                DeviceEntry {
+                    info,
+                    resources: Resources::default(),
+                    draining,
+                    owner,
+                    last_seen_ms,
+                    connected_ms: None,
+                    conn: None,
+                },
             );
         }
         let mut jobs = HashMap::new();
@@ -480,7 +490,7 @@ impl Coordinator {
         let id = find_device(&inner, id_or_name).map(|d| d.info.device_id.clone()).ok_or_else(|| anyhow!("no such device"))?;
         let d = inner.devices.get_mut(&id).unwrap();
         d.draining = draining;
-        self.db().save_device(&d.info, d.last_seen_ms, draining)?;
+        self.db().save_device(&d.info, d.last_seen_ms, draining, d.owner.as_deref())?;
         let v = view(&inner, inner.devices.get(&id).unwrap());
         self.emit(Event::Device { device: Box::new(v.clone()) });
         drop(inner);
@@ -555,12 +565,20 @@ impl Coordinator {
         let id = device.device_id.clone();
         let mut inner = self.lock();
 
+        // A device belongs to the token that first registered it; nobody
+        // else may connect as it (that would hijack its jobs). Devices from
+        // before owners were recorded are claimed by whoever connects first.
+        let existing_owner = inner.devices.get(&id).and_then(|d| d.owner.clone());
+        if existing_owner.as_ref().is_some_and(|o| *o != owner) {
+            warn!(device = %id, "refused a connection from a token that does not own the device");
+            return Err(Refusal("this device id belongs to another token".into()));
+        }
         let draining = inner.devices.get(&id).map(|d| d.draining).unwrap_or(false);
         if let Some(old) = inner.devices.get(&id).and_then(|d| d.conn.as_ref()) {
             info!(device = %id, "replacing an older connection from the same device");
             let _ = old.tx.send(CoordMsg::Refused { reason: "superseded by a newer connection".into() });
         }
-        let _ = self.db().save_device(&device, now, draining);
+        let _ = self.db().save_device(&device, now, draining, Some(&owner));
         let _ = tx.send(CoordMsg::Welcome {
             heartbeat_ms: self.config.heartbeat_ms,
             coordinator_version: env!("CARGO_PKG_VERSION").into(),
@@ -571,6 +589,7 @@ impl Coordinator {
                 info: device,
                 resources,
                 draining,
+                owner: Some(owner.clone()),
                 last_seen_ms: now,
                 connected_ms: Some(now),
                 conn: Some(Conn { id: conn_id, owner, tx: tx.clone() }),
@@ -1054,5 +1073,49 @@ mod tests {
         }
         assert!(refused);
         assert!(c.revoke_token(&id).is_err());
+    }
+
+    #[test]
+    fn a_device_belongs_to_the_token_that_registered_it() {
+        let c = coord();
+        let a = paired(&c, Role::Worker);
+        let b = paired(&c, Role::Worker);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        c.worker_connected(hello(&a, "dev"), tx).unwrap();
+        let (tx, _rx2) = mpsc::unbounded_channel();
+        let err = c.worker_connected(hello(&b, "dev"), tx).unwrap_err();
+        assert_eq!(err.0, "this device id belongs to another token");
+        // The owner is untouched and reconnects fine.
+        let (tx, _rx3) = mpsc::unbounded_channel();
+        assert!(c.worker_connected(hello(&a, "dev"), tx).is_ok());
+    }
+
+    #[test]
+    fn forgetting_a_device_frees_its_id() {
+        let c = coord();
+        let a = paired(&c, Role::Worker);
+        let b = paired(&c, Role::Worker);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (_, conn) = c.worker_connected(hello(&a, "dev"), tx).unwrap();
+        c.worker_disconnected("dev", conn);
+        c.forget_device("dev").unwrap();
+        let (tx, _rx2) = mpsc::unbounded_channel();
+        assert!(c.worker_connected(hello(&b, "dev"), tx).is_ok());
+    }
+
+    #[test]
+    fn an_unowned_device_is_claimed_by_the_first_token() {
+        let c = coord();
+        let a = paired(&c, Role::Worker);
+        let b = paired(&c, Role::Worker);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (_, conn) = c.worker_connected(hello(&a, "dev"), tx).unwrap();
+        c.worker_disconnected("dev", conn);
+        c.lock().devices.get_mut("dev").unwrap().owner = None; // as loaded from an old DB
+        let (tx, _rx2) = mpsc::unbounded_channel();
+        let (_, conn) = c.worker_connected(hello(&b, "dev"), tx).unwrap();
+        c.worker_disconnected("dev", conn);
+        let (tx, _rx3) = mpsc::unbounded_channel();
+        assert!(c.worker_connected(hello(&a, "dev"), tx).is_err());
     }
 }

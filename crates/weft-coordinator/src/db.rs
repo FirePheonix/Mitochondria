@@ -38,7 +38,8 @@ CREATE TABLE IF NOT EXISTS devices (
     id TEXT PRIMARY KEY,
     info TEXT NOT NULL,
     last_seen_ms INTEGER NOT NULL,
-    draining INTEGER NOT NULL DEFAULT 0
+    draining INTEGER NOT NULL DEFAULT 0,
+    owner TEXT
 );
 CREATE TABLE IF NOT EXISTS jobs (
     id TEXT PRIMARY KEY,
@@ -83,6 +84,12 @@ impl Db {
         let has_role = conn
             .prepare("SELECT 1 FROM pragma_table_info('tokens') WHERE name = 'role'")?
             .exists([])?;
+        let has_owner = conn
+            .prepare("SELECT 1 FROM pragma_table_info('devices') WHERE name = 'owner'")?
+            .exists([])?;
+        if !has_owner {
+            conn.execute("ALTER TABLE devices ADD COLUMN owner TEXT", [])?;
+        }
         if !has_role {
             conn.execute("ALTER TABLE tokens ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'", [])?;
         }
@@ -142,11 +149,13 @@ impl Db {
         Ok(())
     }
 
-    pub fn save_device(&self, info: &DeviceInfo, last_seen_ms: i64, draining: bool) -> Result<()> {
+    /// `owner` is the hash of the token that first registered the device.
+    pub fn save_device(&self, info: &DeviceInfo, last_seen_ms: i64, draining: bool, owner: Option<&str>) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO devices (id, info, last_seen_ms, draining) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(id) DO UPDATE SET info = excluded.info, last_seen_ms = excluded.last_seen_ms, draining = excluded.draining",
-            params![info.device_id, serde_json::to_string(info)?, last_seen_ms, draining as i64],
+            "INSERT INTO devices (id, info, last_seen_ms, draining, owner) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(id) DO UPDATE SET info = excluded.info, last_seen_ms = excluded.last_seen_ms,
+                 draining = excluded.draining, owner = excluded.owner",
+            params![info.device_id, serde_json::to_string(info)?, last_seen_ms, draining as i64, owner],
         )?;
         Ok(())
     }
@@ -161,14 +170,17 @@ impl Db {
         Ok(())
     }
 
-    pub fn devices(&self) -> Result<Vec<(DeviceInfo, i64, bool)>> {
-        let mut st = self.conn.prepare("SELECT info, last_seen_ms, draining FROM devices")?;
-        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?;
+    /// (info, last_seen_ms, draining, owner)
+    pub fn devices(&self) -> Result<Vec<(DeviceInfo, i64, bool, Option<String>)>> {
+        let mut st = self.conn.prepare("SELECT info, last_seen_ms, draining, owner FROM devices")?;
+        let rows = st.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, Option<String>>(3)?))
+        })?;
         let mut out = Vec::new();
         for row in rows {
-            let (info, seen, draining) = row?;
+            let (info, seen, draining, owner) = row?;
             if let Ok(info) = serde_json::from_str(&info) {
-                out.push((info, seen, draining != 0));
+                out.push((info, seen, draining != 0, owner));
             }
         }
         Ok(out)
@@ -306,9 +318,25 @@ mod tests {
     }
 
     #[test]
+    fn devices_from_before_owners_are_unowned() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE devices (id TEXT PRIMARY KEY, info TEXT NOT NULL, last_seen_ms INTEGER NOT NULL, draining INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE tokens (token TEXT PRIMARY KEY, name TEXT NOT NULL, created_ms INTEGER NOT NULL);",
+        )
+        .unwrap();
+        Db::migrate(&conn).unwrap();
+        Db::migrate(&conn).unwrap();
+        conn.execute("INSERT INTO devices (id, info, last_seen_ms) VALUES ('d', 'x', 1)", []).unwrap();
+        let owner: Option<String> = conn.query_row("SELECT owner FROM devices", [], |r| r.get(0)).unwrap();
+        assert_eq!(owner, None);
+    }
+
+    #[test]
     fn tokens_from_before_roles_become_admin() {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("CREATE TABLE tokens (token TEXT PRIMARY KEY, name TEXT NOT NULL, created_ms INTEGER NOT NULL);
+                            CREATE TABLE devices (id TEXT PRIMARY KEY, info TEXT NOT NULL, last_seen_ms INTEGER NOT NULL, draining INTEGER NOT NULL DEFAULT 0);
                             INSERT INTO tokens VALUES ('old', 'laptop', 1);")
             .unwrap();
         Db::migrate(&conn).unwrap();
