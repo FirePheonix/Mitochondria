@@ -14,7 +14,8 @@ To cut one, push a tag: `git tag v0.2.0 && git push origin v0.2.0` (a `-suffix` 
 ## 1. Main machine (coordinator + worker)
 
 ```sh
-./weft-coordinator          # prints a dashboard URL, an admin token and a worker pairing code
+./weft-coordinator          # prints a dashboard URL and a worker pairing code
+./weft-coordinator --print-admin-token   # the admin token, when you need it
 ./weft-worker --pair <code>
 ```
 

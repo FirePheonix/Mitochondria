@@ -21,7 +21,9 @@ export function normalizeUrl(input: string): string {
   // A bare IPv6 address has several colons and no brackets.
   if (!u.startsWith("[") && (u.match(/:/g) ?? []).length > 1) u = `[${u}]`;
   const hasPort = /:\d+$/.test(u);
-  return `${scheme}://${hasPort ? u : `${u}:7070`}`;
+  // https without a port is a reverse proxy on 443: keep the scheme's default.
+  if (hasPort || scheme === "https") return `${scheme}://${u}`;
+  return `${scheme}://${u}:7070`;
 }
 
 export async function loadSession(): Promise<Session | null> {
