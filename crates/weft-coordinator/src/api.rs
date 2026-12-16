@@ -13,6 +13,7 @@ use axum::{Json, Router};
 use futures_util::{SinkExt, StreamExt};
 use serde::Deserialize;
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use tokio::sync::{broadcast, mpsc};
 use tracing::{debug, warn};
 use weft_proto::{AgentRequest, CoordMsg, Event, JobSpec, JobState, PairRequest, PairResponse, Role, WorkerMsg};
@@ -58,6 +59,8 @@ pub fn router(c: Shared) -> Router {
         .route("/api/devices/{id}", axum::routing::delete(forget_device))
         .route("/api/devices/{id}/drain", post(drain))
         .route("/api/pair/code", post(new_pairing_code))
+        .route("/api/tokens", get(list_tokens))
+        .route("/api/tokens/{id}", axum::routing::delete(revoke_token))
         .route_layer(middleware::from_fn(require_admin));
 
     let protected = protected
@@ -72,7 +75,15 @@ pub fn router(c: Shared) -> Router {
         .route("/", get(dashboard))
         .route("/app.js", get(dashboard_js))
         .route("/app.css", get(dashboard_css))
+        .layer(middleware::map_response(security_headers))
         .with_state(c)
+}
+
+async fn security_headers<B>(mut res: axum::http::Response<B>) -> axum::http::Response<B> {
+    let h = res.headers_mut();
+    h.insert(header::X_CONTENT_TYPE_OPTIONS, "nosniff".parse().unwrap());
+    h.insert(header::REFERRER_POLICY, "no-referrer".parse().unwrap());
+    res
 }
 
 // ----- auth ----------------------------------------------------------------
@@ -88,7 +99,10 @@ async fn auth(State(c): State<Shared>, Query(q): Query<TokenQuery>, headers: Hea
         .and_then(|v| v.to_str().ok())
         .and_then(|v| v.strip_prefix("Bearer "))
         .map(str::to_string);
-    let role = bearer.or(q.token).and_then(|t| c.token_role(t.trim()));
+    // Browsers cannot set headers on a WebSocket, so only the event stream
+    // may carry the token in the URL (URLs end up in logs and history).
+    let query_token = if req.uri().path() == "/api/events" { q.token } else { None };
+    let role = bearer.or(query_token).and_then(|t| c.token_role(t.trim()));
     match role {
         None => ApiError(StatusCode::UNAUTHORIZED, "missing or invalid token".into()).into_response(),
         Some(role) if !role.can_use_api() => {
@@ -154,6 +168,15 @@ async fn device(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<we
 
 async fn forget_device(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<serde_json::Value> {
     c.forget_device(&id).map_err(bad)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn list_tokens(State(c): State<Shared>) -> Json<Vec<crate::state::TokenView>> {
+    Json(c.list_tokens())
+}
+
+async fn revoke_token(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<serde_json::Value> {
+    c.revoke_token(&id).map_err(|_| not_found("token"))?;
     Ok(Json(json!({ "ok": true })))
 }
 
@@ -338,8 +361,47 @@ async fn worker_session(c: Shared, socket: WebSocket) {
 
 // ----- dashboard -----------------------------------------------------------------
 
-async fn dashboard() -> Html<&'static str> {
-    Html(include_str!("../../../dashboard/index.html"))
+const DASHBOARD_HTML: &str = include_str!("../../../dashboard/index.html");
+
+/// The page's CSP. Scripts must come from this origin; the one small inline
+/// script (it sets the theme before first paint) is allowed by its hash so
+/// it cannot be swapped for another.
+fn dashboard_csp() -> &'static str {
+    static CSP: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    CSP.get_or_init(|| {
+        let mut hashes = String::new();
+        let mut rest = DASHBOARD_HTML;
+        while let Some(start) = rest.find("<script>") {
+            let body = &rest[start + "<script>".len()..];
+            let Some(end) = body.find("</script>") else { break };
+            hashes.push_str(&format!(" 'sha256-{}'", base64(&Sha256::digest(&body.as_bytes()[..end]))));
+            rest = &body[end..];
+        }
+        format!(
+            "default-src 'self'; script-src 'self'{hashes}; style-src 'self' 'unsafe-inline'; img-src 'self' data:; \
+             connect-src 'self' ws: wss:; frame-ancestors 'none'; base-uri 'none'"
+        )
+    })
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::new();
+    for c in bytes.chunks(3) {
+        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        for i in 0..4 {
+            if i <= c.len() {
+                out.push(T[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+async fn dashboard() -> impl IntoResponse {
+    ([(header::CONTENT_SECURITY_POLICY, dashboard_csp())], Html(DASHBOARD_HTML))
 }
 
 async fn dashboard_js() -> impl IntoResponse {
@@ -348,4 +410,24 @@ async fn dashboard_js() -> impl IntoResponse {
 
 async fn dashboard_css() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../../dashboard/app.css"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_matches_known_vectors() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+    }
+
+    #[test]
+    fn csp_allows_the_inline_theme_script_by_hash() {
+        let csp = dashboard_csp();
+        assert!(csp.contains("script-src 'self' 'sha256-"), "{csp}");
+        assert!(csp.contains("frame-ancestors 'none'"));
+    }
 }

@@ -8,7 +8,20 @@ use std::path::Path;
 
 use anyhow::Result;
 use rusqlite::{Connection, OptionalExtension, params};
+use sha2::{Digest, Sha256};
 use weft_proto::{DeviceInfo, Job, JobState, LogChunk, Role, Stream};
+
+/// Tokens are stored as the SHA-256 (hex) of the secret, never the secret.
+pub fn hash_token(token: &str) -> String {
+    use std::fmt::Write;
+    Sha256::digest(token.as_bytes()).iter().fold(String::with_capacity(64), |mut s, b| {
+        let _ = write!(s, "{b:02x}");
+        s
+    })
+}
+
+/// (info, last_seen_ms, draining, owner)
+pub type StoredDevice = (DeviceInfo, i64, bool, Option<String>);
 
 pub struct Db {
     conn: Connection,
@@ -28,7 +41,8 @@ CREATE TABLE IF NOT EXISTS devices (
     id TEXT PRIMARY KEY,
     info TEXT NOT NULL,
     last_seen_ms INTEGER NOT NULL,
-    draining INTEGER NOT NULL DEFAULT 0
+    draining INTEGER NOT NULL DEFAULT 0,
+    owner TEXT
 );
 CREATE TABLE IF NOT EXISTS jobs (
     id TEXT PRIMARY KEY,
@@ -55,6 +69,7 @@ impl Db {
         let conn = Connection::open(path)?;
         conn.execute_batch(SCHEMA)?;
         Self::migrate(&conn)?;
+        Self::hash_plaintext_tokens(&conn)?;
         Ok(Db { conn })
     }
 
@@ -62,6 +77,7 @@ impl Db {
         let conn = Connection::open_in_memory()?;
         conn.execute_batch(SCHEMA)?;
         Self::migrate(&conn)?;
+        Self::hash_plaintext_tokens(&conn)?;
         Ok(Db { conn })
     }
 
@@ -71,9 +87,31 @@ impl Db {
         let has_role = conn
             .prepare("SELECT 1 FROM pragma_table_info('tokens') WHERE name = 'role'")?
             .exists([])?;
+        let has_owner = conn
+            .prepare("SELECT 1 FROM pragma_table_info('devices') WHERE name = 'owner'")?
+            .exists([])?;
+        if !has_owner {
+            conn.execute("ALTER TABLE devices ADD COLUMN owner TEXT", [])?;
+        }
         if !has_role {
             conn.execute("ALTER TABLE tokens ADD COLUMN role TEXT NOT NULL DEFAULT 'admin'", [])?;
         }
+        Ok(())
+    }
+
+    /// Databases from before tokens were hashed hold the secrets themselves.
+    /// Hash them in place, once (a plaintext token and a hash look alike, so
+    /// a kv flag records that it was done).
+    fn hash_plaintext_tokens(conn: &Connection) -> Result<()> {
+        let done = conn.query_row("SELECT value FROM kv WHERE key = 'tokens_hashed'", [], |r| r.get::<_, String>(0)).optional()?;
+        if done.is_some() {
+            return Ok(());
+        }
+        let rows: Vec<String> = conn.prepare("SELECT token FROM tokens")?.query_map([], |r| r.get(0))?.collect::<Result<_, _>>()?;
+        for plain in rows {
+            conn.execute("UPDATE tokens SET token = ?2 WHERE token = ?1", params![plain, hash_token(&plain)])?;
+        }
+        conn.execute("INSERT INTO kv (key, value) VALUES ('tokens_hashed', '1')", [])?;
         Ok(())
     }
 
@@ -89,6 +127,7 @@ impl Db {
         Ok(())
     }
 
+    /// `token` is the hash from [`hash_token`].
     pub fn add_token(&self, token: &str, name: &str, role: Role, now: i64) -> Result<()> {
         self.conn.execute(
             "INSERT OR REPLACE INTO tokens (token, name, created_ms, role) VALUES (?1, ?2, ?3, ?4)",
@@ -97,21 +136,29 @@ impl Db {
         Ok(())
     }
 
-    pub fn tokens(&self) -> Result<Vec<(String, String, Role)>> {
-        let mut st = self.conn.prepare("SELECT token, name, role FROM tokens")?;
+    /// (hash, name, role, created_ms)
+    pub fn tokens(&self) -> Result<Vec<(String, String, Role, i64)>> {
+        let mut st = self.conn.prepare("SELECT token, name, role, created_ms FROM tokens")?;
         let rows = st.query_map([], |r| {
             let role: String = r.get(2)?;
             // An unreadable role gets the least power, not the most.
-            Ok((r.get(0)?, r.get(1)?, Role::parse(&role).unwrap_or(Role::Worker)))
+            Ok((r.get(0)?, r.get(1)?, Role::parse(&role).unwrap_or(Role::Worker), r.get(3)?))
         })?;
         Ok(rows.collect::<Result<_, _>>()?)
     }
 
-    pub fn save_device(&self, info: &DeviceInfo, last_seen_ms: i64, draining: bool) -> Result<()> {
+    pub fn delete_token(&self, hash: &str) -> Result<()> {
+        self.conn.execute("DELETE FROM tokens WHERE token = ?1", [hash])?;
+        Ok(())
+    }
+
+    /// `owner` is the hash of the token that first registered the device.
+    pub fn save_device(&self, info: &DeviceInfo, last_seen_ms: i64, draining: bool, owner: Option<&str>) -> Result<()> {
         self.conn.execute(
-            "INSERT INTO devices (id, info, last_seen_ms, draining) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT(id) DO UPDATE SET info = excluded.info, last_seen_ms = excluded.last_seen_ms, draining = excluded.draining",
-            params![info.device_id, serde_json::to_string(info)?, last_seen_ms, draining as i64],
+            "INSERT INTO devices (id, info, last_seen_ms, draining, owner) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT(id) DO UPDATE SET info = excluded.info, last_seen_ms = excluded.last_seen_ms,
+                 draining = excluded.draining, owner = excluded.owner",
+            params![info.device_id, serde_json::to_string(info)?, last_seen_ms, draining as i64, owner],
         )?;
         Ok(())
     }
@@ -126,14 +173,17 @@ impl Db {
         Ok(())
     }
 
-    pub fn devices(&self) -> Result<Vec<(DeviceInfo, i64, bool)>> {
-        let mut st = self.conn.prepare("SELECT info, last_seen_ms, draining FROM devices")?;
-        let rows = st.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?)))?;
+    /// (info, last_seen_ms, draining, owner)
+    pub fn devices(&self) -> Result<Vec<StoredDevice>> {
+        let mut st = self.conn.prepare("SELECT info, last_seen_ms, draining, owner FROM devices")?;
+        let rows = st.query_map([], |r| {
+            Ok((r.get::<_, String>(0)?, r.get::<_, i64>(1)?, r.get::<_, i64>(2)?, r.get::<_, Option<String>>(3)?))
+        })?;
         let mut out = Vec::new();
         for row in rows {
-            let (info, seen, draining) = row?;
+            let (info, seen, draining, owner) = row?;
             if let Ok(info) = serde_json::from_str(&info) {
-                out.push((info, seen, draining != 0));
+                out.push((info, seen, draining != 0, owner));
             }
         }
         Ok(out)
@@ -196,6 +246,18 @@ impl Db {
     pub fn last_log_seq(&self, job_id: &str) -> Result<Option<u64>> {
         let v: Option<i64> = self.conn.query_row("SELECT MAX(seq) FROM job_logs WHERE job_id = ?1", [job_id], |r| r.get(0))?;
         Ok(v.map(|v| v as u64))
+    }
+
+    /// Bytes of chunk data stored for a job, and whether the truncation
+    /// marker was already written.
+    pub fn log_usage(&self, job_id: &str) -> Result<(usize, bool)> {
+        let bytes: i64 =
+            self.conn.query_row("SELECT COALESCE(SUM(LENGTH(data)), 0) FROM job_logs WHERE job_id = ?1", [job_id], |r| r.get(0))?;
+        let marked = self
+            .conn
+            .prepare("SELECT 1 FROM job_logs WHERE job_id = ?1 AND stream = 'system' AND data LIKE '[output truncated%'")?
+            .exists([job_id])?;
+        Ok((bytes as usize, marked))
     }
 
     pub fn logs(&self, job_id: &str, after_seq: Option<u64>, limit: usize) -> Result<Vec<LogChunk>> {
@@ -265,18 +327,49 @@ mod tests {
         db.kv_set("a", "2").unwrap();
         assert_eq!(db.kv_get("a").unwrap().as_deref(), Some("2"));
         db.add_token("t", "phone", Role::Client, 1).unwrap();
-        assert_eq!(db.tokens().unwrap(), vec![("t".to_string(), "phone".to_string(), Role::Client)]);
+        assert_eq!(db.tokens().unwrap(), vec![("t".to_string(), "phone".to_string(), Role::Client, 1)]);
+        db.delete_token("t").unwrap();
+        assert!(db.tokens().unwrap().is_empty());
+    }
+
+    #[test]
+    fn devices_from_before_owners_are_unowned() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE devices (id TEXT PRIMARY KEY, info TEXT NOT NULL, last_seen_ms INTEGER NOT NULL, draining INTEGER NOT NULL DEFAULT 0);
+             CREATE TABLE tokens (token TEXT PRIMARY KEY, name TEXT NOT NULL, created_ms INTEGER NOT NULL);",
+        )
+        .unwrap();
+        Db::migrate(&conn).unwrap();
+        Db::migrate(&conn).unwrap();
+        conn.execute("INSERT INTO devices (id, info, last_seen_ms) VALUES ('d', 'x', 1)", []).unwrap();
+        let owner: Option<String> = conn.query_row("SELECT owner FROM devices", [], |r| r.get(0)).unwrap();
+        assert_eq!(owner, None);
     }
 
     #[test]
     fn tokens_from_before_roles_become_admin() {
         let conn = Connection::open_in_memory().unwrap();
         conn.execute_batch("CREATE TABLE tokens (token TEXT PRIMARY KEY, name TEXT NOT NULL, created_ms INTEGER NOT NULL);
+                            CREATE TABLE devices (id TEXT PRIMARY KEY, info TEXT NOT NULL, last_seen_ms INTEGER NOT NULL, draining INTEGER NOT NULL DEFAULT 0);
                             INSERT INTO tokens VALUES ('old', 'laptop', 1);")
             .unwrap();
         Db::migrate(&conn).unwrap();
         Db::migrate(&conn).unwrap(); // idempotent
         let db = Db { conn };
-        assert_eq!(db.tokens().unwrap(), vec![("old".to_string(), "laptop".to_string(), Role::Admin)]);
+        assert_eq!(db.tokens().unwrap(), vec![("old".to_string(), "laptop".to_string(), Role::Admin, 1)]);
+    }
+
+    #[test]
+    fn plaintext_tokens_are_hashed_once_on_open() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(SCHEMA).unwrap();
+        conn.execute("INSERT INTO tokens (token, name, created_ms, role) VALUES ('secret', 'laptop', 1, 'client')", []).unwrap();
+        Db::hash_plaintext_tokens(&conn).unwrap();
+        Db::hash_plaintext_tokens(&conn).unwrap(); // not hashed twice
+        let db = Db { conn };
+        let t = db.tokens().unwrap();
+        assert_eq!(t[0].0, hash_token("secret"));
+        assert_eq!(t[0].0.len(), 64);
     }
 }
