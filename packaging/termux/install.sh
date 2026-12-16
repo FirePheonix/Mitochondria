@@ -60,12 +60,19 @@ if [ -n "$PAIR" ]; then
   weft-worker "${ARGS[@]}" --pair "$PAIR" --pair-only || { echo "Pairing failed; check the code and address." >&2; exit 1; }
 fi
 
-mkdir -p "$HOME/.termux/boot"
-cat > "$HOME/.termux/boot/weft-worker" <<EOF
-#!/data/data/com.termux/files/usr/bin/sh
-termux-wake-lock
-exec weft-worker ${ARGS[*]} ${EXTRA[*]} >> "\$HOME/.weft/worker.log" 2>&1
-EOF
+mkdir -p "$HOME/.termux/boot" "$HOME/.weft"
+# Each argument is shell-quoted (printf %q) so an address with spaces or ';'
+# cannot inject commands into the generated script, which is why it is a bash
+# script rather than sh (%q output is bash syntax).
+{
+  echo '#!/data/data/com.termux/files/usr/bin/bash'
+  echo 'termux-wake-lock'
+  printf 'exec weft-worker'
+  [ "${#ARGS[@]}" -gt 0 ] && printf ' %q' "${ARGS[@]}"
+  printf ' %q' "${EXTRA[@]}"
+  # shellcheck disable=SC2016
+  printf ' >> "$HOME/.weft/worker.log" 2>&1\n'
+} > "$HOME/.termux/boot/weft-worker"
 chmod +x "$HOME/.termux/boot/weft-worker"
 
 echo "Starting the worker (log: ~/.weft/worker.log)…"
