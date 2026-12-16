@@ -21,8 +21,17 @@ export function normalizeUrl(input: string): string {
 }
 
 export async function loadSession(): Promise<Session | null> {
-  const raw = await SecureStore.getItemAsync(KEY);
-  return raw ? (JSON.parse(raw) as Session) : null;
+  try {
+    const raw = await SecureStore.getItemAsync(KEY);
+    if (!raw) return null;
+    const s = JSON.parse(raw) as Session;
+    if (typeof s?.url !== "string" || typeof s?.token !== "string") throw new Error("malformed session");
+    return s;
+  } catch {
+    // Undecryptable (e.g. after a backup restore) or corrupt: treat as signed out.
+    await SecureStore.deleteItemAsync(KEY).catch(() => {});
+    return null;
+  }
 }
 
 export async function saveSession(s: Session | null) {

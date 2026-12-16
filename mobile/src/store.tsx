@@ -40,7 +40,7 @@ export function WeftProvider({ children }: { children: ReactNode }) {
   const api = useMemo(() => (session ? new Api(session) : null), [session]);
 
   useEffect(() => {
-    loadSession().then((s) => { setSession(s); setReady(true); });
+    loadSession().catch(() => null).then((s) => { setSession(s); setReady(true); });
   }, []);
 
   const refresh = useCallback(async () => {
