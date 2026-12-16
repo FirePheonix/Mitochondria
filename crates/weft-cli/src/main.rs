@@ -1,3 +1,4 @@
+mod changes_cmd;
 mod client;
 mod mcp;
 mod monitor_cmd;
@@ -118,6 +119,20 @@ enum Cmd {
         id: String,
         #[arg(long, short)]
         follow: bool,
+    },
+    /// Show what a job changed in its git workspace, as a patch.
+    Diff {
+        id: String,
+        /// Only list the changed files.
+        #[arg(long)]
+        stat: bool,
+    },
+    /// Apply what a job changed to the git repository you are in.
+    Apply {
+        id: String,
+        /// Only check that it would apply.
+        #[arg(long)]
+        check: bool,
     },
     /// Cancel a job.
     Cancel { id: String },
@@ -292,6 +307,8 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
                 Ok(0)
             }
         }
+        Cmd::Diff { id, stat } => changes_cmd::diff(c, &id, stat).await,
+        Cmd::Apply { id, check } => changes_cmd::apply(c, &id, check).await,
         Cmd::Cancel { id } => {
             let j = c.cancel(&id).await?;
             println!("{} {}", j.id, j.state.as_str());
@@ -463,6 +480,10 @@ fn print_job(j: &Job) {
     }
     if let Some(r) = &j.pending_reason {
         println!("waiting    {r}");
+    }
+    if let Some(ch) = &j.changes {
+        let hint = if ch.is_empty() || ch.too_large { String::new() } else { format!("  (weft diff {0} · weft apply {0})", j.id) };
+        println!("changes    {ch}{hint}");
     }
 }
 
