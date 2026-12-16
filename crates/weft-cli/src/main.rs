@@ -62,6 +62,7 @@ struct Place {
 }
 
 #[derive(Subcommand)]
+#[allow(clippy::large_enum_variant)]
 enum Cmd {
     /// Save the coordinator address and token.
     Login {

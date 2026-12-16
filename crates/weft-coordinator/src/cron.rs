@@ -401,7 +401,7 @@ mod tests {
     #[test]
     fn intervals_parse() {
         assert_eq!(parse_interval_ms("30s").unwrap(), 30_000);
-        assert_eq!(parse_interval_ms("6h").unwrap(), 6 * 3600_000);
+        assert_eq!(parse_interval_ms("6h").unwrap(), 6 * 3_600_000);
         assert_eq!(parse_interval_ms("1h30m").unwrap(), 90 * 60_000);
         assert_eq!(parse_interval_ms("90").unwrap(), 90_000);
         for bad in ["", "m", "5x", "0s", "1h5"] {
@@ -414,6 +414,6 @@ mod tests {
         let g = min_gap_ms(ScheduleKind::Cron, "*/2 * * * *", "UTC", 0, 0, 5).unwrap().unwrap();
         assert_eq!(g, 120_000);
         let g = min_gap_ms(ScheduleKind::Cron, "0 * * * *", "UTC", 0, 0, 5).unwrap().unwrap();
-        assert_eq!(g, 3600_000);
+        assert_eq!(g, 3_600_000);
     }
 }
