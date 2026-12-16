@@ -258,24 +258,36 @@ async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Contr
         s.name = Some(cfg.name.clone().unwrap_or_else(hostname));
     });
 
+    let token_file = cfg.data_dir.join("token");
+    let pin_file = cfg.data_dir.join("coordinator");
     if cfg.coordinator.is_none() {
-        info!("looking for a coordinator on the LAN…");
-        status.send_modify(|s| s.state = "discovering".into());
-        loop {
-            if let Some(addr) = net::discover(Duration::from_secs(5)).await? {
-                info!(%addr, "found a coordinator");
+        let saved = std::fs::read_to_string(&pin_file).ok().map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+        let has_token = cfg.token.is_some() || token_file.exists();
+        match resolve_coordinator(None, saved, has_token, cfg.pair_code.is_some()) {
+            Resolution::Use(addr) => {
+                info!(%addr, "using the saved coordinator");
                 cfg.coordinator = Some(addr);
-                break;
             }
-            if let Ok(Control::Shutdown) = ctl.try_recv() {
-                return Ok(());
+            Resolution::Discover => {
+                info!("looking for a coordinator on the LAN to pair with…");
+                status.send_modify(|s| s.state = "discovering".into());
+                loop {
+                    if let Some(addr) = net::discover(Duration::from_secs(5)).await? {
+                        info!(%addr, "found a coordinator");
+                        cfg.coordinator = Some(addr);
+                        break;
+                    }
+                    if let Ok(Control::Shutdown) = ctl.try_recv() {
+                        return Ok(());
+                    }
+                }
             }
+            Resolution::Refuse(msg) => bail!("{msg}"),
         }
     }
     let addr = cfg.coordinator.clone().unwrap();
     status.send_modify(|s| s.coordinator = Some(addr.clone()));
 
-    let token_file = cfg.data_dir.join("token");
     if cfg.pair_only && cfg.pair_code.is_none() {
         bail!("--pair-only needs --pair <code>");
     }
@@ -286,6 +298,7 @@ async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Contr
             let name = cfg.name.clone().unwrap_or_else(hostname);
             let t = net::pair(&addr, code, &name).await?;
             write_private(&token_file, &t)?;
+            save_pin(&pin_file, &addr)?;
             info!("paired with the coordinator; token saved");
             if cfg.pair_only {
                 println!("Paired with {addr}. Token saved in {}.", token_file.display());
@@ -614,6 +627,11 @@ impl Worker {
             Ok(Some(Ok(Message::Text(t)))) => match serde_json::from_str::<CoordMsg>(&t) {
                 Ok(CoordMsg::Welcome { heartbeat_ms, .. }) => {
                     self.heartbeat = Duration::from_millis(heartbeat_ms.clamp(250, 60_000));
+                    if let Some(addr) = self.cfg.coordinator.clone() {
+                        if let Err(e) = save_pin(&self.cfg.data_dir.join("coordinator"), &addr) {
+                            warn!(error = %e, "could not save the coordinator address");
+                        }
+                    }
                 }
                 Ok(CoordMsg::Refused { reason }) => {
                     if reason.contains("token") || reason.contains("protocol") {
@@ -823,6 +841,45 @@ fn load_or_create(path: &std::path::Path, make: impl FnOnce() -> String) -> Resu
     Ok(v)
 }
 
+/// What to do about the coordinator address at startup.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Resolution {
+    Use(String),
+    Discover,
+    Refuse(String),
+}
+
+/// Decide where to connect. The token is only ever sent to an address the
+/// user gave or one pinned earlier; LAN discovery is for pairing alone.
+pub fn resolve_coordinator(explicit: Option<String>, saved: Option<String>, has_token: bool, pairing: bool) -> Resolution {
+    if let Some(a) = explicit {
+        return Resolution::Use(a);
+    }
+    if let Some(a) = saved {
+        return Resolution::Use(a);
+    }
+    if pairing && !has_token {
+        return Resolution::Discover;
+    }
+    if has_token {
+        return Resolution::Refuse(
+            "this worker has a token but no saved coordinator address; pass --coordinator <host:port> once (it is then remembered) \
+             rather than sending the token to whoever answers on the LAN"
+                .into(),
+        );
+    }
+    Resolution::Refuse("no coordinator: pass --coordinator <host:port>, or --pair <code> to look for one on the LAN".into())
+}
+
+/// Remember the coordinator (normalised) so later starts never discover.
+fn save_pin(path: &std::path::Path, addr: &str) -> Result<()> {
+    let addr = net::base_addr(addr);
+    if std::fs::read_to_string(path).map(|s| s.trim() == addr).unwrap_or(false) {
+        return Ok(());
+    }
+    write_private(path, &addr)
+}
+
 /// Write a secret file: private from creation (0600 on unix), written to a
 /// temp file in the same directory and renamed over the target, so a reader
 /// never sees a partial file and the contents are never world-readable.
@@ -898,6 +955,36 @@ mod tests {
         std::fs::set_permissions(&f, std::fs::Permissions::from_mode(0o644)).unwrap();
         write_private(&f, "new").unwrap();
         assert_eq!(std::fs::metadata(&f).unwrap().permissions().mode() & 0o777, 0o600);
+        std::fs::remove_dir_all(&dir).ok();
+    }
+
+    #[test]
+    fn resolve_every_branch() {
+        let r = |e: Option<&str>, s: Option<&str>, t, p| resolve_coordinator(e.map(Into::into), s.map(Into::into), t, p);
+        // explicit always wins
+        assert_eq!(r(Some("a:1"), Some("b:2"), true, false), Resolution::Use("a:1".into()));
+        assert_eq!(r(Some("a:1"), None, false, true), Resolution::Use("a:1".into()));
+        // saved pin used, never discovers
+        assert_eq!(r(None, Some("b:2"), true, false), Resolution::Use("b:2".into()));
+        assert_eq!(r(None, Some("b:2"), false, true), Resolution::Use("b:2".into()));
+        // discovery only for pairing with no token
+        assert_eq!(r(None, None, false, true), Resolution::Discover);
+        // token without pin: refuse, even when a pair code is also given
+        assert!(matches!(r(None, None, true, false), Resolution::Refuse(m) if m.contains("--coordinator")));
+        assert!(matches!(r(None, None, true, true), Resolution::Refuse(_)));
+        // nothing at all
+        assert!(matches!(r(None, None, false, false), Resolution::Refuse(m) if m.contains("--pair")));
+    }
+
+    #[test]
+    fn pin_round_trips_and_normalises() {
+        let dir = std::env::temp_dir().join(format!("weft-pin-{}", weft_proto::new_id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("coordinator");
+        save_pin(&f, "ws://10.0.0.2:7070/ws/worker").unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "10.0.0.2:7070");
+        save_pin(&f, "10.0.0.3").unwrap();
+        assert_eq!(std::fs::read_to_string(&f).unwrap(), "10.0.0.3:7070");
         std::fs::remove_dir_all(&dir).ok();
     }
 }
