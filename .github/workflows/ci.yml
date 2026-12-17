@@ -56,4 +56,6 @@ jobs:
           cache-dependency-path: mobile/package-lock.json
       - run: npm ci
       - run: npx tsc --noEmit
+      - run: node --test "shared/*.test.mjs"
+        working-directory: .
       - run: npx expo export --platform android --output-dir dist
