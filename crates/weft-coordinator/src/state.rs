@@ -120,15 +120,20 @@ impl JobEntry {
         }
         let mut a = self.job.activity.clone().unwrap_or_default();
         let mut changed = false;
+        let mut captured = false;
         for line in complete.lines() {
             changed |= crate::activity::apply(&mut a, line, now);
+            captured |= crate::activity::capture(&mut self.job, line);
         }
-        if !changed {
+        if !changed && !captured {
             return false;
         }
         let done = a.done;
-        self.job.activity = Some(a);
-        if done || now - self.activity_saved_ms >= 1000 {
+        if changed {
+            self.job.activity = Some(a);
+        }
+        // The session id and summary are what a continuation needs: never delay them.
+        if captured || done || now - self.activity_saved_ms >= 1000 {
             self.activity_saved_ms = now;
             return true;
         }
@@ -897,6 +902,7 @@ impl Coordinator {
                 }
                 info!(job = %job_id, changes = %changes.summary, "job changes stored");
                 e.job.changes = Some(changes.summary.clone());
+                crate::activity::fill_diff(&mut e.job);
                 let job = e.job.clone();
                 self.persist_job(&job);
             }
@@ -913,6 +919,7 @@ impl Coordinator {
                 e.job.peak_mem_mb = outcome.peak_mem_mb;
                 e.job.mem_now_mb = None;
                 e.job.pending_reason = None;
+                crate::activity::fill_diff(&mut e.job);
                 e.job.error = match &outcome.reason {
                     ExitReason::SpawnFailed { message } => Some(message.clone()),
                     ExitReason::TimedOut => Some("timed out".into()),
@@ -1126,6 +1133,8 @@ fn lost(e: &mut JobEntry, now: i64, why: &str) {
         e.job.device_id = None;
         e.job.started_ms = None;
         e.job.changes = None;
+        e.job.agent_session = None;
+        e.job.summary = None;
         e.job.mem_now_mb = None;
         e.job.pending_reason = Some(format!("re-queued (attempt {}) because {why}", e.job.attempt));
     } else {
@@ -1405,6 +1414,38 @@ mod tests {
         assert!(c.job(&job.id).unwrap().activity.is_none());
         send(format!("{b}\n"));
         assert_eq!(c.job(&job.id).unwrap().activity.unwrap().now, "Using TodoWrite");
+    }
+
+    #[test]
+    fn a_streamed_agent_run_leaves_a_session_and_a_summary() {
+        let c = coord();
+        let tok = paired(&c, Role::Worker);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (dev, conn) = c.worker_connected(hello(&tok, "dev"), tx).unwrap();
+        let job = c.submit(JobSpec::shell("x")).unwrap();
+        {
+            let mut inner = c.lock();
+            let e = inner.jobs.get_mut(&job.id).unwrap();
+            e.job.state = JobState::Running;
+            e.job.device_id = Some(dev.clone());
+        }
+        let chunk = |data: String| LogChunk { seq: 0, stream: Stream::Stdout, data, ts_ms: 0 };
+        for line in crate::activity::FIXTURE.lines() {
+            c.worker_message(&dev, conn, WorkerMsg::JobOutput { job_id: job.id.clone(), chunk: chunk(format!("{line}\n")) });
+        }
+        let changes = weft_proto::JobChanges {
+            summary: weft_proto::ChangeSummary { files: 2, insertions: 5, deletions: 1, too_large: false },
+            ..Default::default()
+        };
+        c.worker_message(&dev, conn, WorkerMsg::JobChanges { job_id: job.id.clone(), changes: Box::new(changes) });
+        let j = c.job(&job.id).unwrap();
+        assert_eq!(j.agent_session.as_deref(), Some("5f0c2a9e-1b7d-4c3e-9a51-2d8f6b0e7c14"));
+        let s = j.summary.unwrap();
+        assert_eq!(s.text, "Created HELLO.md and updated README.");
+        assert_eq!((s.files_changed, s.added, s.removed), (Some(2), Some(5), Some(1)));
+        // And it survives a restart: the job body is what SQLite keeps.
+        let stored = c.db().jobs().unwrap().into_iter().find(|x| x.id == job.id).unwrap();
+        assert_eq!(stored.agent_session, j.agent_session);
     }
 
     #[test]
