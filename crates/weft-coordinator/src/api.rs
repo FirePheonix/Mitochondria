@@ -49,6 +49,8 @@ pub fn router(c: Shared) -> Router {
         .route("/api/jobs/{id}/cancel", post(cancel))
         .route("/api/jobs/{id}/pause", post(pause))
         .route("/api/jobs/{id}/resume", post(resume))
+        .route("/api/jobs/{id}/input", post(job_input))
+        .route("/api/jobs/{id}/resize", post(job_resize))
         .route("/api/jobs/{id}/logs", get(logs))
         .route("/api/jobs/{id}/changes", get(changes))
         .route("/api/agents", post(spawn_agent))
@@ -241,6 +243,36 @@ fn set_paused(c: &Shared, id: &str, paused: bool) -> ApiResult<weft_proto::Job> 
         let code = if e.to_string() == "no such job" { StatusCode::NOT_FOUND } else { StatusCode::CONFLICT };
         ApiError(code, e.to_string())
     })
+}
+
+#[derive(Deserialize)]
+struct InputBody {
+    data: String,
+}
+
+#[derive(Deserialize)]
+struct ResizeBody {
+    cols: u16,
+    rows: u16,
+}
+
+fn pty_err(e: anyhow::Error) -> ApiError {
+    let code = if e.to_string() == "no such job" { StatusCode::NOT_FOUND } else { StatusCode::CONFLICT };
+    ApiError(code, e.to_string())
+}
+
+/// Keystrokes for a job running in a terminal.
+async fn job_input(State(c): State<Shared>, Path(id): Path<String>, Json(b): Json<InputBody>) -> ApiResult<serde_json::Value> {
+    if b.data.len() > 64 * 1024 {
+        return Err(bad("input is at most 64 KB at a time"));
+    }
+    c.job_input(&id, b.data).map_err(pty_err)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn job_resize(State(c): State<Shared>, Path(id): Path<String>, Json(b): Json<ResizeBody>) -> ApiResult<serde_json::Value> {
+    c.job_resize(&id, b.cols, b.rows).map_err(|e| if e.to_string().starts_with("cols") { bad(e) } else { pty_err(e) })?;
+    Ok(Json(json!({ "ok": true })))
 }
 
 #[derive(Deserialize)]
