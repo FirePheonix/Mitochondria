@@ -1,3 +1,4 @@
+mod agent_out;
 mod changes_cmd;
 mod client;
 mod mcp;
@@ -58,6 +59,9 @@ struct Place {
     /// Re-run elsewhere at most this many times if the device is lost.
     #[arg(long)]
     retries: Option<u32>,
+    /// Print the agent's raw event stream instead of a readable summary.
+    #[arg(long)]
+    raw: bool,
     /// Group this job with others under one orchestrator name (shown in Loom).
     #[arg(long)]
     group: Option<String>,
@@ -122,6 +126,9 @@ enum Cmd {
         id: String,
         #[arg(long, short)]
         follow: bool,
+        /// Print an agent's raw events instead of a readable summary.
+        #[arg(long)]
+        raw: bool,
     },
     /// Show what a job changed in its git workspace, as a patch.
     Diff {
@@ -255,7 +262,7 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
             };
             let mut spec = JobSpec::new(kind);
             apply(&mut spec, &place)?;
-            submit_and_follow(c, &spec, place.detach).await
+            submit_and_follow(c, &spec, place.detach, place.raw).await
         }
         Cmd::Agent { agent, prompt, place, args } => {
             let req = AgentRequest {
@@ -275,7 +282,7 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
             if place.mem.is_none() {
                 spec.resources.mem_mb = default_mem;
             }
-            submit_and_follow(c, &spec, place.detach).await
+            submit_and_follow(c, &spec, place.detach, place.raw).await
         }
         Cmd::Jobs { state, limit, json } => {
             let jobs = c.jobs(state.as_deref(), limit).await?;
@@ -301,12 +308,15 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
             print_job(&c.job(&id).await?);
             Ok(0)
         }
-        Cmd::Logs { id, follow } => {
+        Cmd::Logs { id, follow, raw } => {
+            let mut out = Printer::new(raw);
             if follow {
-                let job = c.follow(&id, print_chunk).await?;
+                let job = c.follow(&id, |ch| out.feed(ch)).await?;
+                out.finish();
                 Ok(exit_code(&job))
             } else {
-                c.logs_from(&id, None, print_chunk).await?;
+                c.logs_from(&id, None, |ch| out.feed(ch)).await?;
+                out.finish();
                 Ok(0)
             }
         }
@@ -379,7 +389,7 @@ fn apply(spec: &mut JobSpec, p: &Place) -> Result<()> {
     Ok(())
 }
 
-async fn submit_and_follow(c: &Client, spec: &JobSpec, detach: bool) -> Result<i32> {
+async fn submit_and_follow(c: &Client, spec: &JobSpec, detach: bool, raw: bool) -> Result<i32> {
     let job = c.submit(spec).await?;
     if detach {
         println!("{}", job.id);
@@ -387,8 +397,9 @@ async fn submit_and_follow(c: &Client, spec: &JobSpec, detach: bool) -> Result<i
     }
     eprintln!("weft: job {} submitted ({} MB)", job.id, job.spec.resources.mem_mb);
     // Ctrl-C stops the remote job too, as it would a local command.
+    let mut out = Printer::new(raw);
     let job = tokio::select! {
-        r = c.follow(&job.id, print_chunk) => r?,
+        r = c.follow(&job.id, |ch| out.feed(ch)) => r?,
         _ = tokio::signal::ctrl_c() => {
             eprintln!("\nweft: cancelling job {}", job.id);
             match c.cancel(&job.id).await {
@@ -397,6 +408,7 @@ async fn submit_and_follow(c: &Client, spec: &JobSpec, detach: bool) -> Result<i
             }
         }
     };
+    out.finish();
     let names = device_names(c).await;
     eprintln!(
         "weft: job {} {} on {}{}",
@@ -419,14 +431,46 @@ fn exit_code(job: &Job) -> i32 {
     }
 }
 
-fn print_chunk(chunk: &weft_proto::LogChunk) {
-    match chunk.stream {
-        Stream::Stdout => {
-            print!("{}", chunk.data);
-            let _ = std::io::stdout().flush();
+/// Prints job output. On a terminal, an agent's event lines become readable
+/// steps; elsewhere (pipes, `--raw`) everything is passed through unchanged.
+struct Printer {
+    pretty: bool,
+    partial: String,
+}
+
+impl Printer {
+    fn new(raw: bool) -> Printer {
+        use std::io::IsTerminal;
+        Printer { pretty: !raw && std::io::stdout().is_terminal(), partial: String::new() }
+    }
+
+    fn feed(&mut self, chunk: &weft_proto::LogChunk) {
+        match chunk.stream {
+            Stream::Stdout if self.pretty => {
+                self.partial.push_str(&chunk.data);
+                while let Some(i) = self.partial.find('\n') {
+                    let line: String = self.partial.drain(..=i).collect();
+                    if let Some(p) = agent_out::pretty_line(&line) {
+                        println!("{p}");
+                    }
+                }
+            }
+            Stream::Stdout => {
+                print!("{}", chunk.data);
+                let _ = std::io::stdout().flush();
+            }
+            Stream::Stderr => eprint!("{}", chunk.data),
+            Stream::System => eprint!("\x1b[2m[weft] {}\x1b[0m", chunk.data),
         }
-        Stream::Stderr => eprint!("{}", chunk.data),
-        Stream::System => eprint!("\x1b[2m[weft] {}\x1b[0m", chunk.data),
+    }
+
+    /// Print a last line that had no newline.
+    fn finish(&mut self) {
+        if !self.partial.is_empty()
+            && let Some(p) = agent_out::pretty_line(&std::mem::take(&mut self.partial))
+        {
+            println!("{p}");
+        }
     }
 }
 
