@@ -152,7 +152,7 @@ pub async fn attach(c: &Client, id: &str) -> Result<i32> {
     let interactive = std::io::stdin().is_terminal() && std::io::stdout().is_terminal() && !job.state.is_terminal();
     if !interactive {
         // Piped or finished: show the output, nothing to type into.
-        let job = c.follow(id, |ch| print_chunk_plain(ch)).await?;
+        let job = c.follow(id, print_chunk_plain).await?;
         return Ok(crate::exit_code(&job));
     }
 
