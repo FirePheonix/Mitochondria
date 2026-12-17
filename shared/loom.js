@@ -105,6 +105,7 @@ export function mountLoom(root, io) {
       /* retried on the next tick */
     } finally {
       t.busy = false;
+      schedule();
     }
   }
 
@@ -386,7 +387,7 @@ export function mountLoom(root, io) {
       h("span", { class: "lm-pd", text: [j ? devName(j.device_id) : "", j?.started_ms ? shortMs((j.finished_ms ?? Date.now()) - j.started_ms) : ""].filter(Boolean).join(" · ") }),
       h("span", { class: "lm-ps", text: status }),
       h("span", { class: "lm-grow" }),
-      t.A ? tabBtn("transcript", "Transcript") : null, tabBtn("terminal", "Terminal")));
+      ...(t.A ? [tabBtn("transcript", "Transcript")] : []), tabBtn("terminal", "Terminal")));
 
     if (p.tab === "transcript" && t.A) updateTranscript(p, j);
     else updateTerminal(p, j);
