@@ -257,6 +257,10 @@ impl Runtime {
         if let Some(b) = body {
             req = req.json(&b);
         }
+        // Cleaning waits for the device (the coordinator allows it 30 s).
+        if path.ends_with("/clean") {
+            req = req.timeout(Duration::from_secs(40));
+        }
         let resp = req.send().await.with_context(|| format!("could not reach {url}"))?;
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();

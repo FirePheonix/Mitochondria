@@ -46,6 +46,12 @@ class WeftWorkerModule : Module() {
     Function("boxRemove") { LinuxBox.remove(context) }
     AsyncFunction("boxSizeMb") { LinuxBox.sizeMb(context) }
 
+    // ----- storage ---------------------------------------------------------
+    /** What could be cleared, without deleting anything. */
+    AsyncFunction("cleanPreview") { Storage.run(context, emptyList(), true) }
+    /** Clear these kinds (workspaces, snapshots, box-packages, box-tmp, app-cache). */
+    AsyncFunction("clean") { kinds: List<String> -> Storage.run(context, kinds, false) }
+
     Function("notificationsAllowed") {
       Build.VERSION.SDK_INT < 33 ||
         context.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED

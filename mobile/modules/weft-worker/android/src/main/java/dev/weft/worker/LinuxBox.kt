@@ -198,7 +198,7 @@ object LinuxBox {
   }
 
   /** Run `libweftworker.so <args>`, feeding each output line to [onLine]; throws on failure. */
-  private fun runWorker(ctx: Context, args: List<String>, track: Boolean = false, onLine: (String) -> Unit) {
+  internal fun runWorker(ctx: Context, args: List<String>, track: Boolean = false, onLine: (String) -> Unit) {
     val exe = WeftWorkerService.binary(ctx)
     val pb = ProcessBuilder(listOf(exe.path) + args).redirectErrorStream(true)
     pb.environment()["HOME"] = ctx.filesDir.path

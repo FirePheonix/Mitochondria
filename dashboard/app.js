@@ -363,6 +363,7 @@ function deviceDetail(d) {
     </div></div></div>
     <div class="d-foot">
       <button class="btn" data-action="drain" ${d.online ? "" : "disabled"}>${d.draining ? "Resume" : "Drain"}</button>
+      <button class="btn" data-action="clean" ${d.online ? "" : "disabled"}>Clear cache</button>
       <button class="btn primary" data-action="new-here" ${st === "online" ? "" : "disabled"}>Run here</button>
     </div>`;
 }
@@ -652,6 +653,16 @@ document.addEventListener("click", async (e) => {
       const v = await api(`/api/devices/${encodeURIComponent(d.info.device_id)}/drain`, { method: "POST", body: JSON.stringify({ drain: !d.draining }) });
       S.devices.set(v.info.device_id, v); render();
       toast(v.draining ? `${v.info.name} will take no new work` : `${v.info.name} is taking work again`);
+    } else if (a === "clean") {
+      const id = encodeURIComponent(S.sel.id);
+      const mbText = (mb) => (mb >= 1024 ? (mb / 1024).toFixed(1) + " GB" : mb + " MB");
+      toast("Measuring…");
+      const preview = await api(`/api/devices/${id}/clean`, { method: "POST", body: JSON.stringify({ kinds: [], dry_run: true }) });
+      if (!preview.freed_mb) toast("Nothing to clear");
+      else if (confirm(`Clear finished job folders and caches on this device? This frees about ${mbText(preview.freed_mb)}. Running jobs and installed tools are not touched.`)) {
+        const r = await api(`/api/devices/${id}/clean`, { method: "POST", body: JSON.stringify({ kinds: [], dry_run: false }) });
+        toast(`Freed ${mbText(r.freed_mb)}` + (r.skipped && r.skipped.length ? ` (skipped: ${r.skipped.join("; ")})` : ""));
+      }
     } else if (a === "cancel") {
       const j = await api(`/api/jobs/${encodeURIComponent(S.sel.id)}/cancel`, { method: "POST", body: "{}" });
       S.jobs.set(j.id, j); render();
