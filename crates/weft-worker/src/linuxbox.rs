@@ -209,7 +209,7 @@ fn hash_file(p: &Path) -> io::Result<String> {
 
 /// True when `path` (which must be under `root`) passes through a symlink
 /// below `root`. Components that don't exist yet are fine.
-fn crosses_symlink(root: &Path, path: &Path) -> bool {
+pub(crate) fn crosses_symlink(root: &Path, path: &Path) -> bool {
     let Ok(rel) = path.strip_prefix(root) else { return true };
     let mut cur = root.to_path_buf();
     for part in rel.components() {

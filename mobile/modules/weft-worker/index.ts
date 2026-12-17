@@ -21,6 +21,16 @@ export interface BoxState {
   error: string | null;
 }
 
+/** What the native side returns for the Storage card. */
+export interface StorageScan {
+  /** The worker's `clean --json` line ("" if it did not run). */
+  json: string;
+  appCacheMb: number;
+  /** The app's cache folder is used by a running job. */
+  appCacheInUse: boolean;
+  appCacheFreedMb: number;
+}
+
 interface WeftWorkerNative {
   isSupported(): boolean;
   isEnabled(): boolean;
@@ -36,6 +46,10 @@ interface WeftWorkerNative {
   boxCancel(): void;
   boxRemove(): void;
   boxSizeMb(): Promise<number>;
+  /** Measure what could be cleared; deletes nothing. */
+  cleanPreview(): Promise<StorageScan>;
+  /** Clear the given kinds (workspaces, snapshots, box-packages, box-tmp, app-cache). */
+  clean(kinds: string[]): Promise<StorageScan>;
   notificationsAllowed(): boolean;
   requestNotifications(): void;
   batteryUnrestricted(): boolean;

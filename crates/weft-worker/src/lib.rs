@@ -7,6 +7,7 @@
 //! reconnects with backoff and re-attaches them.
 
 pub mod changes;
+pub mod clean;
 pub mod exec;
 pub mod linuxbox;
 pub mod net;
@@ -158,6 +159,8 @@ struct Slot {
     paused: bool,
     pid: Option<u32>,
     reserved_mb: u64,
+    /// Runs inside the Linux box.
+    in_box: bool,
 }
 
 impl Slot {
@@ -527,6 +530,7 @@ impl Worker {
     /// Periodic upkeep, connected or not: keep jobs within the shared memory
     /// and workspaces within the shared disk.
     fn housekeeping(&mut self) {
+        self.publish_running();
         self.enforce_memory_share();
         let due = self.last_sweep.is_none_or(|t| t.elapsed() > Duration::from_secs(30));
         if due && !self.sweeping.swap(true, Ordering::AcqRel) {
@@ -547,6 +551,29 @@ impl Worker {
                 busy.store(false, Ordering::Release);
             });
         }
+    }
+
+    /// Tell `weft-worker clean`, run from outside, which jobs are in use.
+    fn publish_running(&self) {
+        let ids: Vec<String> = self.jobs.keys().cloned().collect();
+        clean::write_running(&self.cfg.data_dir, &ids, self.jobs.values().any(|s| s.in_box));
+    }
+
+    /// Measure or clear caches off the session loop; the answer goes out
+    /// through the normal outbox.
+    fn start_clean(&self, request_id: String, kinds: Vec<weft_proto::CleanKind>, dry_run: bool) {
+        let data_dir = self.cfg.data_dir.clone();
+        let box_root = self.cfg.linux_box.as_ref().filter(|b| b.is_installed()).map(|b| b.rootfs());
+        let running: HashSet<String> = self.jobs.keys().cloned().collect();
+        let busy = self.jobs.values().any(|s| s.in_box);
+        let out = self.out_tx.clone();
+        tokio::task::spawn_blocking(move || {
+            let report = clean::clean(&data_dir, box_root.as_deref(), &running, busy, &kinds, dry_run);
+            // What is left after a real cleaning; what there was for a dry run.
+            let items = clean::measure(&data_dir, box_root.as_deref(), &running, busy);
+            info!(freed_mb = report.freed_mb, dry_run, "cleaned caches on request");
+            let _ = out.send(WorkerMsg::CleanReport { request_id, items, report });
+        });
     }
 
     /// If Weft's jobs together use more memory than the device shares, stop
@@ -740,8 +767,9 @@ impl Worker {
                 let (ctl_tx, ctl_rx) = mpsc::unbounded_channel();
                 self.jobs.insert(
                     job_id.clone(),
-                    Slot { ctl: ctl_tx, stopping: false, paused: false, pid: None, reserved_mb: spec.resources.mem_mb },
+                    Slot { ctl: ctl_tx, stopping: false, paused: false, pid: None, reserved_mb: spec.resources.mem_mb, in_box: spec.backend == BackendKind::LinuxBox },
                 );
+                self.publish_running();
                 platform::notify_status(self.jobs.len());
                 let ctx = ExecCtx {
                     data_dir: self.cfg.data_dir.clone(),
@@ -778,6 +806,10 @@ impl Worker {
                     info!(job = %job_id, "resuming job");
                     let _ = s.ctl.send(JobCtl::Resume);
                 }
+                None
+            }
+            CoordMsg::Clean { request_id, kinds, dry_run } => {
+                self.start_clean(request_id, kinds, dry_run);
                 None
             }
             CoordMsg::Welcome { .. } | CoordMsg::Refused { .. } => None,

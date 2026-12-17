@@ -40,6 +40,23 @@ enum Cmd {
         #[command(flatten)]
         run: RunArgs,
     },
+    /// Show or clear what Weft keeps on this device (finished job folders,
+    /// snapshots, the Linux box's package caches and /tmp).
+    Clean {
+        /// Comma-separated: workspaces, snapshots, box-packages, box-tmp (default: all).
+        #[arg(long, value_delimiter = ',')]
+        what: Vec<String>,
+        /// Only report what would be freed.
+        #[arg(long)]
+        dry_run: bool,
+        /// Print one JSON object instead of plain lines.
+        #[arg(long)]
+        json: bool,
+        #[arg(long, env = "WEFT_WORKER_DIR")]
+        data_dir: Option<PathBuf>,
+        #[arg(long, env = "WEFT_BOX_DIR")]
+        box_dir: Option<PathBuf>,
+    },
     /// The Linux box (phones): an Ubuntu filesystem that jobs can run inside.
     #[command(name = "box")]
     LinuxBox {
@@ -260,6 +277,35 @@ fn box_command(cmd: BoxCmd) -> anyhow::Result<()> {
     }
 }
 
+/// `weft-worker clean`: with `--dry-run` it only measures.
+fn clean_command(what: Vec<String>, dry_run: bool, json: bool, data_dir: Option<PathBuf>, box_dir: Option<PathBuf>) -> anyhow::Result<()> {
+    use weft_worker::clean;
+    let data_dir = data_dir.unwrap_or_else(default_data_dir);
+    let box_root = box_dir.unwrap_or_else(|| data_dir.join("box")).join("rootfs");
+    let kinds: Vec<weft_proto::CleanKind> = if what.is_empty() {
+        weft_proto::CleanKind::ALL.to_vec()
+    } else {
+        what.iter()
+            .map(|w| weft_proto::CleanKind::parse(w).ok_or_else(|| anyhow::anyhow!("unknown cache '{w}' (workspaces, snapshots, box-packages, box-tmp)")))
+            .collect::<Result<_, _>>()?
+    };
+    let (running, busy) = clean::read_running(&data_dir);
+    let report = clean::clean(&data_dir, Some(&box_root), &running, busy, &kinds, dry_run);
+    let items = clean::measure(&data_dir, Some(&box_root), &running, busy);
+    if json {
+        println!("{}", serde_json::json!({ "items": items, "freed_mb": report.freed_mb, "skipped": report.skipped, "dry_run": dry_run }));
+    } else {
+        for i in &items {
+            println!("{:<13} {:>6} MB{}", i.kind.as_str(), i.mb, if i.in_use { "  (in use)" } else { "" });
+        }
+        for s in &report.skipped {
+            println!("skipped {s}");
+        }
+        println!("{} {} MB", if dry_run { "would free" } else { "freed" }, report.freed_mb);
+    }
+    Ok(())
+}
+
 #[tokio::main]
 async fn main() -> anyhow::Result<()> {
     let cli = Cli::parse();
@@ -269,6 +315,7 @@ async fn main() -> anyhow::Result<()> {
             Ok(())
         }
         Some(Cmd::LinuxBox { cmd }) => box_command(cmd),
+        Some(Cmd::Clean { what, dry_run, json, data_dir, box_dir }) => clean_command(what, dry_run, json, data_dir, box_dir),
         Some(Cmd::Info { run }) => {
             let c = config(run)?;
             let mut probe = weft_worker::telemetry::Probe::new(&c.data_dir, c.sim.clone());
