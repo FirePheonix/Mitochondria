@@ -79,8 +79,8 @@ pub fn router(c: Shared) -> Router {
         .route("/ws/worker", get(worker_ws))
         .route("/", get(dashboard))
         .route("/app.js", get(dashboard_js))
-        .route("/shared/memory-bar.js", get(memory_bar_js))
         .route("/app.css", get(dashboard_css))
+        .route("/shared/{file}", get(shared_asset))
         .layer(middleware::map_response(security_headers))
         .with_state(c)
 }
@@ -416,12 +416,22 @@ async fn dashboard_js() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../../../dashboard/app.js"))
 }
 
-async fn memory_bar_js() -> impl IntoResponse {
-    ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../../../shared/memory-bar.js"))
-}
-
 async fn dashboard_css() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../../dashboard/app.css"))
+}
+
+/// The plain-JS files shared with the desktop app and the phone app (see
+/// `shared/`). Served from this origin so the page's CSP stays `script-src 'self'`.
+async fn shared_asset(Path(file): Path<String>) -> Response {
+    let (kind, body) = match file.as_str() {
+        "agent-events.js" => ("text/javascript; charset=utf-8", include_str!("../../../shared/agent-events.js")),
+        "ansi.js" => ("text/javascript; charset=utf-8", include_str!("../../../shared/ansi.js")),
+        "loom.js" => ("text/javascript; charset=utf-8", include_str!("../../../shared/loom.js")),
+        "loom.css" => ("text/css; charset=utf-8", include_str!("../../../shared/loom.css")),
+        "memory-bar.js" => ("text/javascript; charset=utf-8", include_str!("../../../shared/memory-bar.js")),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    ([(header::CONTENT_TYPE, kind)], body).into_response()
 }
 
 #[cfg(test)]

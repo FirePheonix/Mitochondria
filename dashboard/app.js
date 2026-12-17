@@ -21,6 +21,7 @@ const ICONS = {
   apple: '<path d="M12 7c1-2.5 3-3 4-3 .2 1.6-.9 3.4-2.6 3.6M16.5 13.5c0 2.6 2.2 3.5 2.2 3.5-.7 2-2 4-3.4 4-1.3 0-1.7-.8-3.3-.8s-2 .8-3.3.8c-1.4 0-3.6-3.6-3.6-7 0-3.1 2-4.8 3.9-4.8 1.3 0 2.3.9 3 .9.7 0 2-1 3.6-.9 1.4.1 2.5.7 3.1 1.6-1.4.8-2.2 2-2.2 3.7z"/>',
   devices: '<rect x="2" y="5" width="13" height="10" rx="1.5"/><path d="M1 18h15"/><rect x="17" y="8" width="6" height="12" rx="1.5"/>',
   jobs: '<path d="M4 6h16M4 12h16M4 18h10"/>',
+  loom: '<path d="M5 4v16M10 4v16M15 4v16M20 4v16"/><path d="M2 8h6.5a2 2 0 0 1 2 2 2 2 0 0 0 2 2H22M2 16h4.5a2 2 0 0 0 2-2 2 2 0 0 1 2-2" opacity=".7"/>',
   run: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   queue: '<path d="M8 6h13M8 12h13M8 18h13M3.5 6h.01M3.5 12h.01M3.5 18h.01"/>',
   check: '<circle cx="12" cy="12" r="9"/><path d="m8.5 12.5 2.3 2.3 4.7-5"/>',
@@ -173,11 +174,13 @@ function renderNav() {
   const count = (g) => jobs.filter((j) => jobGroup(j) === g).length;
   const devs = [...S.devices.values()];
   const online = devs.filter((d) => d.online).length;
-  const activeKey = S.view === "devices" ? (S.sel?.kind === "device" ? "" : "devices") : S.filter === "all" ? "jobs" : "jobs:" + S.filter;
+  const activeKey = S.view === "loom" ? "loom" : S.view === "devices" ? (S.sel?.kind === "device" ? "" : "devices") : S.filter === "all" ? "jobs" : "jobs:" + S.filter;
   const item = (key, ic, label, n, live) =>
     `<button class="nav-item ${key === activeKey ? "on" : ""}" data-nav="${key}">
       <span class="ni-icon">${icon(ic)}</span><span class="ni-label">${label}</span>${live ? '<span class="ni-live"></span>' : ""}<span class="ni-count">${n}</span></button>`;
-  let h = item("devices", "devices", "Devices", online + "/" + devs.length);
+  const agentsLive = jobs.filter((j) => j.spec?.kind?.type === "agent" && ["running", "assigned"].includes(j.state)).length;
+  let h = item("loom", "loom", "Loom", agentsLive || "", agentsLive > 0);
+  h += item("devices", "devices", "Devices", online + "/" + devs.length);
   h += item("jobs", "jobs", "All jobs", jobs.length);
   h += item("jobs:running", "run", "Running", count("running"), count("running") > 0);
   h += item("jobs:queued", "queue", "Queued", count("queued"));
@@ -535,9 +538,45 @@ function appendLog(jobId, chunk) {
   }
 }
 
+// Loom is the shared view (/shared/loom.js, also used by the desktop app). It
+// owns #list while shown and polls through the same token-authenticated api().
+let unmountLoom = null;
+let loomLoading = false;
+const eventListeners = new Set();
+async function showLoom() {
+  if (unmountLoom || loomLoading) return;
+  loomLoading = true;
+  try {
+    const { mountLoom } = await import("/shared/loom.js");
+    if (S.view !== "loom") return;
+    const list = $("#list");
+    list.innerHTML = "";
+    list.classList.add("flush");
+    unmountLoom = mountLoom(list, {
+      getJson: (path) => api(path),
+      onEvent: (cb) => { eventListeners.add(cb); return () => eventListeners.delete(cb); },
+    });
+  } catch (e) { toast(e.message); } finally { loomLoading = false; }
+}
+function hideLoom() {
+  if (!unmountLoom) return;
+  unmountLoom();
+  unmountLoom = null;
+  $("#list").classList.remove("flush");
+}
+
 function render() {
   renderNav();
   renderCluster();
+  if (S.view === "loom") {
+    $("#h-title").textContent = "Loom";
+    $("#h-icon").innerHTML = icon("loom");
+    $("#h-count").textContent = "";
+    $("#h-actions").innerHTML = `<button class="ghost-btn" data-action="new">${icon("plus")} New job</button>`;
+    $("#detail").hidden = true;
+    return void showLoom();
+  }
+  hideLoom();
   const jobsView = S.view === "jobs";
   const titles = { all: "All jobs", running: "Running", queued: "Queued", done: "Succeeded", failed: "Failed" };
   $("#h-title").textContent = jobsView ? titles[S.filter] : "Devices";
@@ -772,6 +811,7 @@ function connect() {
   };
   ws.onmessage = (m) => {
     const ev = JSON.parse(m.data);
+    for (const cb of eventListeners) cb(ev);
     if (ev.type === "device") recordDevice(ev.device);
     else if (ev.type === "job") S.jobs.set(ev.job.id, ev.job);
     else if (ev.type === "log") return appendLog(ev.job_id, ev.chunk);
