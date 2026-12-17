@@ -130,6 +130,8 @@ pub fn place(spec: &JobSpec, candidates: &[Candidate], now_ms: i64, avoid: Optio
     let mut busy_reason: Option<String> = None;
     // The roomiest device that is otherwise able to take the job.
     let mut short_on_memory: Option<(u64, &str)> = None;
+    // The memory limit its owner set is what keeps a device from fitting the job.
+    let mut limited_by_share = false;
 
     for c in candidates.iter().filter(|c| c.online) {
         if eligible(spec, c.info).is_err() {
@@ -140,6 +142,7 @@ pub fn place(spec: &JobSpec, candidates: &[Candidate], now_ms: i64, avoid: Optio
         // eligible device just rejected it is told that device's real size.
         let cap = capacity(c, now_ms);
         largest_usable = largest_usable.max(cap.usable_mb);
+        let share_binds = c.resources.share.mem_mb.is_some_and(|m| m < c.resources.mem_total_mb.saturating_sub(c.info.reserve_mb));
         if avoid == Some(c.info.device_id.as_str()) {
             busy_reason.get_or_insert_with(|| format!("{} just turned it down", c.info.name));
             continue;
@@ -171,6 +174,7 @@ pub fn place(spec: &JobSpec, candidates: &[Candidate], now_ms: i64, avoid: Optio
             continue;
         }
         if cap.schedulable_mb < need_mem {
+            limited_by_share |= share_binds;
             if short_on_memory.is_none_or(|(m, _)| cap.schedulable_mb > m) {
                 short_on_memory = Some((cap.schedulable_mb, c.info.name.as_str()));
             }
@@ -213,7 +217,8 @@ pub fn place(spec: &JobSpec, candidates: &[Candidate], now_ms: i64, avoid: Optio
         return Err(format!("needs {need_mem} MB but the largest device has {largest_usable} MB usable"));
     }
     if let Some((free, name)) = short_on_memory {
-        return Err(format!("waiting for {need_mem} MB of free memory (most room: {free} MB on {name})"));
+        let why = if limited_by_share { "; over the memory limit set for it, so new work waits" } else { "" };
+        return Err(format!("waiting for {need_mem} MB of free memory (most room: {free} MB on {name}{why})"));
     }
     if let Some(r) = busy_reason {
         return Err(r);
@@ -240,6 +245,7 @@ mod tests {
             max_concurrent_jobs: 8,
             reserve_mb: 512,
             worker_version: "0".into(),
+            remote_share: true,
         }
     }
 

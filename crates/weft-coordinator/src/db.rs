@@ -327,6 +327,7 @@ mod tests {
             error: None,
             peak_mem_mb: None,
             pending_reason: None,
+            mem_now_mb: None,
             changes: None,
         };
         db.save_job(&job).unwrap();

@@ -118,6 +118,9 @@ pub struct Resources {
     /// What the owner lets Weft use here (the sharing sliders).
     #[serde(default)]
     pub share: Share,
+    /// Memory the worker process itself uses (not its jobs).
+    #[serde(default)]
+    pub weft_mem_mb: u64,
 }
 
 /// The owner's limits on what Weft may use on a device. Unset means "anything
@@ -167,6 +170,10 @@ pub struct DeviceInfo {
     /// Memory the worker keeps free for the device itself (OS, UI, other apps).
     pub reserve_mb: u64,
     pub worker_version: String,
+    /// Whether other devices may change this device's sharing limits
+    /// (`PUT /api/devices/{id}/share`). Older workers allow it.
+    #[serde(default = "yes")]
+    pub remote_share: bool,
 }
 
 // ---------------------------------------------------------------------------
@@ -423,6 +430,9 @@ pub struct Job {
     /// itself is at `/api/jobs/{id}/changes`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changes: Option<ChangeSummary>,
+    /// Memory the job uses right now; set while it runs, cleared when it ends.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub mem_now_mb: Option<u64>,
 }
 
 /// Size of a job's changes, shown with the job.
@@ -550,6 +560,9 @@ pub enum WorkerMsg {
     Telemetry {
         resources: Resources,
         running_jobs: Vec<JobId>,
+        /// What each running job uses right now.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        jobs_mem: Vec<JobMem>,
     },
     JobStarted {
         job_id: JobId,
@@ -605,6 +618,16 @@ pub enum CoordMsg {
     /// Stop tracking a job the coordinator no longer owns (it finished or
     /// moved elsewhere while this device was offline); kill it if alive.
     DropJob { job_id: JobId },
+    /// Change this device's sharing limits (from another of the owner's
+    /// devices). Workers that predate it ignore it.
+    SetShare { share: Share },
+}
+
+/// One running job's memory use, reported in telemetry.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct JobMem {
+    pub job_id: JobId,
+    pub mem_mb: u64,
 }
 
 // ---------------------------------------------------------------------------
@@ -765,6 +788,25 @@ impl Role {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn old_telemetry_without_jobs_mem_parses() {
+        let old = r#"{"type":"telemetry","resources":{"cpu_cores":2,"cpu_usage":1.0,"mem_total_mb":100,"mem_available_mb":50,"disk_total_mb":1,"disk_available_mb":1},"running_jobs":["j1"]}"#;
+        match serde_json::from_str::<WorkerMsg>(old).unwrap() {
+            WorkerMsg::Telemetry { jobs_mem, resources, .. } => {
+                assert!(jobs_mem.is_empty());
+                assert_eq!(resources.weft_mem_mb, 0);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn old_device_info_allows_remote_share() {
+        let old = r#"{"device_id":"d","name":"n","platform":"linux","os_version":"","arch":"","hostname":"","backends":[],"agents":[],"max_concurrent_jobs":1,"reserve_mb":1,"worker_version":"0.1.2"}"#;
+        let d: DeviceInfo = serde_json::from_str(old).unwrap();
+        assert!(d.remote_share);
+    }
 
     #[test]
     fn worker_msg_roundtrip_is_tagged() {
