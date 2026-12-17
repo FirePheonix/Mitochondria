@@ -122,9 +122,14 @@ fn clean_older_than(
 /// Bytes in the job folders of `root` that no running job owns.
 fn folders_bytes(root: &Path, running: &HashSet<String>) -> u64 {
     let Ok(rd) = fs::read_dir(root) else { return 0 };
+    let running = &workspaces::running_folders(root, running);
+    let now = std::time::SystemTime::now();
     rd.flatten()
         .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-        .filter(|e| e.file_name().to_str().is_some_and(|n| crate::exec::valid_job_id(n) && !running.contains(n)))
+        // A workspace an agent session can still be continued in is not offered for cleaning.
+        .filter(|e| {
+            e.file_name().to_str().is_some_and(|n| crate::exec::valid_job_id(n) && !running.contains(n) && !workspaces::session_fresh(root, n, now))
+        })
         .map(|e| workspaces::dir_size(&e.path()).0)
         .sum()
 }
@@ -244,6 +249,18 @@ mod tests {
         assert!(root.join("var/lib/apt/lists/lock").exists() && root.join("var/lib/apt/lists/partial/p").exists());
         assert!(!root.join("var/lib/apt/lists/deb_Packages").exists());
         assert_eq!(r.freed_mb, 2 + 1 + 1 + 1 + 2);
+        let _ = fs::remove_dir_all(&data);
+    }
+
+    #[test]
+    fn a_workspace_with_a_fresh_agent_session_is_kept_even_when_asked_to_clean() {
+        let (data, _root) = world();
+        workspaces::touch_session(&data.join("workspaces/done1"));
+        let items = measure(&data, None, &running(), false);
+        assert_eq!(mb_of(&items, CleanKind::Workspaces), 0);
+        let r = clean_older_than(&data, None, &running(), false, &[CleanKind::Workspaces], false, Duration::ZERO);
+        assert_eq!(r.freed_mb, 0);
+        assert!(data.join("workspaces/done1/f.bin").exists());
         let _ = fs::remove_dir_all(&data);
     }
 
