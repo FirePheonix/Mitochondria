@@ -142,3 +142,74 @@ async fn input_to_a_job_without_pty_is_409() {
     let client = c.pair(&code, "phone").unwrap().token;
     assert_eq!(post_json(&url, &input(&plain.id), &client, r#"{"data":"x"}"#).await, 409, "clients may send input");
 }
+
+async fn post_status_body(base: &str, path: &str, token: &str, body: &str) -> (u16, String) {
+    let addr = base.trim_start_matches("http://");
+    let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let req = format!(
+        "POST {path} HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    s.write_all(req.as_bytes()).await.unwrap();
+    let mut buf = Vec::new();
+    s.read_to_end(&mut buf).await.unwrap();
+    let text = String::from_utf8_lossy(&buf).to_string();
+    (text.split_whitespace().nth(1).unwrap().parse().unwrap(), text)
+}
+
+#[tokio::test]
+async fn continue_refuses_what_cannot_be_continued() {
+    let (c, url, admin) = local().await;
+    let cont = |id: &str| format!("/api/jobs/{id}/continue");
+    let body = r#"{"prompt":"go on"}"#;
+    assert_eq!(post_status_body(&url, &cont("nope"), &admin, body).await.0, 404);
+
+    let shell = c.submit(weft_proto::JobSpec::shell("echo hi")).unwrap();
+    assert_eq!(post_status_body(&url, &cont(&shell.id), &admin, body).await.0, 409, "not an agent job");
+
+    let agent = c
+        .submit(weft_proto::JobSpec::new(weft_proto::JobKind::Agent { agent: "claude".into(), prompt: "x".into(), args: vec![] }))
+        .unwrap();
+    let (status, text) = post_status_body(&url, &cont(&agent.id), &admin, body).await;
+    assert_eq!(status, 409, "{text}");
+    assert!(text.contains("still queued"), "{text}");
+    assert_eq!(post_status_body(&url, &cont(&agent.id), &admin, r#"{"prompt":" "}"#).await.0, 400);
+
+    // Continuations are made through /continue only.
+    let mut spec = weft_proto::JobSpec::shell("echo hi");
+    spec.continues = Some(agent.id.clone());
+    assert_eq!(post_status_body(&url, "/api/jobs", &admin, &serde_json::to_string(&spec).unwrap()).await.0, 400);
+
+    let (code, _) = c.new_pairing_code(weft_proto::Role::Worker);
+    let worker = c.pair(&code, "box").unwrap().token;
+    assert_eq!(post_status_body(&url, &cont(&agent.id), &worker, body).await.0, 403);
+    assert_eq!(post_status_body(&url, &cont(&agent.id), "wrong", body).await.0, 401);
+}
+
+#[tokio::test]
+async fn sessions_list_agent_jobs_newest_first() {
+    let (c, url, admin) = local().await;
+    let agent = |p: &str| weft_proto::JobSpec::new(weft_proto::JobKind::Agent { agent: "claude".into(), prompt: p.into(), args: vec![] });
+    let a = c.submit(agent("first")).unwrap();
+    tokio::time::sleep(std::time::Duration::from_millis(1100)).await;
+    let b = c.submit(agent(&"long ".repeat(60))).unwrap();
+    c.submit(weft_proto::JobSpec::shell("echo not a session")).unwrap();
+
+    let (status, text) = request(&url, "GET", "/api/sessions?limit=50", Some(&admin)).await;
+    assert_eq!(status, 200, "{text}");
+    let body: serde_json::Value = serde_json::from_str(text.split("\r\n\r\n").nth(1).unwrap().trim()).unwrap_or_else(|_| {
+        // chunked: take the JSON array out of the body
+        let start = text.find('[').unwrap();
+        serde_json::from_str(&text[start..=text.rfind(']').unwrap()]).unwrap()
+    });
+    let items = body.as_array().unwrap();
+    assert_eq!(items.len(), 2);
+    assert_eq!(items[0]["id"], b.id.as_str());
+    assert_eq!(items[1]["id"], a.id.as_str());
+    assert_eq!(items[0]["title"].as_str().unwrap().chars().count(), 120);
+    assert_eq!(items[0]["state"], "queued");
+    assert_eq!(items[0]["resumable"], false);
+    assert!(items[0]["summary"].is_null() && items[0]["group"].is_null() && items[0]["device_id"].is_null());
+    assert_eq!(request(&url, "GET", "/api/sessions?limit=1", Some(&admin)).await.0, 200);
+    assert_eq!(request(&url, "GET", "/api/sessions", None).await.0, 401);
+}

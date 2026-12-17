@@ -491,6 +491,32 @@ pub struct JobSummary {
     pub removed: Option<u32>,
 }
 
+/// A chain of agent jobs that continue one another, as `GET /api/sessions`
+/// lists it. Optional values are `null`, not left out, so UIs can rely on the keys.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Session {
+    /// The id of the first job.
+    pub id: JobId,
+    /// The first prompt, at most 120 characters.
+    pub title: String,
+    pub agent: String,
+    pub device_id: Option<DeviceId>,
+    pub device_name: Option<String>,
+    /// The state of the newest job.
+    pub state: JobState,
+    /// Job ids, oldest first.
+    pub jobs: Vec<JobId>,
+    /// RFC 3339, UTC.
+    pub started_at: String,
+    pub updated_at: String,
+    /// The newest summary in the chain.
+    pub summary: Option<JobSummary>,
+    /// The newest job is finished, its device is known, and the agent can
+    /// resume the session or a summary exists to carry over.
+    pub resumable: bool,
+    pub group: Option<String>,
+}
+
 /// Longest summary text kept.
 pub const SUMMARY_MAX_CHARS: usize = 2000;
 
