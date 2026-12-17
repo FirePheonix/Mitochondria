@@ -146,3 +146,20 @@ test("unknown_escape_sequences_are_dropped", () => {
   assert.deepEqual(flat(ansiToSpans("\x1b]0;title\x07hi\x1b[?25l\x1b[2J\x1b[3;4H there\x1b(B")), ["hi there"]);
   assert.deepEqual(flat(ansiToSpans("a\x1b]8;;http://x\x1b\\link\x1b]8;;\x1b\\")), ["alink"]);
 });
+
+import { ThreadLog } from "./agent-events.js";
+
+test("thread_log_follows_chunks_in_any_order_and_picks_an_adapter", () => {
+  const th = new ThreadLog();
+  const lines = fixture.split("\n").filter(Boolean);
+  lines.forEach((l, i) => th.ingest({ seq: i + 1, stream: "stdout", data: l + "\n" }));
+  assert.equal(th.A.name, "claude");
+  assert.equal(th.ingest({ seq: 3, stream: "stdout", data: "dup\n" }), false);
+  assert.equal(th.tr.result().turns, 6);
+  const plain = new ThreadLog();
+  plain.ingest({ seq: 1, stream: "stdout", data: "hello\n" });
+  assert.equal(plain.tr, null); // undecided until 8 lines or the job ends
+  plain.finish();
+  assert.equal(plain.A, null);
+  assert.equal(plain.tr.entries()[0].text, "hello");
+});
