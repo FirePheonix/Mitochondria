@@ -14,6 +14,10 @@ export interface Resources {
   battery?: Battery;
   accepting: boolean;
   not_accepting_reason?: string;
+  /** What the owner lets Weft use here. */
+  share?: { mem_mb?: number | null; cpus?: number | null; disk_mb?: number | null; disk_used_mb?: number };
+  /** Memory the Weft worker itself uses. */
+  weft_mem_mb?: number;
 }
 
 export interface DeviceInfo {
@@ -29,6 +33,8 @@ export interface DeviceInfo {
   max_concurrent_jobs: number;
   reserve_mb: number;
   worker_version: string;
+  /** Other devices may change this device's sharing limits (default true). */
+  remote_share?: boolean;
 }
 
 export interface DeviceView {
@@ -76,6 +82,8 @@ export interface Job {
   error?: string;
   peak_mem_mb?: number;
   pending_reason?: string;
+  /** Memory the job uses right now, while it runs. */
+  mem_now_mb?: number;
 }
 
 export interface LogChunk { seq: number; stream: "stdout" | "stderr" | "system"; data: string; ts_ms: number }

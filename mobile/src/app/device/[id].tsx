@@ -3,7 +3,7 @@ import { Alert, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStore } from "../../store";
 import { gb, useTheme } from "../../theme";
-import { Button, Dot, KV, MemBar, Row, deviceState, jobTitle, s } from "../../ui";
+import { Button, Dot, KV, MemBar, MemoryBar, Row, deviceState, jobTitle, s } from "../../ui";
 
 export default function DeviceDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -43,6 +43,13 @@ export default function DeviceDetail() {
             In use {gb(used)} · reserved by jobs {gb(d.reserved_mb)} · schedulable {gb(d.schedulable_mb)}
           </Text>
         </View>
+
+        {d.online ? (
+          <View style={{ gap: 8 }}>
+            <Text style={{ color: t.muted, fontWeight: "600", fontSize: 12 }}>Where memory goes</Text>
+            <MemoryBar d={d} jobs={running} />
+          </View>
+        ) : null}
 
         <View style={{ gap: 8 }}>
           <View style={s.line}>

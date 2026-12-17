@@ -25,7 +25,11 @@ interface WeftWorkerNative {
   isSupported(): boolean;
   isEnabled(): boolean;
   deviceName(): string;
-  start(coordinator: string, token: string, name: string, minBattery: number, onlyCharging: boolean): void;
+  /**
+   * `shareMemMb`: most memory Weft may use here; 0 means no limit, -1 keeps whatever the
+   * worker last saved. `remoteShare`: let other devices change the limits.
+   */
+  start(coordinator: string, token: string, name: string, minBattery: number, onlyCharging: boolean, shareMemMb: number, remoteShare: boolean): void;
   stop(): void;
   /** Stop and clear the stored coordinator and token (sign-out). */
   forget(): void;
