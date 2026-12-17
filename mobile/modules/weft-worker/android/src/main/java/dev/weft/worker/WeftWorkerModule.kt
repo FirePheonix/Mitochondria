@@ -26,8 +26,8 @@ class WeftWorkerModule : Module() {
 
     Function("deviceName") { Build.MODEL ?: "Android phone" }
 
-    Function("start") { coordinator: String, token: String, name: String, minBattery: Double, onlyCharging: Boolean ->
-      WeftWorkerService.start(context, coordinator, token, name, minBattery, onlyCharging)
+    Function("start") { coordinator: String, token: String, name: String, minBattery: Double, onlyCharging: Boolean, shareMemMb: Double, remoteShare: Boolean ->
+      WeftWorkerService.start(context, coordinator, token, name, minBattery, onlyCharging, shareMemMb, remoteShare)
     }
 
     Function("stop") { WeftWorkerService.stop(context) }
