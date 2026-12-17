@@ -11,10 +11,10 @@ let app: AppState = {
   lan_address: "192.168.1.20:7070",
   can_control: true,
   is_admin: true,
-  name: "Shubham",
+  name: "Home",
   worker: { state: "connected", device_id: "dev-desktop", running_jobs: 2, jobs_mem_mb: 1800 },
   sharing: { mem_mb: 12288, cpus: 6, disk_mb: null, paused: false },
-  machine: { hostname: "DESKTOP-4F2K", platform: "windows", cpu_cores: 12, mem_total_mb: 32768, disk_total_mb: 953_000 },
+  machine: { hostname: "workstation", platform: "windows", cpu_cores: 12, mem_total_mb: 32768, disk_total_mb: 953_000 },
   version: "0.1.3",
 };
 let autostart = true;
