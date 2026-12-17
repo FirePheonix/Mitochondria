@@ -61,6 +61,8 @@ export interface JobSpec {
   limits?: { timeout_secs?: number; max_mem_mb?: number };
   placement?: { device?: string; platform?: Platform; tags?: string[] };
   max_retries?: number;
+  /** Set when the job runs in a terminal you can type into. */
+  pty?: { cols: number; rows: number };
 }
 
 export interface Job {
