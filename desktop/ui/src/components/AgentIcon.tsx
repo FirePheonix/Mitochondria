@@ -1,23 +1,25 @@
-import claude from "@lobehub/icons-static-svg/icons/claudecode.svg";
-import codex from "@lobehub/icons-static-svg/icons/codex.svg";
-import gemini from "@lobehub/icons-static-svg/icons/gemini.svg";
-import opencode from "@lobehub/icons-static-svg/icons/opencode.svg";
+import claude from "@lobehub/icons-static-svg/icons/claudecode.svg?raw";
+import codex from "@lobehub/icons-static-svg/icons/codex.svg?raw";
+import gemini from "@lobehub/icons-static-svg/icons/gemini.svg?raw";
+import opencode from "@lobehub/icons-static-svg/icons/opencode.svg?raw";
 import { agentName } from "../lib/format";
 
-// Brand marks from @lobehub/icons-static-svg (MIT), drawn as a mask so they
-// take the text colour in light and dark. Aider has no mark there, so it and
-// any unknown agent get a monogram.
-const MARKS: Record<string, string> = { claude, codex, gemini, opencode };
+// Brand marks from @lobehub/icons-static-svg (MIT). They are single-colour
+// (currentColor), so they follow the text colour in light and dark. Aider has
+// no mark there, so it and any unknown agent get a monogram.
+const clean = (svg: string) => svg.replace(/<title>.*?<\/title>/, "").replace(/ height="1em"| width="1em"| style="[^"]*"/g, "");
+const MARKS: Record<string, string> = { claude: clean(claude), codex: clean(codex), gemini: clean(gemini), opencode: clean(opencode) };
 
 export function AgentIcon({ agent, size = 16, className = "" }: { agent: string; size?: number; className?: string }) {
-  const src = MARKS[agent];
-  if (src) {
+  const svg = MARKS[agent];
+  if (svg) {
     return (
       <span
         role="img"
         aria-label={agentName(agent)}
-        className={`inline-block shrink-0 bg-current ${className}`}
-        style={{ width: size, height: size, maskImage: `url(${src})`, WebkitMaskImage: `url(${src})`, maskSize: "contain", WebkitMaskSize: "contain", maskRepeat: "no-repeat", WebkitMaskRepeat: "no-repeat", maskPosition: "center", WebkitMaskPosition: "center" }}
+        className={`inline-flex shrink-0 [&>svg]:size-full ${className}`}
+        style={{ width: size, height: size }}
+        dangerouslySetInnerHTML={{ __html: svg }}
       />
     );
   }
