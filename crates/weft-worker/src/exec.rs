@@ -55,6 +55,34 @@ pub enum JobCtl {
     Stop(Stop),
     Pause,
     Resume,
+    /// Keystrokes for a job in a terminal.
+    Input(String),
+    /// The terminal's window changed size.
+    Resize { cols: u16, rows: u16 },
+}
+
+/// The job's main process: an ordinary child, or one in a pseudo-terminal.
+enum Proc {
+    Std(tokio::process::Child),
+    Pty(crate::pty::PtyProc),
+}
+
+impl Proc {
+    async fn wait(&mut self) -> Option<i32> {
+        match self {
+            Proc::Std(c) => c.wait().await.ok().and_then(|s| s.code()),
+            Proc::Pty(p) => p.wait().await,
+        }
+    }
+
+    async fn kill(&mut self) {
+        match self {
+            Proc::Std(c) => {
+                let _ = c.kill().await;
+            }
+            Proc::Pty(p) => p.kill(),
+        }
+    }
 }
 
 /// A job id is safe to use as a directory and container name: 1-64 characters
@@ -159,34 +187,53 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
     for k in &spec.unset_env {
         cmd.env_remove(k);
     }
-    cmd.current_dir(&ws)
-        .envs(&spec.env)
+    cmd.current_dir(&ws);
+    if spec.pty.is_some() {
+        cmd.env("TERM", "xterm-256color").env("COLORTERM", "truecolor");
+    }
+    cmd.envs(&spec.env)
         .env("WEFT_JOB_ID", &job_id)
         .env("WEFT_ATTEMPT", attempt.to_string())
-        .env("WEFT_WORKSPACE", &ws_env)
-        .stdin(Stdio::null())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped());
-    // Starts suspended on Windows; `adopt` resumes it once it is in its Job Object.
-    platform::prepare_job(&mut cmd);
+        .env("WEFT_WORKSPACE", &ws_env);
 
-    let mut child = match cmd.spawn() {
-        Ok(c) => c,
-        Err(e) => {
-            let msg = format!("could not start: {e}");
-            em.emit(Stream::System, format!("{msg}\n"));
-            return fail(msg);
-        }
+    let (mut child, guard, readers) = if let Some(size) = spec.pty {
+        // The terminal gives the job its own stdin, stdout and stderr (one stream).
+        let emit = em.clone();
+        let p = match crate::pty::spawn(cmd.as_std(), size.cols, size.rows, move |t| emit.emit(Stream::Stdout, t)) {
+            Ok(p) => p,
+            Err(e) => {
+                let msg = format!("could not start: {e}");
+                em.emit(Stream::System, format!("{msg}\n"));
+                return fail(msg);
+            }
+        };
+        let guard = platform::adopt_process(p.pid, p.raw_handle, cap_mb, scoped);
+        (Proc::Pty(p), guard, [None, None])
+    } else {
+        cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        // Starts suspended on Windows; `adopt` resumes it once it is in its Job Object.
+        platform::prepare_job(&mut cmd);
+        let mut c = match cmd.spawn() {
+            Ok(c) => c,
+            Err(e) => {
+                let msg = format!("could not start: {e}");
+                em.emit(Stream::System, format!("{msg}\n"));
+                return fail(msg);
+            }
+        };
+        let guard = platform::adopt(&c, cap_mb, scoped);
+        let readers = [
+            c.stdout.take().map(|s| tokio::spawn(pump(s, Stream::Stdout, em.clone()))),
+            c.stderr.take().map(|s| tokio::spawn(pump(s, Stream::Stderr, em.clone()))),
+        ];
+        (Proc::Std(c), guard, readers)
     };
-    let guard = platform::adopt(&child, cap_mb, scoped);
-    let pid = child.id().unwrap_or(0);
+    let pid = match &child {
+        Proc::Std(c) => c.id().unwrap_or(0),
+        Proc::Pty(p) => p.pid,
+    };
     let _ = ctx.out.send(WorkerMsg::JobStarted { job_id: job_id.clone(), pid: Some(pid) });
     em.emit(Stream::System, format!("started pid {pid} in {}\n", ws.display()));
-
-    let readers = [
-        child.stdout.take().map(|s| tokio::spawn(pump(s, Stream::Stdout, em.clone()))),
-        child.stderr.take().map(|s| tokio::spawn(pump(s, Stream::Stderr, em.clone()))),
-    ];
 
     // The timeout counts running time only: the clock stops while paused.
     let timeout = spec.limits.timeout_secs.map(Duration::from_secs);
@@ -200,12 +247,23 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
 
     let (reason, exit_code) = loop {
         tokio::select! {
-            status = child.wait() => {
-                let code = status.ok().and_then(|s| s.code());
+            code = child.wait() => {
                 break (ExitReason::Exited, code);
             }
             c = ctl.recv() => {
                 let why = match c {
+                    Some(JobCtl::Input(data)) => {
+                        if let Proc::Pty(p) = &child {
+                            p.write(&data);
+                        }
+                        continue;
+                    }
+                    Some(JobCtl::Resize { cols, rows }) => {
+                        if let Proc::Pty(p) = &child {
+                            p.resize(cols, rows);
+                        }
+                        continue;
+                    }
                     Some(JobCtl::Pause) | Some(JobCtl::Resume) => {
                         let freeze = c == Some(JobCtl::Pause);
                         if freeze == paused {
@@ -283,6 +341,9 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
     for r in readers.into_iter().flatten() {
         let _ = tokio::time::timeout(Duration::from_secs(3), r).await;
     }
+    if let Proc::Pty(p) = &mut child {
+        p.drain().await;
+    }
     if let Some(b) = baseline {
         report_changes(&job_id, &spec, b, &ws, &reason, exit_code, &em, &ctx.out).await;
     }
@@ -336,7 +397,7 @@ async fn set_frozen(job_id: &str, spec: &JobSpec, guard: &platform::JobGuard, fr
     guard.set_frozen(frozen)
 }
 
-async fn stop(job_id: &str, spec: &JobSpec, pid: u32, guard: &platform::JobGuard, child: &mut tokio::process::Child) {
+async fn stop(job_id: &str, spec: &JobSpec, pid: u32, guard: &platform::JobGuard, child: &mut Proc) {
     if spec.backend == BackendKind::Docker {
         let mut c = tokio::process::Command::new("docker");
         c.args(["kill", &container_name(job_id)]).stdout(Stdio::null()).stderr(Stdio::null());
@@ -349,7 +410,7 @@ async fn stop(job_id: &str, spec: &JobSpec, pid: u32, guard: &platform::JobGuard
     // Kill the whole group while the leader is still unreaped, so its pid (and
     // so its group id) can't have been reused by an unrelated process yet.
     guard.end_unreaped();
-    let _ = child.kill().await;
+    child.kill().await;
 }
 
 async fn pump(mut src: impl AsyncRead + Unpin, stream: Stream, em: Emitter) {
@@ -480,13 +541,18 @@ pub fn docker_args(job_id: &str, spec: &JobSpec, ws: &Path) -> Vec<String> {
     let mut a = vec![
         "run".to_string(),
         "--rm".into(),
+    ];
+    if spec.pty.is_some() {
+        a.push("-it".into());
+    }
+    a.extend([
         "--name".into(),
         container_name(job_id),
         "-v".into(),
         format!("{}:/workspace", ws.display()),
         "-w".into(),
         "/workspace".into(),
-    ];
+    ]);
     if let Some(m) = spec.limits.max_mem_mb {
         a.extend(["--memory".into(), format!("{m}m")]);
     }
@@ -525,6 +591,7 @@ fn build_command(job_id: &str, spec: &JobSpec, ws: &Path, ctx: &ExecCtx) -> Resu
             c.args(args);
             c
         }
+        JobKind::Shell { script } if spec.pty.is_some() => platform::shell_command_plain(script),
         JobKind::Shell { script } => platform::shell_command(script),
         JobKind::Agent { agent, prompt, args } => {
             let exe = ctx
