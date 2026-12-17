@@ -58,6 +58,9 @@ struct Place {
     /// Re-run elsewhere at most this many times if the device is lost.
     #[arg(long)]
     retries: Option<u32>,
+    /// Group this job with others under one orchestrator name (shown in Loom).
+    #[arg(long)]
+    group: Option<String>,
     /// Submit and print the job id without waiting.
     #[arg(long)]
     detach: bool,
@@ -371,6 +374,8 @@ fn apply(spec: &mut JobSpec, p: &Place) -> Result<()> {
     if let Some(r) = p.retries {
         spec.max_retries = r;
     }
+    spec.group = p.group.clone();
+    spec.parent = std::env::var("WEFT_JOB_ID").ok().filter(|v| !v.is_empty());
     Ok(())
 }
 

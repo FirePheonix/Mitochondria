@@ -206,6 +206,8 @@ mod tests {
                 backend: Default::default(),
                 image: None,
                 max_retries: 2,
+                group: None,
+                parent: None,
             },
             state,
             device_id: Some("d1".into()),
@@ -218,6 +220,7 @@ mod tests {
             peak_mem_mb: None,
             pending_reason: None,
             changes: None,
+            activity: None,
         }
     }
 

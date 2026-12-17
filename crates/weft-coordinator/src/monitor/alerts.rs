@@ -546,6 +546,7 @@ mod tests {
             peak_mem_mb: None,
             pending_reason: None,
             changes: None,
+            activity: None,
         }
     }
 
