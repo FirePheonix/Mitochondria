@@ -194,6 +194,8 @@ pub struct Coordinator {
     next_conn: AtomicU64,
     /// Cleaning requests waiting for their device's answer.
     cleans: Mutex<HashMap<String, tokio::sync::oneshot::Sender<weft_proto::CleanResponse>>>,
+    /// Serialises "is a continuation already in flight?" with submitting one.
+    pub(crate) continuing: Mutex<()>,
     admin_token: String,
     pub schedules: crate::schedules::Schedules,
     pub config: Config,
@@ -294,6 +296,7 @@ impl Coordinator {
             wake: Notify::new(),
             next_conn: AtomicU64::new(1),
             cleans: Mutex::new(HashMap::new()),
+            continuing: Mutex::new(()),
             admin_token,
             schedules: crate::schedules::Schedules::open(config.db_path.as_deref())?,
             config,
@@ -1502,5 +1505,150 @@ mod tests {
         assert!(last.data.starts_with("[output truncated: over "));
         let (_, marked) = c.db().log_usage(&job.id).unwrap();
         assert!(marked);
+    }
+
+    // ----- sessions -------------------------------------------------------
+
+    fn agent_spec(agent: &str, prompt: &str) -> JobSpec {
+        JobSpec::new(JobKind::Agent { agent: agent.into(), prompt: prompt.into(), args: vec![] })
+    }
+
+    /// An agent job that ran on `dev` and ended, after streaming the fixture.
+    fn finished_agent(c: &Coordinator, dev: &str, conn: u64, spec: JobSpec, state: JobState) -> Job {
+        let job = c.submit(spec).unwrap();
+        {
+            let mut inner = c.lock();
+            let e = inner.jobs.get_mut(&job.id).unwrap();
+            e.job.state = JobState::Running;
+            e.job.device_id = Some(dev.to_string());
+        }
+        for line in crate::activity::FIXTURE.lines() {
+            let chunk = LogChunk { seq: 0, stream: Stream::Stdout, data: format!("{line}\n"), ts_ms: 0 };
+            c.worker_message(dev, conn, WorkerMsg::JobOutput { job_id: job.id.clone(), chunk });
+        }
+        let outcome = weft_proto::JobOutcome {
+            reason: weft_proto::ExitReason::Exited,
+            exit_code: Some(if state == JobState::Succeeded { 0 } else { 1 }),
+            peak_mem_mb: None,
+            duration_ms: 1,
+        };
+        c.worker_message(dev, conn, WorkerMsg::JobExited { job_id: job.id.clone(), outcome });
+        c.job(&job.id).unwrap()
+    }
+
+    fn one_device(c: &Coordinator) -> (String, u64) {
+        let tok = paired(c, Role::Worker);
+        let (tx, rx) = mpsc::unbounded_channel();
+        std::mem::forget(rx);
+        c.worker_connected(hello(&tok, "desktop"), tx).unwrap()
+    }
+
+    #[test]
+    fn continuing_resumes_the_claude_session_on_the_same_device() {
+        use crate::sessions::ContinueError;
+        let c = coord();
+        let (dev, conn) = one_device(&c);
+        let first = finished_agent(&c, &dev, conn, agent_spec("claude", "write HELLO.md"), JobState::Succeeded);
+        assert_eq!(first.agent_session.as_deref(), Some("5f0c2a9e-1b7d-4c3e-9a51-2d8f6b0e7c14"));
+
+        let next = c.continue_job(&first.id, "now add tests", Some(300)).unwrap();
+        assert_eq!(next.state, JobState::Queued);
+        assert_eq!(next.spec.continues.as_deref(), Some(first.id.as_str()));
+        assert_eq!(next.spec.resume_session, first.agent_session);
+        assert_eq!(next.spec.placement.device.as_deref(), Some("desktop"));
+        assert_eq!(next.spec.limits.timeout_secs, Some(300));
+        assert!(matches!(&next.spec.kind, JobKind::Agent { prompt, .. } if prompt == "now add tests"));
+
+        // A second continue while the first is queued is refused, from any job in the chain.
+        assert!(matches!(c.continue_job(&first.id, "again", None), Err(ContinueError::Conflict(_))));
+        assert!(matches!(c.continue_job(&next.id, "again", None), Err(ContinueError::Conflict(m)) if m.contains("still queued")));
+        assert_eq!(c.continue_job("nope", "x", None), Err(ContinueError::NotFound));
+        assert!(matches!(c.continue_job(&first.id, "  ", None), Err(ContinueError::Invalid(_))));
+
+        // The session lists as one item whose newest job is queued: not resumable now.
+        let list = c.sessions(50);
+        assert_eq!(list.len(), 1);
+        assert_eq!(list[0].jobs, [first.id.clone(), next.id.clone()]);
+        assert_eq!(list[0].state, JobState::Queued);
+        assert!(!list[0].resumable);
+    }
+
+    #[test]
+    fn agents_without_resume_get_the_summary_in_front_of_the_prompt() {
+        use crate::sessions::ContinueError;
+        let c = coord();
+        let (dev, conn) = one_device(&c);
+        // The stream is claude's, so a summary exists, but aider has no resume.
+        let first = finished_agent(&c, &dev, conn, agent_spec("aider", "fix the bug"), JobState::Failed);
+        assert!(first.summary.is_some());
+        let next = c.continue_job(&first.id, "try again", None).unwrap();
+        assert_eq!(next.spec.resume_session, None);
+        let JobKind::Agent { prompt, .. } = &next.spec.kind else { panic!() };
+        assert_eq!(prompt, "Earlier in this session:\nCreated HELLO.md and updated README.\n\nNow: try again");
+
+        // Nothing to carry over: refused, not started blind.
+        let (dev2, conn2) = one_device_named(&c, "laptop");
+        let bare = c.submit(agent_spec("aider", "x")).unwrap();
+        {
+            let mut inner = c.lock();
+            let e = inner.jobs.get_mut(&bare.id).unwrap();
+            e.job.state = JobState::Succeeded;
+            e.job.device_id = Some(dev2.clone());
+        }
+        let _ = conn2;
+        assert!(matches!(c.continue_job(&bare.id, "go", None), Err(ContinueError::Conflict(m)) if m.contains("cannot be resumed")));
+    }
+
+    fn one_device_named(c: &Coordinator, name: &str) -> (String, u64) {
+        let tok = paired(c, Role::Worker);
+        let (tx, rx) = mpsc::unbounded_channel();
+        std::mem::forget(rx);
+        c.worker_connected(hello(&tok, name), tx).unwrap()
+    }
+
+    #[test]
+    fn only_finished_agent_jobs_on_known_devices_continue() {
+        use crate::sessions::ContinueError;
+        let c = coord();
+        let (dev, conn) = one_device(&c);
+        let shell = c.submit(JobSpec::shell("echo")).unwrap();
+        assert!(matches!(c.continue_job(&shell.id, "x", None), Err(ContinueError::Conflict(m)) if m.contains("only agent")));
+        let queued = c.submit(agent_spec("claude", "x")).unwrap();
+        assert!(matches!(c.continue_job(&queued.id, "x", None), Err(ContinueError::Conflict(m)) if m.contains("still queued")));
+
+        let done = finished_agent(&c, &dev, conn, agent_spec("claude", "x"), JobState::Succeeded);
+        assert!(c.sessions(50).iter().any(|s| s.id == done.id && s.resumable));
+        c.worker_disconnected(&dev, conn);
+        c.forget_device("desktop").unwrap();
+        assert!(!c.sessions(50).iter().any(|s| s.id == done.id && s.resumable));
+        assert!(matches!(c.continue_job(&done.id, "x", None), Err(ContinueError::Conflict(m)) if m.contains("device")));
+    }
+
+    #[test]
+    fn a_session_item_has_the_documented_shape() {
+        let c = coord();
+        let (dev, conn) = one_device(&c);
+        let mut spec = agent_spec("claude", "write HELLO.md");
+        spec.group = Some("g1".into());
+        let first = finished_agent(&c, &dev, conn, spec, JobState::Succeeded);
+        let list = c.sessions(50);
+        let mut v = serde_json::to_value(&list).unwrap();
+        // Times and ids vary per run; pin them to compare the rest literally.
+        let item = &mut v[0];
+        assert_eq!(item["id"], first.id.as_str());
+        item["id"] = "ROOT".into();
+        item["jobs"] = serde_json::json!(["ROOT"]);
+        item["started_at"] = "T0".into();
+        item["updated_at"] = "T1".into();
+        println!("{}", serde_json::to_string(&v[0]).unwrap());
+        assert_eq!(
+            v[0],
+            serde_json::json!({
+                "id": "ROOT", "title": "write HELLO.md", "agent": "claude", "device_id": "desktop", "device_name": "desktop",
+                "state": "succeeded", "jobs": ["ROOT"], "started_at": "T0", "updated_at": "T1",
+                "summary": { "text": "Created HELLO.md and updated README.", "turns": 6, "cost_usd": list[0].summary.as_ref().unwrap().cost_usd },
+                "resumable": true, "group": "g1"
+            })
+        );
     }
 }

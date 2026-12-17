@@ -8,6 +8,7 @@ pub mod discovery;
 pub mod monitor;
 pub mod scheduler;
 pub mod schedules;
+pub mod sessions;
 pub mod state;
 
 use std::net::SocketAddr;
