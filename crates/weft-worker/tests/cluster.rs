@@ -599,8 +599,8 @@ async fn a_pty_job_sees_a_terminal() {
     let cfg = k.device("laptop", 4000);
     let _w = k.start(cfg).await;
 
+    // Without a terminal its stdin is empty, so it ends by itself.
     let plain = k.c.submit(probe(false)).unwrap();
-    k.state(&plain.id, JobState::Running, 20).await;
     let job = k.c.submit(probe(true)).unwrap();
     k.state(&job.id, JobState::Running, 20).await;
     wait("the probe's first line", 20, || k.output(&job.id).contains("stdout_tty=")).await;
@@ -610,7 +610,6 @@ async fn a_pty_job_sees_a_terminal() {
     assert_eq!(k.finished(&job.id, 20).await.state, JobState::Succeeded);
 
     k.c.job_input(&plain.id, "x".into()).unwrap_err();
-    k.c.cancel(&plain.id).unwrap();
     k.finished(&plain.id, 20).await;
     let out = k.output(&plain.id);
     assert!(out.contains("stdin_tty=false stdout_tty=false"), "{out}");
