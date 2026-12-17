@@ -19,13 +19,12 @@
     "types": [
       "vite/client"
     ],
-    "baseUrl": ".",
     "paths": {
       "@shared/*": [
         "../../shared/*"
       ],
       "@/*": [
-        "src/*"
+        "./src/*"
       ]
     }
   },
