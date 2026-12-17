@@ -71,6 +71,8 @@ export interface JobSpec {
   group?: string;
   /** The job that started this one. */
   parent?: string;
+  /** Set when the job runs in a terminal you can type into. */
+  pty?: { cols: number; rows: number };
 }
 
 export interface Activity { now: string; tool?: string; turns: number; tokens: number; cost_usd?: number; done: boolean; at_ms: number }

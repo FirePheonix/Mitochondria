@@ -35,6 +35,10 @@ enum Cmd {
         #[arg(long, default_value_t = 0)]
         tick_ms: u64,
     },
+    /// Report whether stdin and stdout are terminals, then echo each line
+    /// typed ("got:LINE") until "quit" (a test helper for terminal jobs).
+    #[command(hide = true)]
+    TtyProbe,
     /// Print what this device would report, then exit.
     Info {
         #[command(flatten)]
@@ -322,6 +326,10 @@ async fn main() -> anyhow::Result<()> {
     match cli.cmd {
         Some(Cmd::Stress { mb, secs, ramp_secs, busy, tick_ms }) => {
             weft_worker::stress::run(mb, secs, ramp_secs, busy, tick_ms);
+            Ok(())
+        }
+        Some(Cmd::TtyProbe) => {
+            weft_worker::stress::tty_probe();
             Ok(())
         }
         Some(Cmd::LinuxBox { cmd }) => box_command(cmd),

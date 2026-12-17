@@ -4,12 +4,13 @@ import { FlatList, Pressable, Text, View, useWindowDimensions, type NativeScroll
 import { useStore } from "../../store";
 import { useTheme } from "../../theme";
 import { jobLabel } from "../../shared";
+import { TerminalInput } from "../../terminalInput";
 import { TerminalView, TranscriptView, useThreadLog } from "../../transcript";
 
 /** One thread's full-screen page. Logs load for the page on screen and its neighbours. */
 function Page({ id, near, width }: { id: string; near: boolean; width: number }) {
   const t = useTheme();
-  const { jobs, deviceName } = useStore();
+  const { jobs, deviceName, api } = useStore();
   const job = jobs.find((j) => j.id === id);
   const { log } = useThreadLog(id, near);
   const [tab, setTab] = useState<"transcript" | "terminal" | null>(null);
@@ -29,6 +30,7 @@ function Page({ id, near, width }: { id: string; near: boolean; width: number })
         )) : null}
       </View>
       {effective === "transcript" && log?.A ? <TranscriptView log={log} job={job} /> : <TerminalView log={log} />}
+      {job.spec.pty && api && effective === "terminal" ? <TerminalInput api={api} jobId={job.id} disabled={job.state !== "running"} /> : null}
     </View>
   );
 }

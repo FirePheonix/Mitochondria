@@ -387,11 +387,14 @@ async function showLoom() {
   if (S.loom || S.loomLoading) return;
   S.loomLoading = true;
   try {
-    const { mountLoom } = await import("./shared/loom.js");
+    const [{ mountLoom }, { mountTerminal }] = await Promise.all([import("./shared/loom.js"), import("./shared/terminal.js")]);
     if (S.view !== "loom") return;
     c.innerHTML = "";
     c.classList.add("flush");
-    S.loom = mountLoom(c, { getJson: (path) => api("GET", path) });
+    const getJson = (path) => api("GET", path);
+    const postJson = (path, body) => api("POST", path, body);
+    // No WebSocket here: Loom and the terminal poll through `api`.
+    S.loom = mountLoom(c, { getJson, mountTerminal: (el, job) => mountTerminal(el, { jobId: job.id, io: { getJson, postJson } }) });
   } catch (e) { fail(e); } finally { S.loomLoading = false; }
 }
 function hideLoom() {

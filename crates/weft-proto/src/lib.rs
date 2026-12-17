@@ -307,6 +307,17 @@ pub struct JobSpec {
     /// The job that spawned this one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<JobId>,
+    /// Run in a pseudo-terminal of this size, so full-screen programs work
+    /// and input can be sent to the job.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pty: Option<PtySize>,
+}
+
+/// The size of a job's terminal, in character cells.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PtySize {
+    pub cols: u16,
+    pub rows: u16,
 }
 
 fn default_retries() -> u32 {
@@ -333,6 +344,7 @@ impl JobSpec {
             max_retries: default_retries(),
             group: None,
             parent: None,
+            pty: None,
         }
     }
 
@@ -733,6 +745,10 @@ pub enum CoordMsg {
     /// Change this device's sharing limits (from another of the owner's
     /// devices). Workers that predate it ignore it.
     SetShare { share: Share },
+    /// Keystrokes for a job running in a terminal.
+    JobInput { job_id: JobId, data: String },
+    /// The terminal's window changed size.
+    JobResize { job_id: JobId, cols: u16, rows: u16 },
 }
 
 /// One running job's memory use, reported in telemetry.
