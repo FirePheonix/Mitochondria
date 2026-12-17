@@ -49,7 +49,7 @@ class WeftWorkerService : Service() {
 
     fun isEnabled(ctx: Context) = prefs(ctx).getBoolean("enabled", false)
 
-    fun start(ctx: Context, coordinator: String, token: String, name: String, minBattery: Double, onlyCharging: Boolean) {
+    fun start(ctx: Context, coordinator: String, token: String, name: String, minBattery: Double, onlyCharging: Boolean, shareMemMb: Double, remoteShare: Boolean) {
       prefs(ctx).edit()
         .putBoolean("enabled", true)
         .putString("coordinator", coordinator)
@@ -57,6 +57,8 @@ class WeftWorkerService : Service() {
         .putString("name", name)
         .putFloat("minBattery", minBattery.toFloat())
         .putBoolean("onlyCharging", onlyCharging)
+        .putFloat("shareMemMb", shareMemMb.toFloat())
+        .putBoolean("remoteShare", remoteShare)
         .apply()
       val intent = Intent(ctx, WeftWorkerService::class.java)
       if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(intent) else ctx.startService(intent)
@@ -177,6 +179,10 @@ class WeftWorkerService : Service() {
         "--no-docker",
       )
       if (p.getBoolean("onlyCharging", false)) cmd += "--only-charging"
+      // -1 passes nothing, so the worker keeps the limit it saved (one set from another device, say).
+      val shareMem = p.getFloat("shareMemMb", -1f)
+      if (shareMem > 0f) cmd += listOf("--share-mem", "${shareMem.toLong()}M") else if (shareMem == 0f) cmd += listOf("--share-mem", "0")
+      if (!p.getBoolean("remoteShare", true)) cmd += "--no-remote-share"
       cmd += LinuxBox.workerFlags(this)
 
       state = "starting"

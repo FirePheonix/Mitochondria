@@ -144,9 +144,13 @@ struct RunArgs {
     #[arg(long)]
     no_docker: bool,
     /// Most memory Weft's jobs may use together, e.g. 6G or 1500M (default:
-    /// everything above the reserve).
-    #[arg(long, value_parser = parse_size_mb)]
+    /// everything above the reserve). `0` means no limit, and also ignores
+    /// limits saved from an earlier change made from another device.
+    #[arg(long, value_parser = parse_share_mem)]
     share_mem: Option<u64>,
+    /// Don't let other devices change the sharing limits.
+    #[arg(long)]
+    no_remote_share: bool,
     /// Most CPU cores Weft's jobs may reserve.
     #[arg(long)]
     share_cpus: Option<f32>,
@@ -201,6 +205,10 @@ fn parse_size_mb(s: &str) -> Result<u64, String> {
     Ok((v * mult).round() as u64)
 }
 
+fn parse_share_mem(s: &str) -> Result<u64, String> {
+    if matches!(s.trim(), "0" | "none") { Ok(0) } else { parse_size_mb(s) }
+}
+
 fn parse_platform(s: &str) -> Result<Platform, String> {
     Platform::parse(s).ok_or_else(|| format!("unknown platform {s}"))
 }
@@ -229,7 +237,9 @@ fn config(a: RunArgs) -> anyhow::Result<WorkerConfig> {
     c.agents = a.agents;
     c.docker = !a.no_docker;
     c.sim = Simulation { mem_mb: a.sim_mem_mb, cpus: a.sim_cpus, battery: a.sim_battery, platform: a.sim_platform };
-    c.sharing = weft_worker::Sharing { mem_mb: a.share_mem, cpus: a.share_cpus, disk_mb: a.share_disk, paused: false };
+    c.remote_share = !a.no_remote_share;
+    c.sharing_pinned = a.share_mem.is_some() || a.share_cpus.is_some() || a.share_disk.is_some();
+    c.sharing = weft_worker::Sharing { mem_mb: a.share_mem.filter(|m| *m > 0), cpus: a.share_cpus, disk_mb: a.share_disk, paused: false };
     c.keep_workspaces = std::time::Duration::from_secs_f64(a.keep_workspaces_hours.max(0.0) * 3600.0);
     Ok(c)
 }
@@ -371,6 +381,8 @@ mod tests {
         assert_eq!(super::parse_size_mb("1500M"), Ok(1500));
         assert_eq!(super::parse_size_mb("800"), Ok(800));
         assert!(super::parse_size_mb("lots").is_err());
+        assert_eq!(super::parse_share_mem("0"), Ok(0));
+        assert_eq!(super::parse_share_mem("2G"), Ok(2048));
     }
 
     #[test]

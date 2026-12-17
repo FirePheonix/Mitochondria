@@ -6,17 +6,21 @@ import { WeftWorker, type BoxState, type WorkerStatus } from "../../../modules/w
 import { useStore } from "../../store";
 import { dur, gb, mono, useTheme } from "../../theme";
 import { StorageCard } from "../../storage-card";
-import { Button, Dot, KV } from "../../ui";
+import { Button, Dot, KV, MemoryBar } from "../../ui";
 
 const SETTINGS = "weft-share-settings";
 const BATTERY_STEPS = [20, 30, 50] as const;
 
-interface Settings { minBattery: number; onlyCharging: boolean }
+// Memory Weft may use on this phone, in MB; 0 is no limit.
+const MEM_STEPS: [string, number][] = [["512 MB", 512], ["1 GB", 1024], ["2 GB", 2048], ["3 GB", 3072], ["No limit", 0]];
+
+/** shareMemMb: undefined until the owner picks one here (then the worker keeps what it saved). */
+interface Settings { minBattery: number; onlyCharging: boolean; shareMemMb?: number; remoteShare: boolean }
 
 export default function ThisPhone() {
   const t = useTheme();
-  const { session, devices, signOut } = useStore();
-  const [settings, setSettings] = useState<Settings>({ minBattery: 30, onlyCharging: false });
+  const { session, devices, jobs, signOut } = useStore();
+  const [settings, setSettings] = useState<Settings>({ minBattery: 30, onlyCharging: false, remoteShare: true });
   const [enabled, setEnabled] = useState(() => WeftWorker?.isEnabled() ?? false);
   const [status, setStatus] = useState<WorkerStatus | null>(() => WeftWorker?.status() ?? null);
   const [checks, setChecks] = useState({ notifications: true, battery: true });
@@ -34,6 +38,8 @@ export default function ThisPhone() {
         setSettings((cur) => ({
           minBattery: typeof s.minBattery === "number" ? s.minBattery : cur.minBattery,
           onlyCharging: typeof s.onlyCharging === "boolean" ? s.onlyCharging : cur.onlyCharging,
+          shareMemMb: typeof s.shareMemMb === "number" ? s.shareMemMb : cur.shareMemMb,
+          remoteShare: typeof s.remoteShare === "boolean" ? s.remoteShare : cur.remoteShare,
         }));
       } catch { /* unreadable: keep the defaults */ }
     }).catch(() => {});
@@ -69,7 +75,7 @@ export default function ThisPhone() {
   const name = WeftWorker?.deviceName() ?? "This phone";
   const start = (s: Settings) => {
     if (!WeftWorker || !session?.workerToken) return;
-    WeftWorker.start(session.url, session.workerToken, name, s.minBattery, s.onlyCharging);
+    WeftWorker.start(session.url, session.workerToken, name, s.minBattery, s.onlyCharging, s.shareMemMb ?? -1, s.remoteShare);
   };
   const toggle = (on: boolean) => {
     if (!WeftWorker) return;
@@ -89,6 +95,10 @@ export default function ThisPhone() {
   };
 
   const me = devices.find((d) => d.info.platform === "android" && d.info.name === name);
+  // The limit the worker applies now (another device may have changed it), else the one picked here.
+  const liveMem = me?.online ? (me.resources.share?.mem_mb ?? 0) : undefined;
+  const shownMem = liveMem ?? settings.shareMemMb ?? 0;
+  const mine = jobs.filter((j) => me?.running_jobs.includes(j.id));
   const card = { backgroundColor: t.panel, borderColor: t.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, padding: 16 } as const;
   const label = { color: t.muted, fontSize: 12, fontWeight: "600" as const, marginBottom: 8 };
 
@@ -164,6 +174,36 @@ export default function ThisPhone() {
           </View>
           <Switch value={settings.onlyCharging} onValueChange={(v) => change({ ...settings, onlyCharging: v })} />
         </View>
+      </View>
+
+      <View style={card}>
+        <Text style={label}>Memory for Weft</Text>
+        <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19, marginBottom: 10 }}>
+          Most memory Weft&apos;s jobs may use together. Lowering it never stops a job that is already running.
+        </Text>
+        <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
+          {MEM_STEPS.map(([title, mb]) => (
+            <Pressable
+              key={mb}
+              onPress={() => change({ ...settings, shareMemMb: mb })}
+              style={{ paddingHorizontal: 14, height: 40, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: shownMem === mb ? t.primaryBg : t.btnBg }}
+            >
+              <Text style={{ color: shownMem === mb ? t.primaryText : t.text, fontWeight: "600" }}>{title}</Text>
+            </Pressable>
+          ))}
+        </View>
+        <View style={{ flexDirection: "row", alignItems: "center", marginTop: 16 }}>
+          <View style={{ flex: 1 }}>
+            <Text style={{ color: t.text, fontSize: 15 }}>Let my other devices change this</Text>
+            <Text style={{ color: t.muted, fontSize: 13 }}>Your computer can then set this limit for you.</Text>
+          </View>
+          <Switch value={settings.remoteShare} onValueChange={(v) => change({ ...settings, remoteShare: v })} />
+        </View>
+        {enabled && me?.online ? (
+          <View style={{ marginTop: 16 }}>
+            <MemoryBar d={me} jobs={mine} />
+          </View>
+        ) : null}
       </View>
 
       {!checks.notifications || !checks.battery ? (

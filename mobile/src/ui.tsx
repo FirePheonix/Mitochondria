@@ -3,6 +3,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
 import { useTheme } from "./theme";
+import { jobLabel, jobLine, segments, summary, type SegKind } from "./memory";
 import type { DeviceView, Job } from "./types";
 
 /** The current time, refreshed every `intervalMs`, so render stays pure. */
@@ -63,6 +64,39 @@ export function MemBar({ d, style }: { d: DeviceView; style?: ViewStyle }) {
     <View style={[s.bar, { backgroundColor: t.track }, style]}>
       <View style={{ width: `${(used / total) * 100}%`, backgroundColor: t.used }} />
       <View style={{ width: `${(resv / total) * 100}%`, backgroundColor: t.accent }} />
+    </View>
+  );
+}
+
+/** Where a device's memory goes: other apps, Weft, each job, what is free for Weft, what is kept back. */
+export function MemoryBar({ d, jobs }: { d: DeviceView; jobs: Job[] }) {
+  const t = useTheme();
+  const segs = segments(d, jobs);
+  const total = Math.max(d.resources.mem_total_mb, 1);
+  const color: Record<SegKind, string> = { other: t.used, weft: t.violet, job: t.accent, free: t.accentSoft, reserve: t.track };
+  const live = jobs.filter((j) => typeof j.mem_now_mb === "number");
+  return (
+    <View style={{ gap: 8 }}>
+      <View style={[s.bar, { backgroundColor: t.track, height: 12 }, segs.over ? { borderWidth: 1, borderColor: t.amber } : null]}>
+        {segs.items.filter((x) => x.mb > 0).map((x, i) => (
+          <View key={i} style={{ width: `${(x.mb / total) * 100}%`, backgroundColor: color[x.kind], marginRight: 1 }} />
+        ))}
+      </View>
+      <View style={{ flexDirection: "row", flexWrap: "wrap", columnGap: 12, rowGap: 4 }}>
+        {segs.items.filter((x) => x.mb > 0 || x.kind === "free").map((x, i) => (
+          <View key={i} style={{ flexDirection: "row", alignItems: "center", gap: 5 }}>
+            <View style={{ width: 8, height: 8, borderRadius: 2, backgroundColor: color[x.kind] }} />
+            <Text style={{ color: t.muted, fontSize: 12 }}>{x.label} {Math.round(x.mb)} MB</Text>
+          </View>
+        ))}
+      </View>
+      <Text style={{ color: segs.over ? t.amber : t.muted, fontSize: 12.5 }}>{summary(d, segs)}</Text>
+      {live.map((j) => (
+        <View key={j.id} style={{ flexDirection: "row", justifyContent: "space-between", gap: 10 }}>
+          <Text style={{ color: t.text, fontSize: 13, fontWeight: "600" }} numberOfLines={1}>{jobLabel(j)}</Text>
+          <Text style={{ color: t.muted, fontSize: 12.5 }}>{jobLine(j)}</Text>
+        </View>
+      ))}
     </View>
   );
 }

@@ -80,7 +80,7 @@ async fn duplicate_and_out_of_order_messages_leave_state_consistent() {
     dev.send(&WorkerMsg::JobOutput { job_id: job.id.clone(), chunk: chunk(1, "after exit\n") }).await;
     dev.send(&WorkerMsg::JobPaused { job_id: job.id.clone(), paused: true }).await;
     // A barrier: once this telemetry is visible everything before it was handled.
-    dev.send(&WorkerMsg::Telemetry { resources: raw_resources(4000), running_jobs: vec![guard.id.clone()] }).await;
+    dev.send(&WorkerMsg::Telemetry { resources: raw_resources(4000), running_jobs: vec![guard.id.clone()], jobs_mem: vec![] }).await;
     k.finished(&job.id, 10).await;
     tokio::time::sleep(Duration::from_millis(400)).await;
 
@@ -128,7 +128,7 @@ async fn garbage_frames_and_absurd_telemetry_do_not_hurt_the_coordinator() {
         Resources { battery: Some(Battery { percent: -50.0, charging: false }), accepting: false, ..raw_resources(0) },
     ];
     for r in weird {
-        dev.send(&WorkerMsg::Telemetry { resources: r, running_jobs: vec!["x".into(); 1000] }).await;
+        dev.send(&WorkerMsg::Telemetry { resources: r, running_jobs: vec!["x".into(); 1000], jobs_mem: vec![] }).await;
         // Work gets submitted and listed while the numbers are absurd.
         let j = k.c.submit(pinned("dev-raw")).unwrap();
         tokio::time::sleep(Duration::from_millis(150)).await;
@@ -136,7 +136,7 @@ async fn garbage_frames_and_absurd_telemetry_do_not_hurt_the_coordinator() {
         healthy(&k).await;
     }
     // The connection survived all of it and still works.
-    dev.send(&WorkerMsg::Telemetry { resources: raw_resources(4000), running_jobs: vec![] }).await;
+    dev.send(&WorkerMsg::Telemetry { resources: raw_resources(4000), running_jobs: vec![], jobs_mem: vec![] }).await;
     let job = k.c.submit(pinned("dev-raw")).unwrap();
     // (StartJobs for the jobs cancelled above may still be queued ahead of it.)
     let mut got = false;
@@ -159,7 +159,7 @@ async fn cluster_summary_survives_huge_reported_totals() {
     let mut a = RawDev::join(&k.url, TOKEN, "dev-a", 4000, vec![]).await.unwrap();
     let mut b = RawDev::join(&k.url, TOKEN, "dev-b", 4000, vec![]).await.unwrap();
     for d in [&mut a, &mut b] {
-        d.send(&WorkerMsg::Telemetry { resources: huge.clone(), running_jobs: vec![] }).await;
+        d.send(&WorkerMsg::Telemetry { resources: huge.clone(), running_jobs: vec![], jobs_mem: vec![] }).await;
     }
     let c = k.c.clone();
     wait("huge telemetry applied", 5, || c.device("dev-b").is_some_and(|d| d.resources.mem_total_mb == u64::MAX)).await;
@@ -203,7 +203,7 @@ async fn a_superseded_connection_is_ignored() {
     for m in [
         WorkerMsg::JobExited { job_id: job.id.clone(), outcome: exited(ExitReason::Exited, Some(1)) },
         WorkerMsg::JobOutput { job_id: job.id.clone(), chunk: chunk(0, "from the ghost\n") },
-        WorkerMsg::Telemetry { resources: raw_resources(1), running_jobs: vec![] },
+        WorkerMsg::Telemetry { resources: raw_resources(1), running_jobs: vec![], jobs_mem: vec![] },
     ] {
         old.send(&m).await;
     }

@@ -598,6 +598,7 @@ mod tests {
             pending_reason: None,
             changes: None,
             activity: None,
+            mem_now_mb: None,
         };
         let v = render(&job, None, agent_out::FIXTURE, 10_000);
         assert_eq!(v["output"], "Created HELLO.md and updated README.");

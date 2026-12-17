@@ -312,6 +312,47 @@ function jobRow(j) {
     </div></div>`;
 }
 
+// ---------- memory: where it goes, and who may change it ----------
+const MB = window.WeftMemoryBar;
+function memorySection(d) {
+  if (!MB || !d.online) return "";
+  const jobs = d.running_jobs.map((id) => S.jobs.get(id)).filter(Boolean);
+  const segs = MB.segments(d, jobs);
+  // The signature makes the detail re-render when the numbers move.
+  const sig = segs.map((x) => Math.round(x.mb)).join(",") + (segs.over ? "!" : "");
+  const lines = jobs.filter((j) => j.mem_now_mb != null).map((j) => `<div class="mb-job"><b>${esc(MB.jobLabel(j))}</b><span>${esc(MB.jobLine(j))}</span></div>`).join("");
+  const max = Math.max(512, d.resources.mem_total_mb);
+  const cur = d.resources.share?.mem_mb;
+  const v = cur ?? max;
+  const slider = d.info.remote_share === false
+    ? `<div class="mb-note">This device doesn't allow changes from other devices.</div>`
+    : `<div class="d-label" style="margin-top:14px"><span>Memory for Weft</span><span id="mb-val">${cur == null ? "No limit" : gb(cur)} of ${gb(max)}</span></div>
+       <input type="range" id="mb-slider" data-remote-mem="${esc(d.info.device_id)}" min="512" max="${max}" step="256" value="${v}" style="width:100%">
+       <div class="mb-note">Running work is never stopped by lowering this; new work waits.</div>`;
+  return `<div class="d-sec"><div class="d-label"><span>Where memory goes</span><span></span></div>
+    <div data-mbar="${esc(d.info.device_id)}" data-sig="${sig}"></div>${lines}${slider}</div>`;
+}
+function paintBars() {
+  document.querySelectorAll("[data-mbar]").forEach((el) => {
+    const d = S.devices.get(el.dataset.mbar);
+    if (!d || !MB) return;
+    MB.renderMemoryBar(el, MB.segments(d, d.running_jobs.map((id) => S.jobs.get(id)).filter(Boolean)), { device: d });
+  });
+  const r = $("#mb-slider");
+  if (r) {
+    const max = Number(r.max);
+    r.oninput = () => { $("#mb-val").textContent = `${Number(r.value) >= max ? "No limit" : gb(r.value)} of ${gb(max)}`; };
+    r.onchange = async () => {
+      const d = S.devices.get(r.dataset.remoteMem);
+      const v = Number(r.value);
+      try {
+        await api(`/api/devices/${encodeURIComponent(r.dataset.remoteMem)}/share`, { method: "PUT", body: JSON.stringify({ ...(d?.resources.share || {}), mem_mb: v >= max ? null : v }) });
+        toast("Memory limit sent");
+      } catch (err) { if (err.message !== "unauthorized") toast(err.message); }
+    };
+  }
+}
+
 let lastDetail = "";
 function renderDetail() {
   const el = $("#detail");
@@ -320,11 +361,14 @@ function renderDetail() {
   if (html == null) { S.sel = null; el.hidden = true; return; }
   el.hidden = false;
   if (html === lastDetail) return;
+  // Don't rebuild the panel under a slider that is being dragged.
+  if (document.activeElement?.id === "mb-slider") return;
   const term = $("#term");
   const keep = term ? { top: term.scrollTop, stick: term.scrollHeight - term.scrollTop - term.clientHeight < 24 } : null;
   el.innerHTML = html;
   lastDetail = html;
   if (S.sel.kind === "job") fillTerm(S.sel.id, keep);
+  paintBars();
 }
 
 function deviceDetail(d) {
@@ -345,10 +389,11 @@ function deviceDetail(d) {
     <div class="d-sec"><div class="d-label"><span>Memory</span><span>${gb(r.mem_available_mb)} free of ${gb(r.mem_total_mb)}</span></div>
       <div class="bar"><i style="width:${pct(used)}%;background:color-mix(in srgb,var(--text) 28%,transparent)"></i><i style="width:${pct(resv)}%;background:var(--accent)"></i></div>
       <div class="legend"><span><b style="background:color-mix(in srgb,var(--text) 28%,transparent)"></b>In use ${gb(used)}</span><span><b style="background:var(--accent)"></b>Reserved by jobs ${gb(d.reserved_mb)}</span><span><b style="background:var(--track)"></b>Schedulable ${gb(d.schedulable_mb)}</span></div></div>
+    ${memorySection(d)}
     <div class="d-sec"><div class="d-label"><span>CPU</span><span>${Math.round(r.cpu_usage)}% of ${esc(r.cpu_cores)} cores</span></div>
       <svg class="graph" viewBox="0 0 300 70" preserveAspectRatio="none"><line class="grid" x1="0" x2="300" y1="35" y2="35"/><path class="spark-fill" d="${cf}"/><path class="spark-line" d="${cl}"/></svg></div>
     ${d.info.agents.length ? `<div class="d-sec"><div class="d-label"><span>Agents</span><span>${d.info.agents.length}</span></div><div class="chips">${d.info.agents.map((a) => `<span class="chip" title="${esc(a.path)}"><i></i>${esc(a.kind)}</span>`).join("")}</div></div>` : ""}
-    ${jobs.length ? `<div class="d-sec"><div class="d-label"><span>Running here</span><span>${jobs.length}</span></div>${jobs.map((j) => `<div class="row" data-job="${esc(j.id)}" style="padding:0;height:34px"><span class="st blue spin">${icon("loader")}</span><div class="r-main"><span class="r-name">${esc(jobTitle(j))}</span></div><div class="r-meta">${gb(j.spec.resources.mem_mb)}</div></div>`).join("")}</div>` : ""}
+    ${jobs.length ? `<div class="d-sec"><div class="d-label"><span>Running here</span><span>${jobs.length}</span></div>${jobs.map((j) => `<div class="row" data-job="${esc(j.id)}" style="padding:0;height:34px"><span class="st blue spin">${icon("loader")}</span><div class="r-main"><span class="r-name">${esc(jobTitle(j))}</span></div><div class="r-meta">${j.mem_now_mb != null && MB ? esc(MB.jobLine(j)) : gb(j.spec.resources.mem_mb)}</div></div>`).join("")}</div>` : ""}
     <div class="d-sec"><div class="d-label"><span>Details</span></div><div class="kv">
       <div>OS</div><div>${esc(d.info.os_version || "–")}</div>
       <div>Kept free</div><div>${gb(d.info.reserve_mb)} for the device itself</div>
@@ -388,6 +433,7 @@ function jobDetail(j) {
       <div>Job id</div><div class="mono">${esc(j.id)}</div>
       <div>Device</div><div>${esc(deviceName(j.device_id))}</div>
       <div>Reserved</div><div>${gb(j.spec.resources.mem_mb)}, ${esc(j.spec.resources.cpu)} cpu</div>
+      ${j.mem_now_mb != null ? `<div>Memory now</div><div>${gb(j.mem_now_mb)}</div>` : ""}
       <div>Peak memory</div><div>${j.peak_mem_mb != null ? gb(j.peak_mem_mb) : "–"}</div>
       <div>Exit code</div><div>${esc(j.exit_code ?? "–")}</div>
       <div>Duration</div><div>${live}</div>

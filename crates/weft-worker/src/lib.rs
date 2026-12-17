@@ -29,7 +29,7 @@ use tokio_tungstenite::tungstenite::Message;
 use tracing::{info, warn};
 use serde::{Deserialize, Serialize};
 use weft_proto::{
-    AgentInfo, BackendKind, CoordMsg, DeviceInfo, JobId, PROTOCOL_VERSION, Resources, Share, WorkerMsg, WorkspaceSpec, agents,
+    AgentInfo, BackendKind, CoordMsg, DeviceInfo, JobId, JobMem, PROTOCOL_VERSION, Resources, Share, WorkerMsg, WorkspaceSpec, agents,
 };
 
 use crate::exec::{ExecCtx, JobCtl, Stop};
@@ -62,6 +62,11 @@ pub struct WorkerConfig {
     pub sharing: Sharing,
     /// How long a finished job's workspace is kept before it is removed.
     pub keep_workspaces: Duration,
+    /// Let other devices change the sharing limits (`SetShare`).
+    pub remote_share: bool,
+    /// The sharing limits above came from the command line or the app, so a
+    /// limit saved from an earlier remote change must not override them.
+    pub sharing_pinned: bool,
 }
 
 /// The owner's sharing settings (the sliders in the desktop and phone apps).
@@ -125,6 +130,8 @@ impl WorkerConfig {
             linux_box: None,
             sharing: Sharing::default(),
             keep_workspaces: Duration::from_secs(24 * 3600),
+            remote_share: true,
+            sharing_pinned: false,
         }
     }
 }
@@ -161,6 +168,9 @@ struct Slot {
     reserved_mb: u64,
     /// Runs inside the Linux box.
     in_box: bool,
+    /// Running when the share was lowered below what it uses: it may finish.
+    /// Lowering a limit only keeps new work away; it never kills a job.
+    grandfathered: bool,
 }
 
 impl Slot {
@@ -351,6 +361,7 @@ async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Contr
         max_concurrent_jobs: cfg.max_jobs.max(1),
         reserve_mb: cfg.reserve_mb.unwrap_or_else(|| platform::default_reserve_mb(platform, first.mem_total_mb)),
         worker_version: env!("CARGO_PKG_VERSION").into(),
+        remote_share: cfg.remote_share,
     };
     info!(
         name = %info.name, id = %info.device_id, platform = platform.as_str(),
@@ -372,6 +383,12 @@ async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Contr
         }
     });
 
+    if !cfg.sharing_pinned
+        && let Some(saved) = load_share(&cfg.data_dir)
+    {
+        info!(?saved, "using the sharing limits saved from last time");
+        cfg.sharing = Sharing { paused: cfg.sharing.paused, ..saved };
+    }
     platform::acquire_wake_lock();
     platform::set_total_memory_cap(cfg.sharing.mem_mb.map(platform::kernel_cap_mb));
     let (out_tx, out_rx) = mpsc::unbounded_channel();
@@ -492,6 +509,19 @@ impl Worker {
                 platform::set_total_memory_cap(sharing.mem_mb.map(platform::kernel_cap_mb));
             }
             info!(?sharing, "sharing settings changed");
+            let lowered = match (self.cfg.sharing.mem_mb, sharing.mem_mb) {
+                (_, None) => false,
+                (None, Some(_)) => true,
+                (Some(old), Some(new)) => new < old,
+            };
+            if lowered {
+                for s in self.jobs.values_mut() {
+                    s.grandfathered = true;
+                }
+            }
+            if let Err(e) = save_share(&self.cfg.data_dir, &sharing) {
+                warn!(error = %e, "could not save the sharing limits");
+            }
             self.cfg.sharing = sharing;
             self.last_sweep = None;
         }
@@ -513,6 +543,7 @@ impl Worker {
     fn resources(&mut self) -> Resources {
         let jobs_mem = self.jobs_mem_mb();
         let mut r = self.probe.resources(jobs_mem, &self.cfg.policy);
+        r.weft_mem_mb = self.procs.borrow().process_mem_mb(std::process::id());
         let s = &self.cfg.sharing;
         r.share = Share { mem_mb: s.mem_mb, cpus: s.cpus, disk_mb: s.disk_mb, disk_used_mb: self.disk_used_mb.load(Ordering::Relaxed) };
         if s.paused && r.accepting {
@@ -581,16 +612,21 @@ impl Worker {
     fn enforce_memory_share(&mut self) {
         let Some(share) = self.cfg.sharing.mem_mb else { return };
         let snap = self.procs.borrow().clone();
-        let usage: Vec<(JobId, u64, u64)> = self
+        let usage: Vec<(JobId, u64, u64, bool)> = self
             .jobs
             .iter()
             .filter(|(_, s)| !s.stopping)
-            .filter_map(|(id, s)| s.pid.map(|pid| (id.clone(), snap.tree_mem_mb(pid), s.reserved_mb)))
+            .filter_map(|(id, s)| s.pid.map(|pid| (id.clone(), snap.tree_mem_mb(pid), s.reserved_mb, s.grandfathered)))
             .collect();
         let total: u64 = usage.iter().map(|u| u.1).sum();
         if total <= share {
+            // Back within the limit: jobs that stayed through a lowering are held to it again.
+            for s in self.jobs.values_mut() {
+                s.grandfathered = false;
+            }
             return;
         }
+        let usage: Vec<(JobId, u64, u64)> = usage.into_iter().filter(|u| !u.3).map(|u| (u.0, u.1, u.2)).collect();
         let Some((victim, used, reserved)) =
             usage.into_iter().max_by_key(|(_, used, reserved)| (used.saturating_sub(*reserved), *used))
         else {
@@ -629,6 +665,15 @@ impl Worker {
         for slot in self.jobs.values_mut() {
             slot.stop(Stop::Cancel);
         }
+    }
+
+    /// Each running job's memory (by member pids), for telemetry.
+    fn jobs_mem(&self) -> Vec<JobMem> {
+        let snap = self.procs.borrow();
+        self.jobs
+            .iter()
+            .filter_map(|(id, s)| s.pid.map(|pid| JobMem { job_id: id.clone(), mem_mb: snap.tree_mem_mb(pid) }))
+            .collect()
     }
 
     fn jobs_mem_mb(&self) -> u64 {
@@ -699,7 +744,7 @@ impl Worker {
                 _ = tick.tick() => {
                     self.housekeeping();
                     let resources = self.resources();
-                    let m = WorkerMsg::Telemetry { resources, running_jobs: self.jobs.keys().cloned().collect() };
+                    let m = self.telemetry(resources);
                     if sink.send(text(&m)).await.is_err() { return Ok(SessionEnd::Lost); }
                 }
                 Some(m) = self.out_rx.recv() => {
@@ -744,7 +789,7 @@ impl Worker {
                         }
                         // Let the coordinator see the new limits right away.
                         let resources = self.resources();
-                        let m = WorkerMsg::Telemetry { resources, running_jobs: self.jobs.keys().cloned().collect() };
+                        let m = self.telemetry(resources);
                         if sink.send(text(&m)).await.is_err() { return Ok(SessionEnd::Lost); }
                     }
                     Some(Control::Shutdown) => {
@@ -757,8 +802,23 @@ impl Worker {
         }
     }
 
+    fn telemetry(&self, resources: Resources) -> WorkerMsg {
+        WorkerMsg::Telemetry { resources, running_jobs: self.jobs.keys().cloned().collect(), jobs_mem: self.jobs_mem() }
+    }
+
     fn handle(&mut self, m: CoordMsg) -> Option<WorkerMsg> {
         match m {
+            CoordMsg::SetShare { share } => {
+                if !self.cfg.remote_share {
+                    warn!("ignored a sharing change from another device (not allowed here)");
+                    return None;
+                }
+                let sharing = Sharing { mem_mb: share.mem_mb, cpus: share.cpus, disk_mb: share.disk_mb, paused: self.cfg.sharing.paused };
+                self.reconfigure(Settings { sharing: Some(sharing), ..Default::default() });
+                // Let the coordinator see the new limits right away.
+                let resources = self.resources();
+                Some(self.telemetry(resources))
+            }
             CoordMsg::StartJob { job_id, attempt, spec } => {
                 if let Some(reason) = self.refuse(&job_id, &spec) {
                     return Some(WorkerMsg::JobRejected { job_id, reason });
@@ -767,7 +827,7 @@ impl Worker {
                 let (ctl_tx, ctl_rx) = mpsc::unbounded_channel();
                 self.jobs.insert(
                     job_id.clone(),
-                    Slot { ctl: ctl_tx, stopping: false, paused: false, pid: None, reserved_mb: spec.resources.mem_mb, in_box: spec.backend == BackendKind::LinuxBox },
+                    Slot { ctl: ctl_tx, stopping: false, paused: false, pid: None, reserved_mb: spec.resources.mem_mb, in_box: spec.backend == BackendKind::LinuxBox, grandfathered: false },
                 );
                 self.publish_running();
                 platform::notify_status(self.jobs.len());
@@ -842,6 +902,17 @@ impl Worker {
         }
         None
     }
+}
+
+/// Limits saved by a remote change (or any change), read at startup unless
+/// the command line or app gave limits of its own.
+fn load_share(dir: &std::path::Path) -> Option<Sharing> {
+    let s: Sharing = serde_json::from_str(&std::fs::read_to_string(dir.join("share.json")).ok()?).ok()?;
+    Some(Sharing { paused: false, ..s })
+}
+
+fn save_share(dir: &std::path::Path, s: &Sharing) -> Result<()> {
+    write_private(&dir.join("share.json"), &serde_json::to_string(&Sharing { paused: false, ..s.clone() })?)
 }
 
 fn exited_id(m: &WorkerMsg) -> Option<JobId> {

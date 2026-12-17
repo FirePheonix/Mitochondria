@@ -146,6 +146,55 @@ const devById = (id) => S.devices.find((d) => d.info.device_id === id);
 const devName = (id) => devById(id)?.info.name;
 const myDeviceId = () => S.app?.worker?.device_id;
 
+// ----- memory: where it goes, and who may change it ------------------------------------
+
+const MB = window.WeftMemoryBar;
+// A placeholder the memory bar is drawn into after each render (see paintBars).
+const barHost = (d) => `<div class="mbar-host" data-mbar="${esc(d.info.device_id)}"></div>`;
+function paintBars() {
+  $$("[data-mbar]").forEach((el) => {
+    const d = devById(el.dataset.mbar);
+    if (!d || !d.online || !MB) { el.textContent = ""; return; }
+    const jobs = S.jobs.filter((j) => j.device_id === d.info.device_id && !TERMINAL.has(j.state));
+    MB.renderMemoryBar(el, MB.segments(d, jobs), { device: d });
+  });
+}
+function memJobLines(d) {
+  const jobs = S.jobs.filter((j) => j.device_id === d.info.device_id && !TERMINAL.has(j.state) && j.mem_now_mb != null);
+  return jobs.length ? `<div class="mbar-jobs">${jobs.map((j) => `<div><b>${esc(MB.jobLabel(j))}</b><span>${esc(MB.jobLine(j))}</span></div>`).join("")}</div>` : "";
+}
+// "Memory for Weft" on another device, if its owner allows it.
+function remoteMemory(d) {
+  if (!S.app.is_admin || !d.online || d.info.device_id === myDeviceId()) return "";
+  if (d.info.remote_share === false) return `<p class="hint">This device doesn't allow changes from other devices.</p>`;
+  const r = d.resources;
+  const max = Math.max(512, r.mem_total_mb);
+  const cur = r.share?.mem_mb;
+  const v = cur ?? max;
+  return `<div class="slider-row"><div class="slider-top"><span class="lbl">${icon("mem")}Memory for Weft</span><span class="val" id="rval">${cur == null ? "No limit" : gb(cur)} <small>of ${gb(max)}</small></span></div>
+    <input type="range" data-remote-mem="${esc(d.info.device_id)}" min="512" max="${max}" step="256" value="${v}" style="--p:${((v - 512) / Math.max(1, max - 512)) * 100}%">
+    <div class="slider-hint">Running work is never stopped by lowering this; new work waits.</div></div>`;
+}
+function bindRemoteMemory() {
+  const r = $("[data-remote-mem]");
+  if (!r) return;
+  const min = Number(r.min), max = Number(r.max);
+  r.oninput = () => {
+    const v = Number(r.value);
+    r.style.setProperty("--p", `${((v - min) / Math.max(1, max - min)) * 100}%`);
+    $("#rval").innerHTML = `${v >= max ? "No limit" : gb(v)} <small>of ${gb(max)}</small>`;
+  };
+  r.onchange = async () => {
+    const d = devById(r.dataset.remoteMem);
+    const v = Number(r.value);
+    try {
+      await api("PUT", `/api/devices/${encodeURIComponent(r.dataset.remoteMem)}/share`, { ...(d?.resources.share || {}), mem_mb: v >= max ? null : v });
+      toast("Memory limit sent");
+      tick(true);
+    } catch (e) { fail(e); }
+  };
+}
+
 function jobTitle(j) {
   const k = j.spec.kind;
   if (j.spec.name) return j.spec.name;
@@ -343,6 +392,7 @@ function renderContent(force) {
   c.innerHTML = { home: viewHome, jobs: viewJobs, devices: viewDevices, computer: viewComputer, add: viewAdd }[S.view]();
   if (active && $("#" + active)) { const el = $("#" + active); el.focus(); try { el.setSelectionRange(caret, caret); } catch { /* not a text input */ } }
   bindContent();
+  paintBars();
 }
 
 function noControl(what) {
@@ -528,7 +578,9 @@ function statusBox() {
 
 function sliderModel() {
   const m = S.app.machine;
-  const s = S.app.sharing;
+  // What the worker applies now (another device may have changed it), else what was saved.
+  const live = devById(myDeviceId())?.resources?.share;
+  const s = live ? { ...S.app.sharing, mem_mb: live.mem_mb ?? null, cpus: live.cpus ?? null, disk_mb: live.disk_mb ?? null } : S.app.sharing;
   return [
     { key: "mem_mb", label: "Memory", ic: "mem", min: 512, max: Math.max(1024, m.mem_total_mb), step: 256, val: s.mem_mb, fmt: gb, of: gb(m.mem_total_mb), hint: "Jobs together never use more than this. Weft also keeps some free for you." },
     { key: "cpus", label: "CPU cores", ic: "cpu", min: 1, max: Math.max(1, m.cpu_cores), step: 1, val: s.cpus, fmt: (v) => `${v} core${v == 1 ? "" : "s"}`, of: `${m.cpu_cores} cores`, hint: "How many cores Weft's jobs may reserve at once." },
@@ -540,6 +592,7 @@ function viewComputer() {
   const a = S.app;
   const w = a.worker;
   const addr = a.mode === "host" ? a.lan_address : (a.url || "").replace(/^https?:\/\//, "");
+  const me = devById(myDeviceId());
   const sliders = sliderModel().map((s) => {
     const v = s.val ?? s.max;
     return `<div class="slider-row"><div class="slider-top"><span class="lbl">${icon(s.ic)}${s.label}</span><span class="val" id="val-${s.key}">${s.val == null ? "No limit" : s.fmt(v)} <small>of ${s.of}</small></span></div>
@@ -550,6 +603,7 @@ function viewComputer() {
   <div id="status-box">${statusBox()}</div>
   <div class="grid2">
     <div class="box"><h3>How much to share</h3><p class="hint">Changes reach the network within a few seconds.</p>${sliders}</div>
+    ${me ? `<div class="box"><h3>Where memory goes</h3>${barHost(me)}${memJobLines(me)}</div>` : ""}
     <div>
       <div class="box"><h3>Network</h3>
         <dl class="kv">
@@ -573,6 +627,7 @@ function updateComputerLive() {
   if (el) el.textContent = S.app.worker ? S.app.worker.state : "off";
   const box = $("#status-box");
   if (box && !document.activeElement?.matches("input[type=range]")) box.innerHTML = statusBox();
+  paintBars();
 }
 
 let shareTimer;
@@ -727,8 +782,12 @@ function renderDrawer() {
     S.logs = f.type === "job" ? { id: f.id, after: null } : null;
     if (S.logs) pullLogs();
   }
+  // Don't rebuild the drawer under a slider that is being dragged.
+  if (document.activeElement?.matches("#drawer input[type=range]")) return;
   $("#drawer-info").innerHTML = f.type === "job" ? drawerJob(item) : drawerDevice(item);
   hydrateStorage();
+  paintBars();
+  bindRemoteMemory();
 }
 
 function drawerJob(j) {
@@ -746,7 +805,7 @@ function drawerJob(j) {
       <dt>${j.spec.kind.type === "agent" ? "Prompt" : "Runs"}</dt><dd class="mono">${esc(jobWhat(j))}</dd>
       ${j.pending_reason ? `<dt>Waiting</dt><dd>${esc(j.pending_reason)}</dd>` : ""}
       ${j.error ? `<dt>Error</dt><dd style="color:var(--red)">${esc(j.error)}</dd>` : ""}
-      <dt>Memory</dt><dd>${gb(j.spec.resources?.mem_mb || 0)} reserved${j.peak_mem_mb ? ` · peak ${gb(j.peak_mem_mb)}` : ""}</dd>
+      <dt>Memory</dt><dd>${j.mem_now_mb != null && MB ? esc(MB.jobLine(j)) : `${gb(j.spec.resources?.mem_mb || 0)} reserved${j.peak_mem_mb ? ` · peak ${gb(j.peak_mem_mb)}` : ""}`}</dd>
       <dt>Created</dt><dd>${time(j.created_ms)}</dd>
       <dt>Ran for</dt><dd>${j.started_ms ? dur((j.finished_ms || Date.now()) - j.started_ms) : "–"}</dd>
       ${j.exit_code != null ? `<dt>Exit code</dt><dd>${esc(j.exit_code)}</dd>` : ""}
@@ -773,6 +832,7 @@ function drawerDevice(d) {
       <dt>Agents</dt><dd>${d.info.agents.map((x) => `<span class="chip">${esc(x.kind)}</span>`).join(" ") || "–"}</dd>
       <dt>Last seen</dt><dd>${d.online ? "now" : ago(d.last_seen_ms)}</dd>
     </dl>
+    ${d.online ? `<h4>Where memory goes</h4>${barHost(d)}${memJobLines(d)}${remoteMemory(d)}` : ""}
     ${S.app.is_admin && d.online ? storageBox(d.info.device_id, false) : ""}
     <h4>Running here</h4>
     ${jobs.length ? `<div class="list">${jobs.map((j) => jobRow(j, false)).join("")}</div>` : `<p class="hint">Nothing right now.</p>`}
