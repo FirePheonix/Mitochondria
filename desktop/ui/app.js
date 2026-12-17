@@ -559,6 +559,7 @@ function viewComputer() {
           <dt>Device ID</dt><dd class="mono">${esc(w?.device_id || "–")}</dd>
           <dt>Version</dt><dd>${esc(a.version)}</dd>
         </dl></div>
+      ${a.is_admin && w?.device_id ? storageBox(w.device_id, true) : ""}
       <div class="box">
         <div class="toggle-row"><div class="t"><b>Start Weft when I sign in</b><span>Shares in the background from the tray.</span></div><button class="switch ${S.autostart ? "on" : ""}" data-x="autostart"></button></div>
         <div class="toggle-row"><div class="t"><b>Leave this network</b><span>Stops sharing and forgets the network.</span></div><button class="btn danger" data-x="leave">${icon("logout")}Leave</button></div>
@@ -643,6 +644,74 @@ function viewAdd() {
   </div>`;
 }
 
+// ----- storage: what Weft keeps on a device, and clearing it ------------------------
+
+const CLEAN_NAMES = {
+  workspaces: ["Finished job folders", "Files left by jobs that ended."],
+  snapshots: ["Change snapshots", "Left over from interrupted jobs."],
+  "box-packages": ["Linux box downloads", "Package files apt, npm and pip can download again."],
+  "box-tmp": ["Linux box temp files", "The box's /tmp."],
+};
+const STORAGE = {}; // device id -> { items, note, busy, error }
+const mbText = (mb) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${mb} MB`);
+const cleanApi = (id, body) => api("POST", `/api/devices/${encodeURIComponent(id)}/clean`, body);
+
+function storageBox(id, auto) {
+  return `<div class="box" data-storage="${esc(id)}" data-auto="${auto ? 1 : 0}"></div>`;
+}
+
+function storageInner(id) {
+  const st = STORAGE[id];
+  if (!st) return `<h3>Storage</h3><p class="hint">What Weft keeps here: finished job folders and caches.</p><button class="btn sm" data-clean="${esc(id)}|check">Check storage</button>`;
+  if (st.busy && !st.items) return `<h3>Storage</h3><p class="hint">Measuring…</p>`;
+  if (st.error) return `<h3>Storage</h3><p class="hint" style="color:var(--red)">${esc(st.error)}</p><button class="btn sm" data-clean="${esc(id)}|check">Try again</button>`;
+  const rows = st.items.map((i) => {
+    const [name, what] = CLEAN_NAMES[i.kind] || [i.kind, ""];
+    const off = st.busy || i.in_use || i.mb === 0;
+    return `<div class="toggle-row"><div class="t"><b>${esc(name)} · ${mbText(i.mb)}</b><span>${i.in_use ? "A job is using the Linux box right now." : esc(what)}</span></div>
+      <button class="btn sm" data-clean="${esc(id)}|${esc(i.kind)}" ${off ? "disabled" : ""}>Clear</button></div>`;
+  }).join("");
+  const total = st.items.filter((i) => !i.in_use).reduce((n, i) => n + i.mb, 0);
+  return `<h3>Storage</h3>${rows}
+    <div class="drawer-actions" style="margin-top:12px"><button class="btn sm" data-clean="${esc(id)}|all" ${st.busy || total === 0 ? "disabled" : ""}>Clear all caches${total ? ` (${mbText(total)})` : ""}</button></div>
+    ${st.note ? `<p class="hint">${esc(st.note)}</p>` : ""}
+    <p class="hint">Running jobs and things you installed (like Claude Code in the Linux box) are never touched.</p>`;
+}
+
+function hydrateStorage() {
+  $$("[data-storage]").forEach((el) => {
+    const id = el.dataset.storage;
+    el.innerHTML = storageInner(id);
+    if (el.dataset.auto === "1" && !STORAGE[id]) scanStorage(id);
+  });
+}
+
+async function scanStorage(id) {
+  STORAGE[id] = { ...(STORAGE[id] || {}), busy: true };
+  hydrateStorage();
+  try {
+    const r = await cleanApi(id, { kinds: [], dry_run: true });
+    STORAGE[id] = { items: r.items, busy: false };
+  } catch (e) { STORAGE[id] = { error: String(e?.message || e), busy: false }; }
+  hydrateStorage();
+}
+
+function clearStorage(id, kind) {
+  const st = STORAGE[id];
+  if (!st?.items) return;
+  const picked = kind === "all" ? st.items.filter((i) => !i.in_use) : st.items.filter((i) => i.kind === kind);
+  const mb = picked.reduce((n, i) => n + i.mb, 0);
+  confirmModal("Clear this cache?", `This frees about ${mbText(mb)}. Running jobs and things you installed are not touched.`, "Clear", async () => {
+    STORAGE[id] = { ...st, busy: true, note: null };
+    hydrateStorage();
+    try {
+      const r = await cleanApi(id, { kinds: picked.map((i) => i.kind), dry_run: false });
+      STORAGE[id] = { items: r.items, busy: false, note: `Freed ${mbText(r.freed_mb)}${r.skipped?.length ? `. Skipped: ${r.skipped.join("; ")}` : ""}` };
+    } catch (e) { STORAGE[id] = { ...st, busy: false, note: null }; fail(e); }
+    hydrateStorage();
+  });
+}
+
 // ----- drawer ------------------------------------------------------------------
 
 function renderDrawer() {
@@ -659,6 +728,7 @@ function renderDrawer() {
     if (S.logs) pullLogs();
   }
   $("#drawer-info").innerHTML = f.type === "job" ? drawerJob(item) : drawerDevice(item);
+  hydrateStorage();
 }
 
 function drawerJob(j) {
@@ -703,6 +773,7 @@ function drawerDevice(d) {
       <dt>Agents</dt><dd>${d.info.agents.map((x) => `<span class="chip">${esc(x.kind)}</span>`).join(" ") || "–"}</dd>
       <dt>Last seen</dt><dd>${d.online ? "now" : ago(d.last_seen_ms)}</dd>
     </dl>
+    ${S.app.is_admin && d.online ? storageBox(d.info.device_id, false) : ""}
     <h4>Running here</h4>
     ${jobs.length ? `<div class="list">${jobs.map((j) => jobRow(j, false)).join("")}</div>` : `<p class="hint">Nothing right now.</p>`}
   </div>`;
@@ -801,12 +872,17 @@ function bindContent() {
   const send = $("#send");
   if (send) send.onclick = submitComposer;
   bindSliders();
+  hydrateStorage();
 }
 
 document.addEventListener("click", async (e) => {
   const el = (sel) => e.target.closest(sel);
   if (el("[data-view]")) return go(el("[data-view]").dataset.view);
   if (el("[data-act]")) return act(el("[data-act]").dataset.act);
+  if (el("[data-clean]")) {
+    const [id, kind] = el("[data-clean]").dataset.clean.split("|");
+    return kind === "check" ? scanStorage(id) : clearStorage(id, kind);
+  }
   const cb = el("[data-sel]");
   if (cb) { const id = cb.dataset.sel; S.sel.has(id) ? S.sel.delete(id) : S.sel.add(id); return renderContent(true); }
   if (el("[data-sel-all]")) {
