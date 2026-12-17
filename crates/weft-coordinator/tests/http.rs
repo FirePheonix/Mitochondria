@@ -64,3 +64,15 @@ async fn responses_carry_security_headers() {
     let (_, js) = request(&url, "GET", "/app.js", None).await;
     assert!(js.to_lowercase().contains("x-content-type-options: nosniff"));
 }
+
+#[tokio::test]
+async fn only_admins_change_shares() {
+    let (c, url, admin) = local().await;
+    let (code, _) = c.new_pairing_code(weft_proto::Role::Client);
+    let client = c.pair(&code, "phone").unwrap().token;
+    assert_eq!(request(&url, "PUT", "/api/devices/any/share", None).await.0, 401);
+    assert_eq!(request(&url, "PUT", "/api/devices/any/share", Some(&client)).await.0, 403);
+    // An admin gets past the gate (this body is empty, so the request is rejected for that instead).
+    let status = request(&url, "PUT", "/api/devices/any/share", Some(&admin)).await.0;
+    assert!(status != 401 && status != 403, "{status}");
+}

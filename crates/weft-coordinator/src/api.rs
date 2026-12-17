@@ -59,6 +59,7 @@ pub fn router(c: Shared) -> Router {
     let admin = Router::new()
         .route("/api/devices/{id}", axum::routing::delete(forget_device))
         .route("/api/devices/{id}/drain", post(drain))
+        .route("/api/devices/{id}/share", axum::routing::put(set_share))
         .route("/api/pair/code", post(new_pairing_code))
         .route("/api/tokens", get(list_tokens))
         .route("/api/tokens/{id}", axum::routing::delete(revoke_token))
@@ -181,6 +182,17 @@ async fn list_tokens(State(c): State<Shared>) -> Json<Vec<crate::state::TokenVie
 async fn revoke_token(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<serde_json::Value> {
     c.revoke_token(&id).map_err(|_| not_found("token"))?;
     Ok(Json(json!({ "ok": true })))
+}
+
+/// Change a device's sharing limits from another device.
+async fn set_share(State(c): State<Shared>, Path(id): Path<String>, Json(share): Json<weft_proto::Share>) -> ApiResult<weft_proto::DeviceView> {
+    use crate::state::ShareError;
+    c.set_share(&id, share).map(Json).map_err(|e| match e {
+        ShareError::NoDevice => not_found("device"),
+        ShareError::Refused => ApiError(StatusCode::CONFLICT, "this device doesn't allow changes from other devices".into()),
+        ShareError::Offline => ApiError(StatusCode::CONFLICT, "this device is offline".into()),
+        ShareError::Invalid(m) => bad(m),
+    })
 }
 
 #[derive(Deserialize)]

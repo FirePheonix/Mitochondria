@@ -14,7 +14,7 @@ use tokio::sync::{Notify, broadcast, mpsc};
 use tracing::{info, warn};
 use weft_proto::{
     BackendKind, ClusterSummary, CoordMsg, DeviceId, DeviceInfo, DeviceView, Event, ExitReason, Job, JobId, JobKind,
-    JobSpec, JobState, LogChunk, PROTOCOL_VERSION, Resources, Role, Stream, WorkerMsg, new_id, now_ms,
+    JobSpec, JobState, LogChunk, PROTOCOL_VERSION, Resources, Role, Share, Stream, WorkerMsg, new_id, now_ms,
 };
 
 use crate::db::{Db, hash_token};
@@ -121,6 +121,16 @@ pub struct TokenView {
     pub created_ms: i64,
 }
 
+/// Why `set_share` said no.
+#[derive(Debug, PartialEq)]
+pub enum ShareError {
+    NoDevice,
+    /// The device turned off changes from other devices.
+    Refused,
+    Offline,
+    Invalid(String),
+}
+
 /// Owner id of the admin token (it is not in the token table).
 const ADMIN_OWNER: &str = "admin";
 
@@ -218,6 +228,7 @@ impl Coordinator {
             if job.state.is_active() {
                 // We restarted while it ran: give its worker time to come back.
                 job.state = JobState::Orphaned;
+                job.mem_now_mb = None;
                 entry_orphaned = Some(now);
                 db.save_job(&job)?;
             }
@@ -395,6 +406,7 @@ impl Coordinator {
             peak_mem_mb: None,
             pending_reason: Some("waiting for the scheduler".into()),
             changes: None,
+            mem_now_mb: None,
         };
         self.db().save_job(&job)?;
         self.lock().jobs.insert(job.id.clone(), JobEntry::new(job.clone()));
@@ -509,6 +521,30 @@ impl Coordinator {
         drop(inner);
         self.kick();
         Ok(v)
+    }
+
+    /// Pass new sharing limits on to a device's worker.
+    pub fn set_share(&self, id_or_name: &str, share: Share) -> std::result::Result<DeviceView, ShareError> {
+        let inner = self.lock();
+        let d = find_device(&inner, id_or_name).ok_or(ShareError::NoDevice)?;
+        if !d.info.remote_share {
+            return Err(ShareError::Refused);
+        }
+        let Some(conn) = &d.conn else { return Err(ShareError::Offline) };
+        if let Some(m) = share.mem_mb {
+            let total = d.resources.mem_total_mb;
+            if m < 256 || m > total {
+                return Err(ShareError::Invalid(format!("memory must be between 256 MB and {total} MB")));
+            }
+        }
+        if share.cpus.is_some_and(|c| !(c >= 0.1)) {
+            return Err(ShareError::Invalid("cpus must be at least 0.1".into()));
+        }
+        if share.disk_mb == Some(0) {
+            return Err(ShareError::Invalid("disk must be more than 0".into()));
+        }
+        let _ = conn.tx.send(CoordMsg::SetShare { share });
+        Ok(view(&inner, d))
     }
 
     pub fn forget_device(&self, id_or_name: &str) -> Result<()> {
@@ -663,8 +699,30 @@ impl Coordinator {
 
         match msg {
             WorkerMsg::Hello { .. } => {}
-            WorkerMsg::Telemetry { resources, .. } => {
+            WorkerMsg::Telemetry { resources, jobs_mem, .. } => {
                 dev.resources = resources;
+                // Each running job's memory now; jobs the worker no longer lists have none.
+                let mut changed = Vec::new();
+                for e in inner.jobs.values_mut().filter(|e| e.job.device_id.as_deref() == Some(device_id)) {
+                    let now_mb = if e.job.state.is_active() {
+                        jobs_mem.iter().find(|m| m.job_id == e.job.id).map(|m| m.mem_mb)
+                    } else {
+                        None
+                    };
+                    if e.job.mem_now_mb != now_mb {
+                        let notable = match (e.job.mem_now_mb, now_mb) {
+                            (Some(a), Some(b)) => a.abs_diff(b) >= 8,
+                            _ => true,
+                        };
+                        e.job.mem_now_mb = now_mb;
+                        if notable {
+                            changed.push(e.job.clone());
+                        }
+                    }
+                }
+                for job in changed {
+                    self.emit(Event::Job { job: Box::new(job) });
+                }
                 let v = view(inner, inner.devices.get(device_id).unwrap());
                 let _ = self.db().touch_device(device_id, now);
                 self.emit(Event::Device { device: Box::new(v) });
@@ -741,6 +799,7 @@ impl Coordinator {
                 e.job.finished_ms = Some(now);
                 e.job.exit_code = outcome.exit_code;
                 e.job.peak_mem_mb = outcome.peak_mem_mb;
+                e.job.mem_now_mb = None;
                 e.job.pending_reason = None;
                 e.job.error = match &outcome.reason {
                     ExitReason::SpawnFailed { message } => Some(message.clone()),
@@ -796,6 +855,7 @@ impl Coordinator {
         for e in inner.jobs.values_mut() {
             if e.job.state.is_active() && e.job.device_id.as_deref() == Some(device_id) && e.orphaned_ms.is_none() {
                 e.job.state = JobState::Orphaned;
+                e.job.mem_now_mb = None;
                 e.orphaned_ms = Some(now);
                 e.job.pending_reason = Some("device disconnected; waiting for it to return".into());
                 changed.push(e.job.clone());
@@ -951,6 +1011,7 @@ fn lost(e: &mut JobEntry, now: i64, why: &str) {
         e.job.device_id = None;
         e.job.started_ms = None;
         e.job.changes = None;
+        e.job.mem_now_mb = None;
         e.job.pending_reason = Some(format!("re-queued (attempt {}) because {why}", e.job.attempt));
     } else {
         e.job.state = JobState::Failed;
@@ -1117,6 +1178,7 @@ mod tests {
                 max_concurrent_jobs: 1,
                 reserve_mb: 0,
                 worker_version: String::new(),
+                remote_share: true,
             },
             resources: Resources::default(),
             running_jobs: vec![],
@@ -1203,6 +1265,35 @@ mod tests {
         c.worker_disconnected("dev", conn);
         let (tx, _rx3) = mpsc::unbounded_channel();
         assert!(c.worker_connected(hello(&a, "dev"), tx).is_err());
+    }
+
+    #[test]
+    fn telemetry_sets_each_running_jobs_memory() {
+        let c = coord();
+        let tok = paired(&c, Role::Worker);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (dev, conn) = c.worker_connected(hello(&tok, "d1"), tx).unwrap();
+        let job = c.submit(JobSpec::shell("true")).unwrap();
+        {
+            let mut inner = c.lock();
+            let e = inner.jobs.get_mut(&job.id).unwrap();
+            e.job.state = JobState::Running;
+            e.job.device_id = Some(dev.clone());
+        }
+        let tele = |mem: Vec<weft_proto::JobMem>| WorkerMsg::Telemetry { resources: Resources::default(), running_jobs: vec![job.id.clone()], jobs_mem: mem };
+        c.worker_message(&dev, conn, tele(vec![weft_proto::JobMem { job_id: job.id.clone(), mem_mb: 312 }]));
+        assert_eq!(c.job(&job.id).unwrap().mem_now_mb, Some(312));
+        // A job the worker stops listing has no current memory.
+        c.worker_message(&dev, conn, tele(vec![]));
+        assert_eq!(c.job(&job.id).unwrap().mem_now_mb, None);
+        c.worker_message(&dev, conn, tele(vec![weft_proto::JobMem { job_id: job.id.clone(), mem_mb: 50 }]));
+        c.worker_message(
+            &dev,
+            conn,
+            WorkerMsg::JobExited { job_id: job.id.clone(), outcome: weft_proto::JobOutcome { reason: ExitReason::Exited, exit_code: Some(0), peak_mem_mb: Some(60), duration_ms: 1 } },
+        );
+        let done = c.job(&job.id).unwrap();
+        assert_eq!((done.state, done.mem_now_mb), (JobState::Succeeded, None));
     }
 
     #[test]
