@@ -278,11 +278,14 @@ fn unpack(archive: &Path, dst: &Path, progress: &mut impl FnMut(Progress)) -> io
             // Device nodes need root; proot binds the real /dev instead.
             continue;
         } else {
-            // tar errors (failing the install) on a parent that leads outside;
-            // an entry written through a symlink is skipped instead.
-            let parent_ok = safe_join(dst, &entry.path()?.to_string_lossy())
-                .is_some_and(|p| p.parent().is_none_or(|parent| !crosses_symlink(dst, parent)));
-            if !parent_ok || !entry.unpack_in(dst)? {
+            // tar errors (failing the install) on a parent that leads outside,
+            // and on a directory entry where a symlink already stands; an
+            // entry written through or onto a symlink is skipped instead.
+            let place_ok = safe_join(dst, &entry.path()?.to_string_lossy()).is_some_and(|p| {
+                p.parent().is_none_or(|parent| !crosses_symlink(dst, parent))
+                    && !(kind.is_dir() && fs::symlink_metadata(&p).is_ok_and(|m| m.file_type().is_symlink()))
+            });
+            if !place_ok || !entry.unpack_in(dst)? {
                 skipped += 1;
                 continue;
             }
