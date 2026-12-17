@@ -3,11 +3,20 @@ import { ActivityIndicator, Platform, Pressable, Text, View, type ColorValue } f
 import { useStore } from "../../store";
 import { useTheme } from "../../theme";
 
-function TabIcon({ shape, color }: { shape: "devices" | "jobs" | "phone"; color: ColorValue }) {
+function TabIcon({ shape, color }: { shape: "devices" | "jobs" | "phone" | "live"; color: ColorValue }) {
   if (shape === "phone") {
     return (
       <View style={{ width: 12, height: 19, borderRadius: 3, borderWidth: 1.6, borderColor: color, alignItems: "center", justifyContent: "flex-end", paddingBottom: 2 }}>
         <View style={{ width: 4, height: 1.6, borderRadius: 1, backgroundColor: color }} />
+      </View>
+    );
+  }
+  if (shape === "live") {
+    return (
+      <View style={{ flexDirection: "row", gap: 3, height: 18, alignItems: "stretch" }}>
+        {[0, 1, 2, 3].map((i) => (
+          <View key={i} style={{ width: 2.4, borderRadius: 2, backgroundColor: color, opacity: i % 2 ? 0.55 : 1 }} />
+        ))}
       </View>
     );
   }
@@ -69,6 +78,7 @@ export default function TabsLayout() {
         sceneStyle: { backgroundColor: t.bg },
       }}
     >
+      <Tabs.Screen name="live" options={{ title: "Live", tabBarIcon: ({ color }) => <TabIcon shape="live" color={color} /> }} />
       <Tabs.Screen name="index" options={{ title: "Devices", tabBarIcon: ({ color }) => <TabIcon shape="devices" color={color} /> }} />
       <Tabs.Screen name="jobs" options={{ title: "Jobs", tabBarIcon: ({ color }) => <TabIcon shape="jobs" color={color} /> }} />
       <Tabs.Screen
