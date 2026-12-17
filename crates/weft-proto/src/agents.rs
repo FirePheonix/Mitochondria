@@ -66,6 +66,42 @@ pub fn build_args(kind: &str, prompt: &str, extra: &[String]) -> Vec<String> {
     out
 }
 
+/// Arguments that resume the agent's own earlier session `session`, placed
+/// before the prompt: for claude `--resume <id>` (after the other flags),
+/// for codex the `exec resume <id>` subcommand. `None` for agents without a
+/// resume we know of; the caller then prepends the earlier summary instead.
+///
+/// Returned as the full pre-prompt vector for [`build_resume_args`]; use that
+/// to build a whole command line.
+pub fn resume_args(kind: &str, session: &str) -> Option<Vec<String>> {
+    match kind.to_ascii_lowercase().as_str() {
+        "claude" => Some(vec!["--resume".into(), session.into()]),
+        "codex" => Some(vec!["exec".into(), "resume".into(), session.into()]),
+        _ => None,
+    }
+}
+
+/// Like [`build_args`], resuming `session` when the agent can.
+pub fn build_resume_args(kind: &str, prompt: &str, extra: &[String], session: &str) -> Vec<String> {
+    let Some(resume) = resume_args(kind, session) else { return build_args(kind, prompt, extra) };
+    let mut out = Vec::new();
+    let def = find(kind);
+    if kind.eq_ignore_ascii_case("codex") {
+        // `codex exec resume <id>` replaces the plain `exec`.
+        out.extend(resume);
+    } else if let Some(def) = def {
+        out.extend(def.pre_args.iter().map(|s| s.to_string()));
+        if !extra.iter().any(|a| a == "--output-format" || a.starts_with("--output-format=")) {
+            out.extend(def.live_args.iter().map(|s| s.to_string()));
+        }
+        out.extend(resume);
+    }
+    out.extend(extra.iter().cloned());
+    out.push("--".to_string());
+    out.push(prompt.to_string());
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -101,5 +137,23 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn resume_flags_per_agent() {
+        assert_eq!(resume_args("claude", "abc").unwrap(), ["--resume", "abc"]);
+        assert_eq!(resume_args("Codex", "abc").unwrap(), ["exec", "resume", "abc"]);
+        assert!(resume_args("aider", "abc").is_none());
+        assert!(resume_args("my-agent", "abc").is_none());
+    }
+
+    #[test]
+    fn resumed_command_lines() {
+        assert_eq!(
+            build_resume_args("claude", "go on", &[], "s1"),
+            ["-p", "--output-format", "stream-json", "--verbose", "--resume", "s1", "--", "go on"]
+        );
+        assert_eq!(build_resume_args("codex", "go on", &["--x".into()], "s1"), ["exec", "resume", "s1", "--x", "--", "go on"]);
+        assert_eq!(build_resume_args("aider", "go on", &[], "s1"), build_args("aider", "go on", &[]));
     }
 }

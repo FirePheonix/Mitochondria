@@ -53,6 +53,8 @@ pub fn router(c: Shared) -> Router {
         .route("/api/jobs/{id}/resize", post(job_resize))
         .route("/api/jobs/{id}/logs", get(logs))
         .route("/api/jobs/{id}/changes", get(changes))
+        .route("/api/jobs/{id}/continue", post(continue_job))
+        .route("/api/sessions", get(sessions))
         .route("/api/agents", post(spawn_agent))
         .route("/api/events", get(events))
         .merge(crate::monitor::router());
@@ -246,7 +248,38 @@ async fn list_jobs(State(c): State<Shared>, Query(q): Query<JobsQuery>) -> ApiRe
 }
 
 async fn submit(State(c): State<Shared>, Json(spec): Json<JobSpec>) -> ApiResult<weft_proto::Job> {
+    if spec.continues.is_some() || spec.resume_session.is_some() {
+        return Err(bad("continue a job with POST /api/jobs/{id}/continue"));
+    }
     c.submit(spec).map(Json).map_err(bad)
+}
+
+#[derive(Deserialize)]
+struct ContinueBody {
+    prompt: String,
+    timeout_secs: Option<u64>,
+}
+
+async fn continue_job(
+    State(c): State<Shared>,
+    Path(id): Path<String>,
+    Json(b): Json<ContinueBody>,
+) -> Result<(StatusCode, Json<weft_proto::Job>), ApiError> {
+    use crate::sessions::ContinueError;
+    c.continue_job(&id, &b.prompt, b.timeout_secs).map(|j| (StatusCode::CREATED, Json(j))).map_err(|e| match e {
+        ContinueError::NotFound => not_found("job"),
+        ContinueError::Conflict(m) => ApiError(StatusCode::CONFLICT, m),
+        ContinueError::Invalid(m) => bad(m),
+    })
+}
+
+#[derive(Deserialize)]
+struct SessionsQuery {
+    limit: Option<usize>,
+}
+
+async fn sessions(State(c): State<Shared>, Query(q): Query<SessionsQuery>) -> Json<Vec<weft_proto::Session>> {
+    Json(c.sessions(q.limit.unwrap_or(50).min(500)))
 }
 
 async fn spawn_agent(State(c): State<Shared>, Json(req): Json<AgentRequest>) -> ApiResult<weft_proto::Job> {

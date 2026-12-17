@@ -566,6 +566,63 @@ async fn runs_coding_agents_with_their_cli_conventions() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_continued_agent_job_runs_in_its_parents_workspace() {
+    let mut k = cluster(30_000).await;
+    let mut cfg = k.device("dev", 4000);
+    std::fs::create_dir_all(&cfg.data_dir).unwrap();
+    // A stand-in `claude` that leaves a note on the first run and shows what it sees on the next.
+    let fake = if cfg!(windows) {
+        let p = cfg.data_dir.join("fake-claude.cmd");
+        std::fs::write(&p, "@echo off\r\necho agent args: %*\r\nif exist note.txt (echo saw note) else (echo first> note.txt)\r\n").unwrap();
+        p
+    } else {
+        let p = cfg.data_dir.join("fake-claude");
+        std::fs::write(&p, "#!/bin/sh\necho \"agent args: $*\"\nif [ -f note.txt ]; then echo saw note; else echo first > note.txt; fi\n").unwrap();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            std::fs::set_permissions(&p, std::fs::Permissions::from_mode(0o755)).unwrap();
+        }
+        p
+    };
+    cfg.agents = vec![("claude".into(), fake)];
+    let data = cfg.data_dir.clone();
+    let _w = k.start(cfg).await;
+
+    let agent = |prompt: &str| JobSpec::new(JobKind::Agent { agent: "claude".into(), prompt: prompt.into(), args: vec![] });
+    let first = k.c.submit(agent("start")).unwrap();
+    assert_eq!(k.finished(&first.id, 20).await.state, JobState::Succeeded);
+    assert!(!k.output(&first.id).contains("saw note"));
+
+    let mut spec = agent("go on");
+    spec.continues = Some(first.id.clone());
+    spec.resume_session = Some("sess-1".into());
+    let second = k.c.submit(spec).unwrap();
+    let done = k.finished(&second.id, 20).await;
+    assert_eq!(done.state, JobState::Succeeded, "{done:?}");
+    let out = k.output(&second.id);
+    assert!(out.contains("--resume sess-1") && out.contains("saw note"), "{out}");
+    // It ran in the first job's folder, not one of its own.
+    assert!(!data.join("workspaces").join(&second.id).exists());
+
+    // A third continues the second: the chain shares the one folder.
+    let mut spec = agent("and again");
+    spec.continues = Some(second.id.clone());
+    let third = k.c.submit(spec).unwrap();
+    assert_eq!(k.finished(&third.id, 20).await.state, JobState::Succeeded);
+    assert!(k.output(&third.id).contains("saw note"));
+
+    // Once the folder is gone, a continuation says so instead of starting fresh.
+    std::fs::remove_dir_all(data.join("workspaces").join(&first.id)).unwrap();
+    let mut spec = agent("too late");
+    spec.continues = Some(third.id.clone());
+    let lost = k.c.submit(spec).unwrap();
+    let done = k.finished(&lost.id, 20).await;
+    assert_eq!(done.state, JobState::Failed, "{done:?}");
+    assert!(done.error.unwrap().contains(&format!("the workspace of {} is gone from this device (cleaned?)", third.id)));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn pairs_with_a_code_and_refuses_bad_tokens() {
     let mut k = cluster(30_000).await;
     let (code, _) = k.c.new_pairing_code(weft_proto::Role::Worker);

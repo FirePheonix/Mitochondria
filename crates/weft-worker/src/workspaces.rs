@@ -10,6 +10,86 @@ use std::time::{Duration, SystemTime};
 
 const MB: u64 = 1024 * 1024;
 
+/// How long a workspace that an agent session can still be continued in is
+/// kept, counted from the end of the chain's newest job, whatever else says.
+pub const SESSION_KEEP: Duration = Duration::from_secs(24 * 3600);
+
+// A continued job runs in the folder of the job it continues, so a chain of
+// continuations shares one folder (named after the first job). Two small files
+// next to the folders, never inside them (the job's own changes would show
+// them), record that:
+//   `<job id>.redirect`  the folder a later job's workspace really is
+//   `<folder>.session`   touched whenever an agent job runs or ends there, so
+//                        its time is when the chain's newest session ended
+const REDIRECT: &str = "redirect";
+const SESSION: &str = "session";
+
+/// The folder `job_id` ran (or runs) in, if it still exists.
+pub fn resolve(root: &Path, job_id: &str) -> Option<PathBuf> {
+    let direct = root.join(job_id);
+    if direct.is_dir() {
+        return Some(direct);
+    }
+    let name = std::fs::read_to_string(root.join(format!("{job_id}.{REDIRECT}"))).ok()?;
+    let name = name.trim();
+    if !crate::exec::valid_job_id(name) {
+        return None;
+    }
+    let dir = root.join(name);
+    dir.is_dir().then_some(dir)
+}
+
+/// Record that `job_id`'s workspace is the folder `ws`.
+pub fn link(root: &Path, job_id: &str, ws: &Path) {
+    let Some(name) = ws.file_name().and_then(|n| n.to_str()) else { return };
+    if name != job_id {
+        let _ = std::fs::write(root.join(format!("{job_id}.{REDIRECT}")), name);
+    }
+}
+
+/// Note that an agent session just ran or ended in `ws`.
+pub fn touch_session(ws: &Path) {
+    let (Some(root), Some(name)) = (ws.parent(), ws.file_name().and_then(|n| n.to_str())) else { return };
+    let _ = std::fs::write(root.join(format!("{name}.{SESSION}")), b"");
+}
+
+pub(crate) fn session_fresh(root: &Path, name: &str, now: SystemTime) -> bool {
+    std::fs::metadata(root.join(format!("{name}.{SESSION}")))
+        .and_then(|m| m.modified())
+        .is_ok_and(|t| now.duration_since(t).unwrap_or_default() < SESSION_KEEP)
+}
+
+/// Folder names that running jobs use, including the shared folder of a
+/// continued job.
+pub(crate) fn running_folders(root: &Path, running: &HashSet<String>) -> HashSet<String> {
+    let mut all = running.clone();
+    for id in running {
+        if let Ok(name) = std::fs::read_to_string(root.join(format!("{id}.{REDIRECT}"))) {
+            all.insert(name.trim().to_string());
+        }
+    }
+    all
+}
+
+/// Drop markers and redirects whose folder is gone.
+fn tidy(root: &Path) {
+    let Ok(rd) = std::fs::read_dir(root) else { return };
+    for e in rd.flatten().filter(|e| e.file_type().is_ok_and(|t| t.is_file())) {
+        let path = e.path();
+        let Some(name) = path.file_name().and_then(|n| n.to_str()) else { continue };
+        let target = if let Some(stem) = name.strip_suffix(&format!(".{SESSION}")) {
+            Some(stem.to_string())
+        } else if name.ends_with(&format!(".{REDIRECT}")) {
+            std::fs::read_to_string(&path).ok().map(|t| t.trim().to_string())
+        } else {
+            None
+        };
+        if target.is_some_and(|t| !root.join(t).is_dir()) {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Sweep {
     /// MB still used after cleaning.
@@ -24,6 +104,7 @@ pub struct Sweep {
 pub fn sweep(root: &Path, running: &HashSet<String>, budget_mb: Option<u64>, keep: Duration) -> Sweep {
     let Ok(entries) = std::fs::read_dir(root) else { return Sweep::default() };
     let now = SystemTime::now();
+    let running = &running_folders(root, running);
     // (path, bytes, last change, running)
     let mut all: Vec<(PathBuf, u64, SystemTime, bool)> = entries
         .flatten()
@@ -50,7 +131,10 @@ pub fn sweep(root: &Path, running: &HashSet<String>, budget_mb: Option<u64>, kee
     };
 
     all.retain(|(p, bytes, changed, running)| {
-        let expired = !running && now.duration_since(*changed).unwrap_or_default() > keep;
+        // A workspace its agent session can be continued in outlives `keep`
+        // by at least a day after the session's last job ended.
+        let held = p.file_name().and_then(|n| n.to_str()).is_some_and(|n| session_fresh(root, n, now));
+        let expired = !running && !held && now.duration_since(*changed).unwrap_or_default() > keep;
         !(expired && remove(p, *bytes, &mut out))
     });
 
@@ -70,6 +154,7 @@ pub fn sweep(root: &Path, running: &HashSet<String>, budget_mb: Option<u64>, kee
     } else {
         out.used_mb = all.iter().map(|w| w.1).sum::<u64>() / MB;
     }
+    tidy(root);
     out
 }
 
@@ -148,6 +233,32 @@ mod tests {
         let s = sweep(&root, &HashSet::new(), None, Duration::from_secs(3600));
         assert_eq!(s.removed, 1);
         assert!(root.join("not a job.id").exists() && !root.join("fine").exists());
+        let _ = std::fs::remove_dir_all(&root);
+    }
+
+    #[test]
+    fn a_fresh_session_keeps_its_workspace_and_a_continued_job_marks_the_shared_one_running() {
+        let root = std::env::temp_dir().join(format!("weft-ws-test-{}", weft_proto::new_id()));
+        make(&root, "first", 1, Duration::from_secs(48 * 3600));
+        make(&root, "other", 1, Duration::from_secs(48 * 3600));
+        touch_session(&root.join("first"));
+        // Nothing else says "first" is wanted, yet it is held; "other" goes.
+        let s = sweep(&root, &HashSet::new(), None, Duration::from_secs(10));
+        assert_eq!(s.removed, 1);
+        assert!(root.join("first").exists() && !root.join("other").exists());
+
+        // A job "second" continues "first": it resolves there, and while it
+        // runs the folder is in use even though no job is named "first".
+        link(&root, "second", &root.join("first"));
+        assert_eq!(resolve(&root, "second"), Some(root.join("first")));
+        std::fs::remove_file(root.join("first.session")).unwrap();
+        let running: HashSet<String> = ["second".to_string()].into();
+        assert_eq!(sweep(&root, &running, None, Duration::from_secs(10)).removed, 0);
+
+        // Once nothing runs and no session is fresh, it goes, with its markers.
+        assert_eq!(sweep(&root, &HashSet::new(), None, Duration::from_secs(10)).removed, 1);
+        assert_eq!(resolve(&root, "second"), None);
+        assert!(!root.join("second.redirect").exists());
         let _ = std::fs::remove_dir_all(&root);
     }
 }
