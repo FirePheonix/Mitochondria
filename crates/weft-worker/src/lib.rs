@@ -11,6 +11,7 @@ pub mod exec;
 pub mod linuxbox;
 pub mod net;
 pub mod platform;
+pub mod pty;
 pub mod stress;
 pub mod telemetry;
 pub mod workspaces;
@@ -777,6 +778,18 @@ impl Worker {
                 if let Some(s) = self.jobs.get(&job_id).filter(|s| !s.stopping) {
                     info!(job = %job_id, "resuming job");
                     let _ = s.ctl.send(JobCtl::Resume);
+                }
+                None
+            }
+            CoordMsg::JobInput { job_id, data } => {
+                if let Some(s) = self.jobs.get(&job_id).filter(|s| !s.stopping) {
+                    let _ = s.ctl.send(JobCtl::Input(data));
+                }
+                None
+            }
+            CoordMsg::JobResize { job_id, cols, rows } => {
+                if let Some(s) = self.jobs.get(&job_id).filter(|s| !s.stopping) {
+                    let _ = s.ctl.send(JobCtl::Resize { cols, rows });
                 }
                 None
             }

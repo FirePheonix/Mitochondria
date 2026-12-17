@@ -585,3 +585,69 @@ async fn real_claude_code_agent() {
     assert_eq!(done.state, JobState::Succeeded, "{done:?}");
     assert!(k.output(&job.id).contains("PONG"));
 }
+
+fn probe(pty: bool) -> JobSpec {
+    let mut s = JobSpec::new(JobKind::Command { program: STRESS.into(), args: vec!["tty-probe".into()] });
+    s.pty = pty.then_some(weft_proto::PtySize { cols: 100, rows: 30 });
+    s.max_retries = 0;
+    s
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pty_job_sees_a_terminal() {
+    let mut k = cluster(30_000).await;
+    let cfg = k.device("laptop", 4000);
+    let _w = k.start(cfg).await;
+
+    let plain = k.c.submit(probe(false)).unwrap();
+    k.state(&plain.id, JobState::Running, 20).await;
+    let job = k.c.submit(probe(true)).unwrap();
+    k.state(&job.id, JobState::Running, 20).await;
+    wait("the probe's first line", 20, || k.output(&job.id).contains("stdout_tty=")).await;
+    let out = k.output(&job.id);
+    assert!(out.contains("stdin_tty=true stdout_tty=true"), "{out}");
+    k.c.job_input(&job.id, "quit\r".into()).unwrap();
+    assert_eq!(k.finished(&job.id, 20).await.state, JobState::Succeeded);
+
+    k.c.job_input(&plain.id, "x".into()).unwrap_err();
+    k.c.cancel(&plain.id).unwrap();
+    k.finished(&plain.id, 20).await;
+    let out = k.output(&plain.id);
+    assert!(out.contains("stdin_tty=false stdout_tty=false"), "{out}");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn input_reaches_a_running_pty_job() {
+    let mut k = cluster(30_000).await;
+    let cfg = k.device("laptop", 4000);
+    let _w = k.start(cfg).await;
+
+    let job = k.c.submit(probe(true)).unwrap();
+    k.state(&job.id, JobState::Running, 20).await;
+    wait("the probe to start", 20, || k.output(&job.id).contains("stdout_tty=")).await;
+    k.c.job_input(&job.id, "héllo wörld\r".into()).unwrap();
+    wait("the echoed line", 20, || k.output(&job.id).contains("got:héllo wörld")).await;
+    k.c.job_resize(&job.id, 120, 40).unwrap();
+    k.c.job_input(&job.id, "quit\r".into()).unwrap();
+    let done = k.finished(&job.id, 20).await;
+    assert_eq!(done.state, JobState::Succeeded, "{done:?}");
+    // The terminal's own echo of what was typed is part of the output.
+    assert!(k.output(&job.id).contains("probe-done"));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn a_pty_shell_job_can_be_cancelled() {
+    let mut k = cluster(30_000).await;
+    let cfg = k.device("laptop", 4000);
+    let _w = k.start(cfg).await;
+
+    let mut spec = JobSpec::shell(if cfg!(windows) { "ping -n 60 127.0.0.1" } else { "sleep 60" });
+    spec.pty = Some(weft_proto::PtySize { cols: 80, rows: 24 });
+    spec.max_retries = 0;
+    let job = k.c.submit(spec).unwrap();
+    k.state(&job.id, JobState::Running, 20).await;
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    k.c.cancel(&job.id).unwrap();
+    let done = k.finished(&job.id, 20).await;
+    assert_eq!(done.state, JobState::Cancelled, "{done:?}");
+}

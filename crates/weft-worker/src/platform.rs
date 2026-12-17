@@ -107,6 +107,28 @@ pub fn shell_command(script: &str) -> tokio::process::Command {
     }
 }
 
+/// [`shell_command`] for a job in a pseudo-terminal, which takes the program
+/// and plain arguments (it cannot pass a Windows command line through raw).
+/// On Windows the script always goes in a batch file.
+pub fn shell_command_plain(script: &str) -> tokio::process::Command {
+    #[cfg(windows)]
+    {
+        let mut c = tokio::process::Command::new("cmd");
+        match write_script_file(script) {
+            Ok(path) => {
+                c.args(["/D", "/C", "call"]).arg(path);
+            }
+            Err(e) => {
+                tracing::warn!("could not write the script file, running only its first line: {e}");
+                c.args(["/D", "/C", script]);
+            }
+        }
+        c
+    }
+    #[cfg(not(windows))]
+    shell_command(script)
+}
+
 /// Does `cmd /C` need a batch file for this script (more than one line)?
 #[cfg_attr(not(windows), allow(dead_code))]
 fn script_needs_file(script: &str) -> bool {
@@ -437,11 +459,21 @@ fn parse_cgroup_v2(text: &str) -> Option<String> {
 /// Object, so if the worker dies for any reason the kernel ends all of its
 /// jobs' processes too (Linux and Android get the same from `PDEATHSIG`).
 pub fn adopt(child: &tokio::process::Child, cap_mb: Option<u64>, scoped: bool) -> JobGuard {
-    let pid = child.id().unwrap_or(0);
+    #[cfg(windows)]
+    let handle = child.raw_handle().map(|h| h as usize);
+    #[cfg(not(windows))]
+    let handle = None;
+    adopt_process(child.id().unwrap_or(0), handle, cap_mb, scoped)
+}
+
+/// [`adopt`] for a process that is not a tokio child (one in a pseudo-terminal):
+/// its pid and, on Windows, its process handle. Such a process is not started
+/// suspended, so it is adopted a moment after it begins.
+pub fn adopt_process(pid: u32, handle: Option<usize>, cap_mb: Option<u64>, scoped: bool) -> JobGuard {
     #[cfg(windows)]
     {
         let mut job = None;
-        if let Some(handle) = child.raw_handle() {
+        if let Some(handle) = handle {
             unsafe {
                 if let Some(worker_job) = winjob::get() {
                     windows_sys::Win32::System::JobObjects::AssignProcessToJobObject(worker_job, handle as _);
@@ -460,7 +492,7 @@ pub fn adopt(child: &tokio::process::Child, cap_mb: Option<u64>, scoped: bool) -
     }
     #[cfg(not(windows))]
     {
-        let _ = child;
+        let _ = handle;
         JobGuard { pid, cap_mb: if scoped { cap_mb } else { None }, scoped, cgroup: Default::default(), oom_seen: Default::default() }
     }
 }
