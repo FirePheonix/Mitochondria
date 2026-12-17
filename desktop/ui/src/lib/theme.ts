@@ -1,0 +1,39 @@
+import { useEffect, useState } from "react";
+
+export type ThemePref = "system" | "light" | "dark";
+const KEY = "weft.theme";
+
+const read = (): ThemePref => {
+  try {
+    const v = localStorage.getItem(KEY);
+    return v === "light" || v === "dark" ? v : "system";
+  } catch {
+    return "system";
+  }
+};
+
+const apply = (pref: ThemePref) => {
+  const dark = pref === "dark" || (pref === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.classList.toggle("dark", dark);
+};
+
+apply(read());
+
+export function useTheme(): [ThemePref, (t: ThemePref) => void] {
+  const [pref, setPref] = useState<ThemePref>(read);
+  useEffect(() => {
+    apply(pref);
+    if (pref !== "system") return;
+    const mq = window.matchMedia("(prefers-color-scheme: dark)");
+    const on = () => apply("system");
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, [pref]);
+  return [
+    pref,
+    (t) => {
+      try { localStorage.setItem(KEY, t); } catch { /* storage is off */ }
+      setPref(t);
+    },
+  ];
+}

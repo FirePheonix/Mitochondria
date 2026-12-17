@@ -1,0 +1,36 @@
+// Types for the shared plain-JS modules that have no .d.ts of their own.
+
+declare module "@shared/loom.js" {
+  export interface LoomIo {
+    getJson(path: string): Promise<any>;
+    onEvent?(cb: (ev: any) => void): () => void;
+    mountTerminal?(el: HTMLElement, job: { id: string }): () => void;
+  }
+  export function mountLoom(root: HTMLElement, io: LoomIo): () => void;
+}
+
+declare module "@shared/terminal.js" {
+  export function mountTerminal(
+    el: HTMLElement,
+    opts: { jobId: string; io: { getJson(path: string): Promise<any>; postJson(path: string, body: unknown): Promise<any> } },
+  ): () => void;
+}
+
+declare module "@shared/memory-bar.js" {}
+
+declare module "*.svg" {
+  const src: string;
+  export default src;
+}
+
+interface WeftMemorySegment { label: string; mb: number; kind: string; over?: boolean }
+interface WeftMemoryBar {
+  segments(device: unknown, jobs: unknown[]): WeftMemorySegment[] & { over?: boolean };
+  renderMemoryBar(el: HTMLElement, segs: WeftMemorySegment[], opts?: { device?: unknown }): void;
+  jobLine(job: unknown): string;
+  jobLabel(job: unknown): string;
+  summary(device: unknown, segs: WeftMemorySegment[]): string;
+  fmt(mb: number): string;
+}
+// eslint-disable-next-line no-var
+declare var WeftMemoryBar: WeftMemoryBar | undefined;

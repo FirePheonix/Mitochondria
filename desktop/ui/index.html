@@ -1,44 +1,12 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Weft</title>
-<link rel="stylesheet" href="app.css">
-<link rel="stylesheet" href="shared/loom.css">
-</head>
-<body>
-
-<!-- First run: host or join -->
-<main class="onboard" id="onboard" hidden></main>
-
-<div class="app" id="shell" hidden>
-  <aside class="side">
-    <div class="side-top">
-      <div class="brand"><span class="mark"><svg viewBox="0 0 32 32"><path d="M9 11h14M9 16h14M9 21h14M13 7v18M19 7v18"/></svg></span>weft<span class="brand-dot">.</span></div>
-      <button class="ghost-ic" id="side-new" title="New job (N)"></button>
-    </div>
-    <nav class="nav" id="nav"></nav>
-    <p class="side-label">Recent</p>
-    <div class="recent" id="recent"></div>
-    <div class="profile-wrap">
-      <div class="menu" id="profile-menu" hidden></div>
-      <div class="profile" id="profile"></div>
-    </div>
-  </aside>
-
-  <section class="panel">
-    <header class="head" id="head"></header>
-    <div class="content" id="content"></div>
-  </section>
-
-  <aside class="drawer" id="drawer" hidden></aside>
-</div>
-
-<div class="modal-wrap" id="modal" hidden></div>
-<div class="toasts" id="toasts"></div>
-
-<script src="shared/memory-bar.js"></script>
-<script src="app.js"></script>
-</body>
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Weft</title>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
 </html>
