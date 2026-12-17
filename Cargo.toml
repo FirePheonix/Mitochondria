@@ -5,7 +5,7 @@ members = ["crates/weft-proto", "crates/weft-coordinator", "crates/weft-worker",
 exclude = ["desktop/src-tauri"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.2"
 edition = "2024"
 license = "MIT"
 
