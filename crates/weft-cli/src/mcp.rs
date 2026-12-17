@@ -598,6 +598,8 @@ mod tests {
             pending_reason: None,
             changes: None,
             activity: None,
+            agent_session: None,
+            summary: None,
             mem_now_mb: None,
         };
         let v = render(&job, None, agent_out::FIXTURE, 10_000);

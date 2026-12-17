@@ -330,6 +330,8 @@ mod tests {
             mem_now_mb: None,
             changes: None,
             activity: None,
+            agent_session: None,
+            summary: None,
         };
         db.save_job(&job).unwrap();
         let mut done = job.clone();

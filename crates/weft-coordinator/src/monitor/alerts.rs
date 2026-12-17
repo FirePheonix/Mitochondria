@@ -548,6 +548,8 @@ mod tests {
             mem_now_mb: None,
             changes: None,
             activity: None,
+            agent_session: None,
+            summary: None,
         }
     }
 

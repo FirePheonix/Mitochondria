@@ -209,6 +209,8 @@ mod tests {
                 group: None,
                 parent: None,
                 pty: None,
+                continues: None,
+                resume_session: None,
             },
             state,
             device_id: Some("d1".into()),
@@ -223,6 +225,8 @@ mod tests {
             mem_now_mb: None,
             changes: None,
             activity: None,
+            agent_session: None,
+            summary: None,
         }
     }
 
