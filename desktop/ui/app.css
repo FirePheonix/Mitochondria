@@ -378,3 +378,6 @@ input[type=range]:disabled { opacity: .4; }
 .codeline[data-copy]:hover { box-shadow: 0 0 0 1px var(--bubble-ring); color: var(--white); }
 .hint a { color: var(--toned); text-decoration: underline; text-underline-offset: 2px; }
 .hint a:hover { color: var(--white); }
+
+/* Loom fills the whole panel */
+.content.flush { padding: 0; overflow: hidden; }
