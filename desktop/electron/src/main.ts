@@ -1,13 +1,25 @@
-import { app, BrowserWindow, session } from 'electron';
+import { app, BrowserWindow, nativeTheme, session } from 'electron';
 import * as path from 'node:path';
-import { CSP, ENTRY, registerScheme, serveUi } from './protocol';
-import { uiDir } from './paths';
 import { registerBridge } from './bridge';
 import { ensureDaemon } from './daemon';
+import { uiDir } from './paths';
+import { CSP, ENTRY, registerScheme, serveUi } from './protocol';
+import { createTray, destroyTray } from './tray';
 
 registerScheme();
 
+const SMOKE = process.argv.includes('--smoke');
+const START_HIDDEN = process.argv.includes('--hidden');
+
 let win: BrowserWindow | null = null;
+let hasTray = false;
+let quitting = false;
+
+const overlay = () => ({
+  color: nativeTheme.shouldUseDarkColors ? '#0a0a0a' : '#ffffff',
+  symbolColor: nativeTheme.shouldUseDarkColors ? '#fafafa' : '#0a0a0a',
+  height: 40,
+});
 
 function createWindow(): BrowserWindow {
   const w = new BrowserWindow({
@@ -17,7 +29,9 @@ function createWindow(): BrowserWindow {
     minHeight: 640,
     show: false,
     title: 'Weft',
-    backgroundColor: '#0a0a0a',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0a0a0a' : '#ffffff',
+    titleBarStyle: 'hidden',
+    ...(process.platform === 'darwin' ? {} : { titleBarOverlay: overlay() }),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
@@ -27,32 +41,74 @@ function createWindow(): BrowserWindow {
       devTools: !app.isPackaged,
     },
   });
+  w.setMenuBarVisibility(false);
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.webContents.on('will-navigate', (e) => e.preventDefault());
   w.webContents.on('will-attach-webview', (e) => e.preventDefault());
-  w.once('ready-to-show', () => w.show());
+  // Closing the window keeps Weft (and its daemon) running from the tray.
+  w.on('close', (e) => {
+    if (hasTray && !quitting) {
+      e.preventDefault();
+      w.hide();
+    }
+  });
+  w.on('closed', () => {
+    win = null;
+  });
   void w.loadURL(ENTRY);
   return w;
 }
 
-app.whenReady().then(async () => {
-  session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
-  session.defaultSession.webRequest.onHeadersReceived((details, cb) => {
-    cb({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [CSP] } });
-  });
-  if (!(await ensureDaemon())) {
-    app.exit(process.argv.includes('--smoke') ? 1 : 0);
+function showMain(): void {
+  if (!win) {
+    win = createWindow();
+    win.once('ready-to-show', () => win?.show());
     return;
   }
-  registerBridge();
-  serveUi(uiDir());
-  win = createWindow();
-  if (process.argv.includes('--smoke')) smoke(win);
-});
+  if (win.isMinimized()) win.restore();
+  win.show();
+  win.focus();
+}
 
-app.on('window-all-closed', () => {
-  /* the tray keeps the app (and the daemon) alive; real quit comes from the tray */
-});
+/** Quit this window and the app. The daemon is detached and keeps running. */
+function quitWindow(): void {
+  quitting = true;
+  destroyTray();
+  app.quit();
+}
+
+if (!SMOKE && !app.requestSingleInstanceLock()) {
+  app.quit();
+} else {
+  app.on('second-instance', showMain);
+
+  app.whenReady().then(async () => {
+    session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+    session.defaultSession.webRequest.onHeadersReceived((details, cb) => {
+      cb({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [CSP] } });
+    });
+    if (!(await ensureDaemon())) {
+      app.exit(SMOKE ? 1 : 0);
+      return;
+    }
+    registerBridge();
+    serveUi(uiDir());
+    nativeTheme.on('updated', () => {
+      if (win && process.platform !== 'darwin') win.setTitleBarOverlay(overlay());
+    });
+    if (!SMOKE) hasTray = createTray(showMain, quitWindow);
+    win = createWindow();
+    if (SMOKE) smoke(win);
+    else if (!START_HIDDEN || !hasTray) win.once('ready-to-show', () => win?.show());
+  });
+
+  app.on('before-quit', () => {
+    quitting = true;
+  });
+  app.on('window-all-closed', () => {
+    if (!hasTray) app.quit();
+  });
+}
 
 /** `--smoke`: round-trip a few commands through the real renderer bridge, print the result, exit. */
 function smoke(w: BrowserWindow): void {
@@ -80,4 +136,3 @@ function smoke(w: BrowserWindow): void {
       });
   });
 }
-export { smoke };
