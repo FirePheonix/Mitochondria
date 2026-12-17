@@ -580,6 +580,80 @@ pub enum WorkerMsg {
         job_id: JobId,
         reason: String,
     },
+    /// The answer to `CoordMsg::Clean`. Coordinators that predate it ignore it.
+    CleanReport {
+        request_id: String,
+        items: Vec<CleanItem>,
+        report: CleanReport,
+    },
+}
+
+/// Something Weft keeps on a device that can be cleared without losing work.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[serde(rename_all = "kebab-case")]
+pub enum CleanKind {
+    /// Workspaces of jobs that have ended.
+    Workspaces,
+    /// Left-over change snapshots.
+    Snapshots,
+    /// The Linux box's apt, npm and pip caches.
+    BoxPackages,
+    /// The Linux box's `/tmp`.
+    BoxTmp,
+}
+
+impl CleanKind {
+    pub const ALL: [CleanKind; 4] = [CleanKind::Workspaces, CleanKind::Snapshots, CleanKind::BoxPackages, CleanKind::BoxTmp];
+
+    pub fn as_str(self) -> &'static str {
+        match self {
+            CleanKind::Workspaces => "workspaces",
+            CleanKind::Snapshots => "snapshots",
+            CleanKind::BoxPackages => "box-packages",
+            CleanKind::BoxTmp => "box-tmp",
+        }
+    }
+
+    pub fn parse(s: &str) -> Option<CleanKind> {
+        CleanKind::ALL.into_iter().find(|k| k.as_str() == s.trim())
+    }
+}
+
+/// How much of one kind of cache there is.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct CleanItem {
+    pub kind: CleanKind,
+    pub mb: u64,
+    /// Can't be cleared right now (a job is using it).
+    #[serde(default)]
+    pub in_use: bool,
+}
+
+/// What a cleaning freed (or, for a dry run, would free).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq, Default)]
+pub struct CleanReport {
+    pub freed_mb: u64,
+    /// Kinds left alone, each with the reason.
+    #[serde(default)]
+    pub skipped: Vec<String>,
+}
+
+/// What `POST /api/devices/{id}/clean` takes.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct CleanRequest {
+    /// Empty means every kind.
+    #[serde(default)]
+    pub kinds: Vec<CleanKind>,
+    #[serde(default)]
+    pub dry_run: bool,
+}
+
+/// What it answers.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct CleanResponse {
+    pub items: Vec<CleanItem>,
+    #[serde(flatten)]
+    pub report: CleanReport,
 }
 
 /// Coordinator → worker.
@@ -605,6 +679,14 @@ pub enum CoordMsg {
     /// Stop tracking a job the coordinator no longer owns (it finished or
     /// moved elsewhere while this device was offline); kill it if alive.
     DropJob { job_id: JobId },
+    /// Measure (`dry_run`) or clear this device's caches. Workers that
+    /// predate it ignore it.
+    Clean {
+        request_id: String,
+        kinds: Vec<CleanKind>,
+        #[serde(default)]
+        dry_run: bool,
+    },
 }
 
 // ---------------------------------------------------------------------------

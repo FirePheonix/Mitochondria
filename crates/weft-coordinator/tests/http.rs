@@ -34,6 +34,17 @@ async fn query_tokens_only_work_on_the_event_stream() {
 }
 
 #[tokio::test]
+async fn only_admins_clean() {
+    let (c, url, admin) = local().await;
+    let (code, _) = c.new_pairing_code(weft_proto::Role::Client);
+    let client = c.pair(&code, "phone").unwrap().token;
+    assert_eq!(request(&url, "POST", "/api/devices/nowhere/clean", None).await.0, 401);
+    assert_eq!(request(&url, "POST", "/api/devices/nowhere/clean", Some(&client)).await.0, 403);
+    // An admin gets as far as finding out there is no such device.
+    assert_eq!(request(&url, "POST", "/api/devices/nowhere/clean", Some(&admin)).await.0, 404);
+}
+
+#[tokio::test]
 async fn admins_list_and_revoke_tokens() {
     let (c, url, admin) = local().await;
     let (code, _) = c.new_pairing_code(weft_proto::Role::Client);

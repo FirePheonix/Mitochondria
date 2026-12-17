@@ -147,6 +147,17 @@ enum Cmd {
         #[arg(long)]
         undo: bool,
     },
+    /// Clear a device's caches: finished job folders, snapshots, Linux box
+    /// package caches and /tmp. Needs an admin token.
+    Clean {
+        device: String,
+        /// Only these (comma-separated: workspaces, snapshots, box-packages, box-tmp).
+        #[arg(long, value_delimiter = ',')]
+        what: Vec<String>,
+        /// Only show what would be freed.
+        #[arg(long)]
+        dry_run: bool,
+    },
     /// Print a fresh pairing code for adding a device (default) or a controller.
     PairCode {
         /// What the new device may do: worker (share its compute), client
@@ -319,6 +330,22 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
         Cmd::Drain { device, undo } => {
             let d: DeviceView = c.post(&format!("/api/devices/{}/drain", enc(&device)), &serde_json::json!({ "drain": !undo })).await?;
             println!("{} is {}", d.info.name, if d.draining { "draining" } else { "accepting work" });
+            Ok(0)
+        }
+        Cmd::Clean { device, what, dry_run } => {
+            let kinds = what
+                .iter()
+                .map(|w| weft_proto::CleanKind::parse(w).ok_or_else(|| anyhow::anyhow!("unknown cache '{w}' (workspaces, snapshots, box-packages, box-tmp)")))
+                .collect::<Result<Vec<_>, _>>()?;
+            let body = weft_proto::CleanRequest { kinds, dry_run };
+            let r: weft_proto::CleanResponse = c.post(&format!("/api/devices/{}/clean", enc(&device)), &body).await?;
+            for i in &r.items {
+                println!("{:<13} {:>6} MB{}", i.kind.as_str(), i.mb, if i.in_use { "  (in use)" } else { "" });
+            }
+            for s in &r.report.skipped {
+                println!("skipped {s}");
+            }
+            println!("{} {} MB", if dry_run { "would free" } else { "freed" }, r.report.freed_mb);
             Ok(0)
         }
         Cmd::PairCode { role } => {

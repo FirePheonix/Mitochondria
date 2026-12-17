@@ -138,6 +138,8 @@ pub struct Coordinator {
     events: broadcast::Sender<Event>,
     wake: Notify,
     next_conn: AtomicU64,
+    /// Cleaning requests waiting for their device's answer.
+    cleans: Mutex<HashMap<String, tokio::sync::oneshot::Sender<weft_proto::CleanResponse>>>,
     admin_token: String,
     pub schedules: crate::schedules::Schedules,
     pub config: Config,
@@ -236,6 +238,7 @@ impl Coordinator {
             events,
             wake: Notify::new(),
             next_conn: AtomicU64::new(1),
+            cleans: Mutex::new(HashMap::new()),
             admin_token,
             schedules: crate::schedules::Schedules::open(config.db_path.as_deref())?,
             config,
@@ -511,6 +514,29 @@ impl Coordinator {
         Ok(v)
     }
 
+    /// Ask a device to measure or clear its caches and wait for the answer.
+    /// `Ok(None)` means it didn't answer in time (or is an older worker).
+    pub async fn clean_device(
+        &self,
+        id_or_name: &str,
+        req: weft_proto::CleanRequest,
+        wait: std::time::Duration,
+    ) -> Result<Option<weft_proto::CleanResponse>> {
+        let request_id = new_id();
+        let (tx, rx) = tokio::sync::oneshot::channel();
+        {
+            let inner = self.lock();
+            let d = find_device(&inner, id_or_name).ok_or_else(|| anyhow!("no such device"))?;
+            let conn = d.conn.as_ref().ok_or_else(|| anyhow!("that device is offline"))?;
+            self.cleans.lock().unwrap_or_else(|e| e.into_inner()).insert(request_id.clone(), tx);
+            let kinds = if req.kinds.is_empty() { weft_proto::CleanKind::ALL.to_vec() } else { req.kinds };
+            let _ = conn.tx.send(CoordMsg::Clean { request_id: request_id.clone(), kinds, dry_run: req.dry_run });
+        }
+        let got = tokio::time::timeout(wait, rx).await;
+        self.cleans.lock().unwrap_or_else(|e| e.into_inner()).remove(&request_id);
+        Ok(got.ok().and_then(|r| r.ok()))
+    }
+
     pub fn forget_device(&self, id_or_name: &str) -> Result<()> {
         let mut inner = self.lock();
         let d = find_device(&inner, id_or_name).ok_or_else(|| anyhow!("no such device"))?;
@@ -719,6 +745,12 @@ impl Coordinator {
                     warn!(%err, "storing log failed");
                 }
                 self.emit(Event::Log { job_id, chunk });
+            }
+            WorkerMsg::CleanReport { request_id, items, report } => {
+                let tx = self.cleans.lock().unwrap_or_else(|e| e.into_inner()).remove(&request_id);
+                if let Some(tx) = tx {
+                    let _ = tx.send(weft_proto::CleanResponse { items, report });
+                }
             }
             WorkerMsg::JobChanges { job_id, changes } => {
                 let Some(e) = owned(&mut inner.jobs, &job_id, device_id) else { return };
