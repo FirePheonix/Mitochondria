@@ -147,6 +147,22 @@ enum Cmd {
         #[arg(long)]
         undo: bool,
     },
+    /// Change how much memory, CPU and disk a device gives Weft (admin token).
+    Share {
+        device: String,
+        /// Most memory Weft's jobs may use there, e.g. 2G or 1500M.
+        #[arg(long, value_parser = parse_size_mb)]
+        mem: Option<u64>,
+        /// Most CPU cores Weft's jobs may reserve there.
+        #[arg(long)]
+        cpus: Option<f32>,
+        /// Most disk Weft's workspaces may take up there, e.g. 20G.
+        #[arg(long, value_parser = parse_size_mb)]
+        disk: Option<u64>,
+        /// Remove every limit.
+        #[arg(long, conflicts_with_all = ["mem", "cpus", "disk"])]
+        no_limit: bool,
+    },
     /// Print a fresh pairing code for adding a device (default) or a controller.
     PairCode {
         /// What the new device may do: worker (share its compute), client
@@ -321,6 +337,28 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
             println!("{} is {}", d.info.name, if d.draining { "draining" } else { "accepting work" });
             Ok(0)
         }
+        Cmd::Share { device, mem, cpus, disk, no_limit } => {
+            let cur: DeviceView = c.get(&format!("/api/devices/{}", enc(&device))).await?;
+            let mut share = cur.resources.share.clone();
+            if no_limit {
+                share = weft_proto::Share::default();
+            } else {
+                anyhow::ensure!(mem.is_some() || cpus.is_some() || disk.is_some(), "say what to change: --mem, --cpus, --disk or --no-limit");
+                share.mem_mb = mem.or(share.mem_mb);
+                share.cpus = cpus.or(share.cpus);
+                share.disk_mb = disk.or(share.disk_mb);
+            }
+            let _: DeviceView = c.put(&format!("/api/devices/{}/share", enc(&device)), &share).await?;
+            let opt = |v: Option<u64>| v.map(gb).unwrap_or_else(|| "no limit".into());
+            println!(
+                "{}: memory {}, cpus {}, disk {}",
+                cur.info.name,
+                opt(share.mem_mb),
+                share.cpus.map(|c| c.to_string()).unwrap_or_else(|| "all".into()),
+                opt(share.disk_mb)
+            );
+            Ok(0)
+        }
         Cmd::PairCode { role } => {
             let v: serde_json::Value = c.post("/api/pair/code", &serde_json::json!({ "role": role })).await?;
             let code = v["code"].as_str().unwrap_or("?");
@@ -426,7 +464,7 @@ fn print_chunk(chunk: &weft_proto::LogChunk) {
 }
 
 fn print_devices(devices: &[DeviceView]) {
-    println!("{:<16} {:<8} {:<8} {:>5} {:>17} {:>11} {:>5} {:<8} AGENTS", "DEVICE", "STATE", "OS", "CPU", "MEMORY FREE/TOTAL", "SCHEDULABLE", "JOBS", "BATTERY");
+    println!("{:<16} {:<8} {:<8} {:>5} {:>17} {:>11} {:>6} {:>5} {:<8} AGENTS", "DEVICE", "STATE", "OS", "CPU", "MEMORY FREE/TOTAL", "SCHEDULABLE", "WEFT", "JOBS", "BATTERY");
     for d in devices {
         let state = if !d.online {
             "offline"
@@ -445,13 +483,14 @@ fn print_devices(devices: &[DeviceView]) {
             .unwrap_or_else(|| "-".into());
         let agents: Vec<&str> = d.info.agents.iter().map(|a| a.kind.as_str()).collect();
         println!(
-            "{:<16} {:<8} {:<8} {:>5} {:>17} {:>11} {:>5} {:<8} {}",
+            "{:<16} {:<8} {:<8} {:>5} {:>17} {:>11} {:>6} {:>5} {:<8} {}",
             trunc(&d.info.name, 16),
             state,
             d.info.platform.as_str(),
             d.resources.cpu_cores,
             format!("{}/{}", gb(d.resources.mem_available_mb), gb(d.resources.mem_total_mb)),
             gb(d.schedulable_mb),
+            if d.online { gb(d.resources.weft_mem_mb) } else { "-".into() },
             d.running_jobs.len(),
             battery,
             if agents.is_empty() { "-".into() } else { agents.join(",") }
@@ -469,6 +508,9 @@ fn print_job(j: &Job) {
     println!("device     {}", j.device_id.as_deref().unwrap_or("-"));
     println!("attempt    {}", j.attempt);
     println!("reserved   {} MB, {} cpu", j.spec.resources.mem_mb, j.spec.resources.cpu);
+    if let Some(m) = j.mem_now_mb {
+        println!("mem now    {m} MB");
+    }
     if let Some(p) = j.peak_mem_mb {
         println!("peak mem   {p} MB");
     }
@@ -485,6 +527,22 @@ fn print_job(j: &Job) {
         let hint = if ch.is_empty() || ch.too_large { String::new() } else { format!("  (weft diff {0} · weft apply {0})", j.id) };
         println!("changes    {ch}{hint}");
     }
+}
+
+/// "6G", "1500M" or a plain number of MB.
+fn parse_size_mb(s: &str) -> Result<u64, String> {
+    let t = s.trim().to_ascii_lowercase();
+    let t = t.strip_suffix('b').unwrap_or(&t);
+    let (num, mult) = match t.chars().last() {
+        Some('g') => (&t[..t.len() - 1], 1024.0),
+        Some('m') => (&t[..t.len() - 1], 1.0),
+        _ => (t, 1.0),
+    };
+    let v: f64 = num.trim().parse().map_err(|_| format!("not a size: {s} (try 2G or 1500M)"))?;
+    if v <= 0.0 {
+        return Err("size must be positive".into());
+    }
+    Ok((v * mult).round() as u64)
 }
 
 fn gb(mb: u64) -> String {
