@@ -327,6 +327,7 @@ mod tests {
             error: None,
             peak_mem_mb: None,
             pending_reason: None,
+            mem_now_mb: None,
             changes: None,
             activity: None,
         };

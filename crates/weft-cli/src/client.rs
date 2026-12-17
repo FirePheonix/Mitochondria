@@ -365,6 +365,7 @@ mod tests {
                 max_concurrent_jobs: 4,
                 reserve_mb: 0,
                 worker_version: String::new(),
+                remote_share: true,
             },
             resources: Resources { cpu_cores: 4, mem_total_mb: 8000, mem_available_mb: 8000, accepting: true, ..Resources::default() },
             running_jobs: vec![],
