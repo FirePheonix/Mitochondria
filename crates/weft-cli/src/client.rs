@@ -131,6 +131,23 @@ impl Client {
         Self::read(r).await
     }
 
+    /// The job to continue for `id`: a session id (its first job) means the
+    /// session's newest job; any other id is used as given.
+    pub async fn continue_target(&self, id: &str) -> String {
+        let sessions: Vec<weft_proto::Session> = self.get("/api/sessions?limit=500").await.unwrap_or_default();
+        sessions.iter().find(|s| s.id == id).and_then(|s| s.jobs.last().cloned()).unwrap_or_else(|| id.to_string())
+    }
+
+    /// Continue a finished agent job; returns the new job.
+    pub async fn continue_job(&self, id: &str, prompt: &str, timeout_secs: Option<u64>) -> Result<Job> {
+        let mut body = serde_json::json!({ "prompt": prompt });
+        if let Some(t) = timeout_secs {
+            body["timeout_secs"] = t.into();
+        }
+        let target = self.continue_target(id).await;
+        self.post(&format!("/api/jobs/{}/continue", enc(&target)), &body).await
+    }
+
     pub async fn delete<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
         let r = self.http.delete(format!("{}{path}", self.base)).bearer_auth(&self.token).send().await.with_context(|| format!("cannot reach {}", self.base))?;
         Self::read(r).await
