@@ -1,3 +1,4 @@
+mod attach;
 mod changes_cmd;
 mod client;
 mod mcp;
@@ -61,6 +62,9 @@ struct Place {
     /// Submit and print the job id without waiting.
     #[arg(long)]
     detach: bool,
+    /// Give the job a terminal and attach to it: full-screen programs work and you can type into it.
+    #[arg(long)]
+    pty: bool,
 }
 
 #[derive(Subcommand)]
@@ -103,6 +107,8 @@ enum Cmd {
         #[arg(last = true)]
         args: Vec<String>,
     },
+    /// Use a running job's terminal (started with --pty). Ctrl-] then d detaches.
+    Attach { id: String },
     /// List jobs, newest first.
     Jobs {
         #[arg(long)]
@@ -274,6 +280,7 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
             }
             submit_and_follow(c, &spec, place.detach).await
         }
+        Cmd::Attach { id } => attach::attach(c, &id).await,
         Cmd::Jobs { state, limit, json } => {
             let jobs = c.jobs(state.as_deref(), limit).await?;
             let names = device_names(c).await;
@@ -368,6 +375,10 @@ fn apply(spec: &mut JobSpec, p: &Place) -> Result<()> {
         spec.env.insert(k.to_string(), v.to_string());
     }
     spec.unset_env = p.unset_env.clone();
+    if p.pty {
+        let (cols, rows) = attach::local_size();
+        spec.pty = Some(weft_proto::PtySize { cols, rows });
+    }
     if let Some(r) = p.retries {
         spec.max_retries = r;
     }
@@ -381,6 +392,9 @@ async fn submit_and_follow(c: &Client, spec: &JobSpec, detach: bool) -> Result<i
         return Ok(0);
     }
     eprintln!("weft: job {} submitted ({} MB)", job.id, job.spec.resources.mem_mb);
+    if spec.pty.is_some() {
+        return attach::attach(c, &job.id).await;
+    }
     // Ctrl-C stops the remote job too, as it would a local command.
     let job = tokio::select! {
         r = c.follow(&job.id, print_chunk) => r?,
