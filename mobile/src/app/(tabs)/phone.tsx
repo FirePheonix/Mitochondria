@@ -5,6 +5,7 @@ import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-nat
 import { WeftWorker, type BoxState, type WorkerStatus } from "../../../modules/weft-worker";
 import { useStore } from "../../store";
 import { dur, gb, mono, useTheme } from "../../theme";
+import { StorageCard } from "../../storage-card";
 import { Button, Dot, KV } from "../../ui";
 
 const SETTINGS = "weft-share-settings";
@@ -211,6 +212,8 @@ export default function ThisPhone() {
           )}
         </View>
       ) : null}
+
+      <StorageCard card={card} label={label} />
 
       <View style={card}>
         <Pressable onPress={() => { setShowLog(!showLog); if (!showLog) setLog(WeftWorker?.logs().slice(-80) ?? []); }}>
