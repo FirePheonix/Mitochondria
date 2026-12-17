@@ -78,6 +78,7 @@ pub fn router(c: Shared) -> Router {
         .route("/ws/worker", get(worker_ws))
         .route("/", get(dashboard))
         .route("/app.js", get(dashboard_js))
+        .route("/shared/memory-bar.js", get(memory_bar_js))
         .route("/app.css", get(dashboard_css))
         .layer(middleware::map_response(security_headers))
         .with_state(c)
@@ -396,6 +397,10 @@ async fn dashboard() -> impl IntoResponse {
 
 async fn dashboard_js() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../../../dashboard/app.js"))
+}
+
+async fn memory_bar_js() -> impl IntoResponse {
+    ([(header::CONTENT_TYPE, "text/javascript; charset=utf-8")], include_str!("../../../shared/memory-bar.js"))
 }
 
 async fn dashboard_css() -> impl IntoResponse {
