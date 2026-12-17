@@ -75,7 +75,7 @@ pub fn sweep(root: &Path, running: &HashSet<String>, budget_mb: Option<u64>, kee
 
 /// Total size of a directory tree (not following links) and when a file in
 /// it last changed (the directory's own time if it holds no files).
-fn dir_size(root: &Path) -> (u64, SystemTime) {
+pub(crate) fn dir_size(root: &Path) -> (u64, SystemTime) {
     let mut total = 0u64;
     let mut newest: Option<SystemTime> = None;
     let mut stack = vec![root.to_path_buf()];
