@@ -49,6 +49,8 @@ pub fn router(c: Shared) -> Router {
         .route("/api/jobs/{id}/cancel", post(cancel))
         .route("/api/jobs/{id}/pause", post(pause))
         .route("/api/jobs/{id}/resume", post(resume))
+        .route("/api/jobs/{id}/input", post(job_input))
+        .route("/api/jobs/{id}/resize", post(job_resize))
         .route("/api/jobs/{id}/logs", get(logs))
         .route("/api/jobs/{id}/changes", get(changes))
         .route("/api/agents", post(spawn_agent))
@@ -81,6 +83,7 @@ pub fn router(c: Shared) -> Router {
         .route("/app.js", get(dashboard_js))
         .route("/app.css", get(dashboard_css))
         .route("/shared/{file}", get(shared_asset))
+        .route("/shared/vendor/xterm/{file}", get(xterm_asset))
         .layer(middleware::map_response(security_headers))
         .with_state(c)
 }
@@ -274,6 +277,36 @@ fn set_paused(c: &Shared, id: &str, paused: bool) -> ApiResult<weft_proto::Job> 
 }
 
 #[derive(Deserialize)]
+struct InputBody {
+    data: String,
+}
+
+#[derive(Deserialize)]
+struct ResizeBody {
+    cols: u16,
+    rows: u16,
+}
+
+fn pty_err(e: anyhow::Error) -> ApiError {
+    let code = if e.to_string() == "no such job" { StatusCode::NOT_FOUND } else { StatusCode::CONFLICT };
+    ApiError(code, e.to_string())
+}
+
+/// Keystrokes for a job running in a terminal.
+async fn job_input(State(c): State<Shared>, Path(id): Path<String>, Json(b): Json<InputBody>) -> ApiResult<serde_json::Value> {
+    if b.data.len() > 64 * 1024 {
+        return Err(bad("input is at most 64 KB at a time"));
+    }
+    c.job_input(&id, b.data).map_err(pty_err)?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+async fn job_resize(State(c): State<Shared>, Path(id): Path<String>, Json(b): Json<ResizeBody>) -> ApiResult<serde_json::Value> {
+    c.job_resize(&id, b.cols, b.rows).map_err(|e| if e.to_string().starts_with("cols") { bad(e) } else { pty_err(e) })?;
+    Ok(Json(json!({ "ok": true })))
+}
+
+#[derive(Deserialize)]
 struct LogsQuery {
     after: Option<u64>,
     limit: Option<usize>,
@@ -420,6 +453,17 @@ async fn dashboard_css() -> impl IntoResponse {
     ([(header::CONTENT_TYPE, "text/css; charset=utf-8")], include_str!("../../../dashboard/app.css"))
 }
 
+/// xterm.js (MIT, vendored in shared/vendor/xterm) for interactive terminals.
+async fn xterm_asset(Path(file): Path<String>) -> Response {
+    let (kind, body) = match file.as_str() {
+        "xterm.js" => ("text/javascript; charset=utf-8", include_str!("../../../shared/vendor/xterm/xterm.js")),
+        "addon-fit.js" => ("text/javascript; charset=utf-8", include_str!("../../../shared/vendor/xterm/addon-fit.js")),
+        "xterm.css" => ("text/css; charset=utf-8", include_str!("../../../shared/vendor/xterm/xterm.css")),
+        _ => return StatusCode::NOT_FOUND.into_response(),
+    };
+    ([(header::CONTENT_TYPE, kind)], body).into_response()
+}
+
 /// The plain-JS files shared with the desktop app and the phone app (see
 /// `shared/`). Served from this origin so the page's CSP stays `script-src 'self'`.
 async fn shared_asset(Path(file): Path<String>) -> Response {
@@ -429,6 +473,7 @@ async fn shared_asset(Path(file): Path<String>) -> Response {
         "loom.js" => ("text/javascript; charset=utf-8", include_str!("../../../shared/loom.js")),
         "loom.css" => ("text/css; charset=utf-8", include_str!("../../../shared/loom.css")),
         "memory-bar.js" => ("text/javascript; charset=utf-8", include_str!("../../../shared/memory-bar.js")),
+        "terminal.js" => ("text/javascript; charset=utf-8", include_str!("../../../shared/terminal.js")),
         _ => return StatusCode::NOT_FOUND.into_response(),
     };
     ([(header::CONTENT_TYPE, kind)], body).into_response()

@@ -547,14 +547,18 @@ async function showLoom() {
   if (unmountLoom || loomLoading) return;
   loomLoading = true;
   try {
-    const { mountLoom } = await import("/shared/loom.js");
+    const [{ mountLoom }, { mountTerminal }] = await Promise.all([import("/shared/loom.js"), import("/shared/terminal.js")]);
     if (S.view !== "loom") return;
     const list = $("#list");
     list.innerHTML = "";
     list.classList.add("flush");
+    const getJson = (path) => api(path);
+    const postJson = (path, body) => api(path, { method: "POST", body: JSON.stringify(body) });
+    const onEvent = (cb) => { eventListeners.add(cb); return () => eventListeners.delete(cb); };
     unmountLoom = mountLoom(list, {
-      getJson: (path) => api(path),
-      onEvent: (cb) => { eventListeners.add(cb); return () => eventListeners.delete(cb); },
+      getJson,
+      onEvent,
+      mountTerminal: (el, job) => mountTerminal(el, { jobId: job.id, io: { getJson, postJson, onEvent } }),
     });
   } catch (e) { toast(e.message); } finally { loomLoading = false; }
 }

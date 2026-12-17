@@ -55,3 +55,22 @@ pub fn run(mb: u64, secs: u64, ramp_secs: u64, busy: u32, tick_ms: u64) {
     }
     println!("done");
 }
+
+/// `weft-worker tty-probe`: prints whether stdin and stdout are terminals,
+/// then echoes each line it is sent as `got:LINE` until `quit` or the end of
+/// its input.
+pub fn tty_probe() {
+    use std::io::{BufRead, IsTerminal, Write};
+    println!("tty-probe stdin_tty={} stdout_tty={}", std::io::stdin().is_terminal(), std::io::stdout().is_terminal());
+    let _ = std::io::stdout().flush();
+    for line in std::io::stdin().lock().lines() {
+        let Ok(line) = line else { break };
+        let line = line.trim_end_matches('\r');
+        if line == "quit" {
+            break;
+        }
+        println!("got:{line}");
+        let _ = std::io::stdout().flush();
+    }
+    println!("probe-done");
+}

@@ -208,6 +208,7 @@ mod tests {
                 max_retries: 2,
                 group: None,
                 parent: None,
+                pty: None,
             },
             state,
             device_id: Some("d1".into()),

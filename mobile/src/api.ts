@@ -117,6 +117,11 @@ export class Api {
     this.req<DeviceView>(`/api/devices/${id}/drain`, { method: "POST", body: JSON.stringify({ drain }) });
   logs = (id: string, after?: number) =>
     this.req<LogChunk[]>(`/api/jobs/${id}/logs?limit=5000${after != null ? `&after=${after}` : ""}`);
+  /** Type into a running job that has a terminal. */
+  input = (id: string, data: string) =>
+    this.req<{ ok: boolean }>(`/api/jobs/${id}/input`, { method: "POST", body: JSON.stringify({ data }) });
+  resize = (id: string, cols: number, rows: number) =>
+    this.req<{ ok: boolean }>(`/api/jobs/${id}/resize`, { method: "POST", body: JSON.stringify({ cols, rows }) });
   pairCode = () => this.req<{ code: string; expires_ms: number }>("/api/pair/code", { method: "POST", body: "{}" });
 
   /** Live events; reconnects until `close()` is called. */
