@@ -294,6 +294,12 @@ pub struct JobSpec {
     /// How many times to re-run the job elsewhere if its device is lost.
     #[serde(default = "default_retries")]
     pub max_retries: u32,
+    /// The orchestrator session that submitted this job (groups threads in Loom).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub group: Option<String>,
+    /// The job that spawned this one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<JobId>,
 }
 
 fn default_retries() -> u32 {
@@ -318,6 +324,8 @@ impl JobSpec {
             backend: BackendKind::Process,
             image: None,
             max_retries: default_retries(),
+            group: None,
+            parent: None,
         }
     }
 
@@ -423,6 +431,28 @@ pub struct Job {
     /// itself is at `/api/jobs/{id}/changes`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub changes: Option<ChangeSummary>,
+    /// What an agent job is doing right now, from its event stream.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub activity: Option<Activity>,
+}
+
+/// A live summary of an agent's work, shown in Loom.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct Activity {
+    /// Plain-language current step, e.g. "Editing README.md".
+    pub now: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool: Option<String>,
+    #[serde(default)]
+    pub turns: u32,
+    #[serde(default)]
+    pub tokens: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+    #[serde(default)]
+    pub done: bool,
+    #[serde(default)]
+    pub at_ms: i64,
 }
 
 /// Size of a job's changes, shown with the job.
@@ -764,6 +794,20 @@ impl Role {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn old_specs_without_group_still_parse() {
+        let old = r#"{"kind":{"type":"shell","script":"true"}}"#;
+        let spec: JobSpec = serde_json::from_str(old).unwrap();
+        assert_eq!((spec.group.clone(), spec.parent.clone()), (None, None));
+        let mut spec = JobSpec::shell("true");
+        spec.group = Some("mcp-h-1".into());
+        spec.parent = Some("abc".into());
+        let back: JobSpec = serde_json::from_str(&serde_json::to_string(&spec).unwrap()).unwrap();
+        assert_eq!(back.group.as_deref(), Some("mcp-h-1"));
+        assert_eq!(back.parent.as_deref(), Some("abc"));
+        assert!(!serde_json::to_string(&JobSpec::shell("x")).unwrap().contains("group"));
+    }
+
     use super::*;
 
     #[test]

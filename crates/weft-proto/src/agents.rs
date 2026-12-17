@@ -10,6 +10,9 @@ pub struct AgentDef {
     pub binaries: &'static [&'static str],
     /// Arguments placed before the user's extra arguments.
     pub pre_args: &'static [&'static str],
+    /// Arguments that make the agent emit structured events, placed after
+    /// `pre_args` unless the caller chose an `--output-format` already.
+    pub live_args: &'static [&'static str],
     /// Long flag introducing the prompt, passed joined as `--flag=<prompt>` so
     /// a prompt starting with `-` can never be read as another option (or as
     /// a missing value). `None` passes it as a positional argument.
@@ -23,11 +26,11 @@ pub struct AgentDef {
 }
 
 pub const KNOWN: &[AgentDef] = &[
-    AgentDef { kind: "claude", binaries: &["claude"], pre_args: &["-p"], prompt_flag: None, end_of_options: true, default_mem_mb: 768 },
-    AgentDef { kind: "codex", binaries: &["codex"], pre_args: &["exec"], prompt_flag: None, end_of_options: true, default_mem_mb: 512 },
-    AgentDef { kind: "opencode", binaries: &["opencode"], pre_args: &["run"], prompt_flag: None, end_of_options: true, default_mem_mb: 512 },
-    AgentDef { kind: "gemini", binaries: &["gemini"], pre_args: &[], prompt_flag: Some("--prompt"), end_of_options: false, default_mem_mb: 512 },
-    AgentDef { kind: "aider", binaries: &["aider"], pre_args: &["--yes-always"], prompt_flag: Some("--message"), end_of_options: false, default_mem_mb: 512 },
+    AgentDef { kind: "claude", binaries: &["claude"], pre_args: &["-p"], live_args: &["--output-format", "stream-json", "--verbose"], prompt_flag: None, end_of_options: true, default_mem_mb: 768 },
+    AgentDef { kind: "codex", binaries: &["codex"], pre_args: &["exec"], live_args: &[], prompt_flag: None, end_of_options: true, default_mem_mb: 512 },
+    AgentDef { kind: "opencode", binaries: &["opencode"], pre_args: &["run"], live_args: &[], prompt_flag: None, end_of_options: true, default_mem_mb: 512 },
+    AgentDef { kind: "gemini", binaries: &["gemini"], pre_args: &[], live_args: &[], prompt_flag: Some("--prompt"), end_of_options: false, default_mem_mb: 512 },
+    AgentDef { kind: "aider", binaries: &["aider"], pre_args: &["--yes-always"], live_args: &[], prompt_flag: Some("--message"), end_of_options: false, default_mem_mb: 512 },
 ];
 
 pub fn find(kind: &str) -> Option<&'static AgentDef> {
@@ -44,6 +47,9 @@ pub fn build_args(kind: &str, prompt: &str, extra: &[String]) -> Vec<String> {
     let def = find(kind);
     if let Some(def) = def {
         out.extend(def.pre_args.iter().map(|s| s.to_string()));
+        if !extra.iter().any(|a| a == "--output-format" || a.starts_with("--output-format=")) {
+            out.extend(def.live_args.iter().map(|s| s.to_string()));
+        }
     }
     // Extra args are intentionally flags, so they always come first.
     out.extend(extra.iter().cloned());
@@ -65,9 +71,14 @@ mod tests {
     use super::*;
 
     #[test]
-    fn claude_runs_in_print_mode() {
+    fn a_chosen_output_format_wins() {
         let args = build_args("claude", "hello", &["--output-format".into(), "json".into()]);
         assert_eq!(args, ["-p", "--output-format", "json", "--", "hello"]);
+    }
+
+    #[test]
+    fn claude_streams_events_by_default() {
+        assert_eq!(build_args("claude", "hi", &[]), ["-p", "--output-format", "stream-json", "--verbose", "--", "hi"]);
     }
 
     #[test]
