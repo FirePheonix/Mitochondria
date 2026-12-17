@@ -440,14 +440,71 @@ What you *installed* (for example Claude Code, 325 MB) is not cache. It's listed
 
 ---
 
+## Part D: Terminals for any agent
+
+Loom must not depend on one agent's output format. Every thread gets two tabs:
+- **Terminal:** raw output with ANSI colours, for any job (Codex, OpenCode, a build, anything).
+- **Events:** shown when an adapter recognises the stream. Claude's stream-json adapter is the first; Codex and others are added to the adapter registry later.
+
+A job can also run **inside a pseudo-terminal** (`pty: true`), so full-screen TUIs work and the owner can type into it from any screen.
+
+### Task D1: Generic terminal rendering and adapters
+
+**Files:** `shared/ansi.js` (new), `shared/agent-events.js` (the A5 owner adds `adapters`), `shared/loom.js` (the Terminal tab)
+
+**Interfaces:**
+- `export function ansiToSpans(text: string) -> {text, fg, bg, bold, dim, italic, underline}[][]`:
+  - lines of styled spans;
+  - handles SGR 16, 256 and truecolour codes, `\r` overwrites, `\b`, and line erase `\x1b[K`;
+  - drops other CSI and OSC sequences.
+- `export const adapters = [{ name: "claude", detect(firstLines) -> bool, Transcript }]`. With no adapter match, Loom opens the Terminal tab.
+- Tests: `colours_and_bold_survive`, `carriage_return_overwrites_the_line`, `unknown_escape_sequences_are_dropped`.
+
+### Task D2: Jobs in a pseudo-terminal, with input
+
+**Files:**
+- `crates/weft-proto/src/lib.rs`:
+  - `JobSpec.pty: Option<PtySize { cols: u16, rows: u16 }>`
+  - `CoordMsg::JobInput { job_id, data: String }`
+  - `CoordMsg::JobResize { job_id, cols, rows }`
+- `crates/weft-worker/src/pty.rs` (new, `portable-pty` crate: ConPTY on Windows, openpty elsewhere, including Android and the Linux box)
+- `crates/weft-worker/src/exec.rs`
+- `crates/weft-coordinator/src/{state,api}.rs`: `POST /api/jobs/{id}/input` and `POST /api/jobs/{id}/resize`, for admin or client tokens; 409 when the job isn't running or has no pty.
+- `crates/weft-cli/src/attach.rs` (new):
+  - `weft attach <id>` puts the local terminal in raw mode, forwards keystrokes and window size, and prints output live.
+  - `Ctrl-] d` detaches.
+  - `weft run --pty` / `weft agent --pty` attach right away.
+
+**Details:**
+- PTY output goes out as `Stream::Stdout` chunks. The worker decodes UTF-8 incrementally, so a character split across reads is never mangled.
+- Box jobs run proot inside the PTY.
+
+**Tests:**
+- `a_pty_job_sees_a_terminal`: cluster test; `python -c` or `cmd /c` checks `isatty`. On Windows, assert the ConPTY output contains the echoed input.
+- `input_reaches_a_running_pty_job`: `cat` or `findstr` echoes a line sent through the API.
+- `input_to_a_job_without_pty_is_409`
+- `utf8_split_across_reads_is_intact`
+
+### Task D3: Interactive terminal in the apps
+
+**Files:**
+- `shared/vendor/xterm/` (xterm.js and its fit addon, MIT, vendored with their LICENSE files, no CDN)
+- `shared/terminal.js` (new): `export function mountTerminal(el, { jobId, io: { getJson, postJson, onEvent } }) -> () => void`
+- Desktop and dashboard: Loom's Terminal tab uses `mountTerminal` when `job.spec.pty`; otherwise it uses read-only `ansiToSpans`.
+- Mobile: the thread screen's Terminal tab renders `ansiToSpans`, plus an input bar ("Send", plus Ctrl-C, Tab, ↑, ↓ and Esc keys) posting to `/input`.
+
+Typing into a job is allowed only for its owner's tokens (admin or client). Worker tokens get 403.
+
+---
+
 ## Order and demo
 
 1. **First demo:** A1 → A5, then A6, the desktop Loom. Demo it by running the README orchestrator with three phone agents.
 2. **Memory:** B1 → B4. The phone slider and memory bar make phone limits visible before more agents land there.
 3. **Storage:** C1 → C3.
 4. **Web and phone Loom:** A7 and A8.
+5. **Terminals:** D1 → D3, wired into Loom after A6.
 
 **Later, separate plans:**
-- An interactive terminal: PTY sessions on any device, rendered with xterm.js, admin-only and off by default per device.
 - Phone notifications when a thread finishes.
 - Codex and OpenCode event formats in `live_args`.
