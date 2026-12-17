@@ -328,6 +328,7 @@ mod tests {
             peak_mem_mb: None,
             pending_reason: None,
             changes: None,
+            activity: None,
         };
         db.save_job(&job).unwrap();
         let mut done = job.clone();

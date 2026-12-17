@@ -278,6 +278,49 @@ impl Drop for CancelOnDrop<'_> {
     }
 }
 
+/// The job `weft_spawn_agent` submits for these arguments.
+fn spawn_spec(args: &Value) -> Result<JobSpec> {
+            let req = AgentRequest {
+                agent: s(args, "agent").ok_or_else(|| anyhow::anyhow!("agent is required"))?,
+                prompt: s(args, "prompt").ok_or_else(|| anyhow::anyhow!("prompt is required"))?,
+                args: args
+                    .get("args")
+                    .and_then(|a| a.as_array())
+                    .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                    .unwrap_or_default(),
+                device: None,
+                repo: s(args, "repo"),
+                mem_mb: None,
+                timeout_secs: None,
+                env: Default::default(),
+                unset_env: vec![],
+            };
+            let mut spec = req.into_spec();
+            let default_mem = spec.resources.mem_mb;
+            apply_placement(&mut spec, args)?;
+            if n(args, "mem_mb").is_none() {
+                spec.resources.mem_mb = default_mem;
+            }
+    Ok(spec)
+}
+
+/// One value per `weft mcp` process: the orchestrator session its jobs belong to.
+pub fn session_group() -> &'static str {
+    static GROUP: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    GROUP.get_or_init(|| {
+        let host = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "host".into());
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+        format!("mcp-{host}-{:04x}", (nanos ^ std::process::id().rotate_left(7)) as u16)
+    })
+}
+
+/// Mark a job as belonging to this session, and as the child of the job whose
+/// agent is calling (`WEFT_JOB_ID`, set for jobs running under Weft).
+pub fn stamp(spec: &mut JobSpec) {
+    spec.group = Some(session_group().to_string());
+    spec.parent = std::env::var("WEFT_JOB_ID").ok().filter(|v| !v.is_empty());
+}
+
 /// Wait for a job this call just submitted and report it.
 async fn submitted(client: &Client, job: Job, wait: u64, tail_bytes: usize) -> Result<Value> {
     let mut guard = CancelOnDrop { client, id: Some(job.id.clone()) };
@@ -309,6 +352,7 @@ async fn result(client: &Client, job: Job, wait: u64, tail_bytes: usize) -> Resu
 }
 
 fn apply_placement(spec: &mut JobSpec, args: &Value) -> Result<()> {
+    stamp(spec);
     spec.placement.device = s(args, "device");
     if let Some(p) = s(args, "platform") {
         spec.placement.platform = Some(Platform::parse(&p).ok_or_else(|| anyhow::anyhow!("unknown platform {p}"))?);
@@ -379,27 +423,7 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
             submitted(client, job, wait, tail_bytes).await
         }
         "weft_spawn_agent" => {
-            let req = AgentRequest {
-                agent: s(args, "agent").ok_or_else(|| anyhow::anyhow!("agent is required"))?,
-                prompt: s(args, "prompt").ok_or_else(|| anyhow::anyhow!("prompt is required"))?,
-                args: args
-                    .get("args")
-                    .and_then(|a| a.as_array())
-                    .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
-                    .unwrap_or_default(),
-                device: None,
-                repo: s(args, "repo"),
-                mem_mb: None,
-                timeout_secs: None,
-                env: Default::default(),
-                unset_env: vec![],
-            };
-            let mut spec = req.into_spec();
-            let default_mem = spec.resources.mem_mb;
-            apply_placement(&mut spec, args)?;
-            if n(args, "mem_mb").is_none() {
-                spec.resources.mem_mb = default_mem;
-            }
+            let spec = spawn_spec(args)?;
             let job = client.submit(&spec).await?;
             submitted(client, job, wait, tail_bytes).await
         }
@@ -517,6 +541,21 @@ mod tests {
         assert_eq!(tail("abc", 10), "abc");
         assert_eq!(tail("abcdef", 3), "…def");
         assert_eq!(tail("ééé", 3), "…é");
+    }
+
+    #[test]
+    fn mcp_jobs_carry_the_session_group() {
+        // One test owns WEFT_JOB_ID so parallel tests cannot race on it.
+        unsafe { std::env::remove_var("WEFT_JOB_ID") };
+        let args = json!({ "agent": "claude", "prompt": "hi" });
+        let spec = spawn_spec(&args).unwrap();
+        assert_eq!(spec.group.as_deref(), Some(session_group()));
+        assert!(session_group().starts_with("mcp-"));
+        assert_eq!(spec.parent, None);
+        unsafe { std::env::set_var("WEFT_JOB_ID", "abc") };
+        let spec = spawn_spec(&args).unwrap();
+        unsafe { std::env::remove_var("WEFT_JOB_ID") };
+        assert_eq!(spec.parent.as_deref(), Some("abc"));
     }
 
     #[tokio::test]

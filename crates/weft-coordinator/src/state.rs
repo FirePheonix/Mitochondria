@@ -395,6 +395,7 @@ impl Coordinator {
             peak_mem_mb: None,
             pending_reason: Some("waiting for the scheduler".into()),
             changes: None,
+            activity: None,
         };
         self.db().save_job(&job)?;
         self.lock().jobs.insert(job.id.clone(), JobEntry::new(job.clone()));
