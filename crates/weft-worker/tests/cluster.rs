@@ -340,7 +340,12 @@ async fn cleaning_through_the_api_frees_a_finished_workspace() {
     assert!(ws.exists());
     assert!(r.items.iter().any(|i| i.kind == weft_proto::CleanKind::Workspaces));
 
+    // A folder that changed moments ago is left alone (a job may have just
+    // started there); once it has been still for a while it goes.
     let req = weft_proto::CleanRequest { kinds: vec![weft_proto::CleanKind::Workspaces], dry_run: false };
+    let r = k.c.clean_device("dev-laptop", req.clone(), Duration::from_secs(20)).await.unwrap().expect("the worker answers");
+    assert!(ws.exists(), "{r:?}");
+    tokio::time::sleep(weft_worker::clean::MIN_AGE + Duration::from_secs(1)).await;
     let r = k.c.clean_device("dev-laptop", req, Duration::from_secs(20)).await.unwrap().expect("the worker answers");
     assert!(!ws.exists(), "{r:?}");
     assert!(k.c.clean_device("nope", Default::default(), Duration::from_secs(1)).await.is_err());

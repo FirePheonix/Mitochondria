@@ -60,6 +60,11 @@ pub fn measure(data_dir: &Path, box_root: Option<&Path>, running: &HashSet<Strin
     items
 }
 
+/// A folder that changed more recently than this is left alone: the running
+/// set is a snapshot, and a job that starts just after it must not lose its
+/// brand-new workspace.
+pub const MIN_AGE: Duration = Duration::from_secs(10);
+
 /// Clear the given kinds (or, with `dry_run`, only say what would be freed).
 pub fn clean(
     data_dir: &Path,
@@ -68,6 +73,18 @@ pub fn clean(
     box_busy: bool,
     kinds: &[CleanKind],
     dry_run: bool,
+) -> CleanReport {
+    clean_older_than(data_dir, box_root, running, box_busy, kinds, dry_run, MIN_AGE)
+}
+
+fn clean_older_than(
+    data_dir: &Path,
+    box_root: Option<&Path>,
+    running: &HashSet<String>,
+    box_busy: bool,
+    kinds: &[CleanKind],
+    dry_run: bool,
+    min_age: Duration,
 ) -> CleanReport {
     let mut report = CleanReport::default();
     let mut seen = HashSet::new();
@@ -82,8 +99,7 @@ pub fn clean(
                 if dry_run {
                     report.freed_mb += folders_bytes(&root, running) / MB;
                 } else {
-                    // Everything not running is "old enough".
-                    report.freed_mb += workspaces::sweep(&root, running, None, Duration::ZERO).freed_mb;
+                    report.freed_mb += workspaces::sweep(&root, running, None, min_age).freed_mb;
                 }
             }
             CleanKind::BoxPackages | CleanKind::BoxTmp => {
@@ -213,14 +229,14 @@ mod tests {
         let items = measure(&data, Some(&root), &running(), false);
         assert_eq!(mb_of(&items, CleanKind::Workspaces), 2);
         assert_eq!(mb_of(&items, CleanKind::Snapshots), 1);
-        let r = clean(&data, Some(&root), &running(), false, &[CleanKind::Workspaces, CleanKind::Snapshots], false);
+        let r = clean_older_than(&data, Some(&root), &running(), false, &[CleanKind::Workspaces, CleanKind::Snapshots], false, Duration::ZERO);
         assert_eq!(r.freed_mb, 3);
         assert!(!data.join("workspaces/done1").exists() && !data.join("snapshots/old1").exists());
         assert!(data.join("workspaces/live1/f.bin").exists() && data.join("snapshots/live1/f.bin").exists());
 
         // The box was not asked for, so it is as it was; and installed tools
         // are never cache.
-        let r = clean(&data, Some(&root), &running(), false, &CleanKind::ALL, false);
+        let r = clean_older_than(&data, Some(&root), &running(), false, &CleanKind::ALL, false, Duration::ZERO);
         assert!(root.join("root/.local/bin/claude").exists());
         assert!(!root.join("var/cache/apt/archives/a.deb").exists() && !root.join("root/.npm/_cacache").exists());
         assert!(!root.join("root/.cache/pip").exists() && !root.join("tmp/t.bin").exists());
@@ -232,11 +248,22 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_that_just_appeared_is_left_alone() {
+        // A job that starts after the running set was taken has a fresh
+        // workspace: the default clean must not take it.
+        let (data, root) = world();
+        let r = clean(&data, Some(&root), &HashSet::new(), false, &[CleanKind::Workspaces], false);
+        assert_eq!(r.freed_mb, 0);
+        assert!(data.join("workspaces/done1").exists() && data.join("workspaces/live1").exists());
+        let _ = fs::remove_dir_all(&data);
+    }
+
+    #[test]
     fn box_caches_are_skipped_while_a_box_job_runs() {
         let (data, root) = world();
         let items = measure(&data, Some(&root), &running(), true);
         assert!(items.iter().filter(|i| matches!(i.kind, CleanKind::BoxPackages | CleanKind::BoxTmp)).all(|i| i.in_use));
-        let r = clean(&data, Some(&root), &running(), true, &CleanKind::ALL, false);
+        let r = clean_older_than(&data, Some(&root), &running(), true, &CleanKind::ALL, false, Duration::ZERO);
         assert_eq!(r.skipped.len(), 2, "{:?}", r.skipped);
         assert!(r.skipped[0].contains("in use"));
         assert!(root.join("tmp/t.bin").exists() && root.join("root/.npm/_cacache/x").exists());
