@@ -80,7 +80,13 @@ struct JobEntry {
     log_bytes: usize,
     next_seq: u64,
     log_truncated: bool,
+    /// Stdout after the last newline, so an event split across chunks is parsed whole.
+    line_buf: String,
+    activity_saved_ms: i64,
 }
+
+/// Longest partial stdout line kept while waiting for its newline.
+const LINE_BUF_CAP: usize = 1 << 20;
 
 impl JobEntry {
     fn new(job: Job) -> JobEntry {
@@ -93,7 +99,40 @@ impl JobEntry {
             log_bytes: 0,
             next_seq: 0,
             log_truncated: false,
+            line_buf: String::new(),
+            activity_saved_ms: 0,
         }
+    }
+
+    /// Feed a stdout chunk to the activity tracker; true when the job's
+    /// activity should be saved and announced (at most once a second unless done).
+    fn track_activity(&mut self, data: &str, now: i64) -> bool {
+        self.line_buf.push_str(data);
+        let Some(end) = self.line_buf.rfind('\n') else {
+            if self.line_buf.len() > LINE_BUF_CAP {
+                self.line_buf.clear();
+            }
+            return false;
+        };
+        let complete: String = self.line_buf.drain(..=end).collect();
+        if self.line_buf.len() > LINE_BUF_CAP {
+            self.line_buf.clear();
+        }
+        let mut a = self.job.activity.clone().unwrap_or_default();
+        let mut changed = false;
+        for line in complete.lines() {
+            changed |= crate::activity::apply(&mut a, line, now);
+        }
+        if !changed {
+            return false;
+        }
+        let done = a.done;
+        self.job.activity = Some(a);
+        if done || now - self.activity_saved_ms >= 1000 {
+            self.activity_saved_ms = now;
+            return true;
+        }
+        false
     }
 }
 
@@ -694,6 +733,10 @@ impl Coordinator {
             }
             WorkerMsg::JobOutput { job_id, mut chunk } => {
                 let Some(e) = owned(&mut inner.jobs, &job_id, device_id) else { return };
+                if chunk.stream == Stream::Stdout && e.track_activity(&chunk.data, now) {
+                    let job = e.job.clone();
+                    self.persist_job(&job);
+                }
                 if e.log_bytes >= self.config.log_cap_bytes {
                     if !e.log_truncated {
                         e.log_truncated = true;
@@ -739,6 +782,7 @@ impl Coordinator {
                     state = JobState::Cancelled;
                 }
                 e.job.state = state;
+                e.line_buf = String::new();
                 e.job.finished_ms = Some(now);
                 e.job.exit_code = outcome.exit_code;
                 e.job.peak_mem_mb = outcome.peak_mem_mb;
@@ -1204,6 +1248,31 @@ mod tests {
         c.worker_disconnected("dev", conn);
         let (tx, _rx3) = mpsc::unbounded_channel();
         assert!(c.worker_connected(hello(&a, "dev"), tx).is_err());
+    }
+
+    #[test]
+    fn activity_follows_output_split_mid_line() {
+        let c = coord();
+        let tok = paired(&c, Role::Worker);
+        let (tx, _rx) = mpsc::unbounded_channel();
+        let (dev, conn) = c.worker_connected(hello(&tok, "dev"), tx).unwrap();
+        let job = c.submit(JobSpec::shell("x")).unwrap();
+        {
+            let mut inner = c.lock();
+            let e = inner.jobs.get_mut(&job.id).unwrap();
+            e.job.state = JobState::Running;
+            e.job.device_id = Some(dev.clone());
+        }
+        let line = crate::activity::FIXTURE.lines().nth(2).unwrap().to_string(); // a TodoWrite call
+        let (a, b) = line.split_at(line.len() / 2);
+        let send = |data: String| {
+            let chunk = LogChunk { seq: 0, stream: Stream::Stdout, data, ts_ms: 0 };
+            c.worker_message(&dev, conn, WorkerMsg::JobOutput { job_id: job.id.clone(), chunk });
+        };
+        send(a.to_string());
+        assert!(c.job(&job.id).unwrap().activity.is_none());
+        send(format!("{b}\n"));
+        assert_eq!(c.job(&job.id).unwrap().activity.unwrap().now, "Using TodoWrite");
     }
 
     #[test]
