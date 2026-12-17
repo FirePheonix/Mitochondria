@@ -9,7 +9,6 @@
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-mod runtime;
 
 use std::sync::Arc;
 
@@ -20,7 +19,7 @@ use tauri::{AppHandle, Manager, State, WindowEvent, Wry};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use weft_worker::Sharing;
 
-use runtime::{Runtime, Snapshot};
+use weft_runtime::{Runtime, Snapshot};
 
 type Shared = Arc<Runtime>;
 

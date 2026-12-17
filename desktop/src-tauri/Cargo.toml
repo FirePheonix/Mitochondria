@@ -25,6 +25,7 @@ tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 weft-proto = { path = "../../crates/weft-proto" }
 weft-worker = { path = "../../crates/weft-worker" }
 weft-coordinator = { path = "../../crates/weft-coordinator" }
+weft-runtime = { path = "../../crates/weft-runtime" }
 
 [features]
 # Embed the UI in the binary (plain `cargo build` / `cargo run` work without the Tauri CLI).
