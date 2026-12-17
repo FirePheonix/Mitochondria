@@ -288,6 +288,66 @@ export function pickAdapter(firstLines) {
   return adapters.find((a) => a.detect(firstLines)) ?? null;
 }
 
+// ----- one job's log, as every screen follows it ----------------------------------
+
+const TERM_KEEP = 600_000; // characters of raw output kept for the Terminal view
+
+/**
+ * Follows one job's stored log chunks ({seq, stream, data}) in order, from any
+ * mix of paged fetches and live events (duplicates are ignored). Picks a
+ * transcript adapter from the first lines; with none, `tr` is a plain-lines
+ * Transcript and `A` is null, and screens should show `term` instead.
+ */
+export class ThreadLog {
+  constructor() {
+    this.after = null; // last seq seen
+    this.hold = ""; // stdout held back until an adapter is chosen
+    this.tr = null;
+    this.A = null;
+    this.term = ""; // raw output with escape codes, newest TERM_KEEP chars
+    this.final = false; // the job ended and every chunk has been fetched
+    this.ver = 0;
+  }
+
+  /** @returns {boolean} false when the chunk was already seen */
+  ingest(c) {
+    if (this.after != null && c.seq <= this.after) return false;
+    this.after = c.seq;
+    const text = c.data ?? "";
+    this.term += text;
+    if (this.term.length > TERM_KEEP) {
+      const cut = this.term.indexOf("\n", this.term.length - TERM_KEEP);
+      this.term = this.term.slice(cut < 0 ? this.term.length - TERM_KEEP : cut + 1);
+    }
+    if (c.stream === "stderr") {
+      if (this.tr) this.tr.pushRaw(text);
+      else this.hold += text.endsWith("\n") ? text : text + "\n";
+    } else if (this.tr) this.tr.push(text);
+    else this.hold += text;
+    this._decide();
+    this.ver++;
+    return true;
+  }
+
+  /** Call when the job has ended and its log is complete. */
+  finish() {
+    this.final = true;
+    this._decide();
+    this.ver++;
+  }
+
+  _decide() {
+    if (this.tr) return;
+    const complete = this.hold.split("\n").slice(0, -1);
+    const A = pickAdapter(complete.slice(0, 8));
+    if (!A && complete.length < 8 && !this.final) return;
+    this.A = A;
+    this.tr = new (A ? A.Transcript : Transcript)();
+    this.tr.push(this.hold);
+    this.hold = "";
+  }
+}
+
 // ----- small helpers every screen shares ----------------------------------------------
 
 export const TERMINAL_STATES = new Set(["succeeded", "failed", "cancelled", "timed_out", "memory_exceeded"]);
