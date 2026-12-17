@@ -59,6 +59,7 @@ pub fn router(c: Shared) -> Router {
     let admin = Router::new()
         .route("/api/devices/{id}", axum::routing::delete(forget_device))
         .route("/api/devices/{id}/drain", post(drain))
+        .route("/api/devices/{id}/clean", post(clean))
         .route("/api/pair/code", post(new_pairing_code))
         .route("/api/tokens", get(list_tokens))
         .route("/api/tokens/{id}", axum::routing::delete(revoke_token))
@@ -196,6 +197,22 @@ fn yes() -> bool {
 async fn drain(State(c): State<Shared>, Path(id): Path<String>, body: Option<Json<DrainBody>>) -> ApiResult<weft_proto::DeviceView> {
     let drain = body.map(|b| b.drain).unwrap_or(true);
     c.set_draining(&id, drain).map(Json).map_err(bad)
+}
+
+async fn clean(
+    State(c): State<Shared>,
+    Path(id): Path<String>,
+    body: Option<Json<weft_proto::CleanRequest>>,
+) -> ApiResult<weft_proto::CleanResponse> {
+    let req = body.map(|b| b.0).unwrap_or_default();
+    match c.clean_device(&id, req, std::time::Duration::from_secs(30)).await {
+        Ok(Some(r)) => Ok(Json(r)),
+        Ok(None) => Err(ApiError(
+            StatusCode::GATEWAY_TIMEOUT,
+            "the device didn't answer (an older worker can't clean; update it)".into(),
+        )),
+        Err(e) => Err(ApiError(StatusCode::NOT_FOUND, e.to_string())),
+    }
 }
 
 #[derive(Deserialize)]

@@ -322,6 +322,31 @@ async fn a_git_job_reports_what_it_changed() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn cleaning_through_the_api_frees_a_finished_workspace() {
+    let mut k = cluster(30_000).await;
+    let cfg = k.device("laptop", 4000);
+    let data = cfg.data_dir.clone();
+    let _w = k.start(cfg).await;
+
+    let job = k.c.submit(JobSpec::shell(if cfg!(windows) { "echo x> big.bin" } else { "head -c 3000000 /dev/zero > big.bin" })).unwrap();
+    let done = k.finished(&job.id, 60).await;
+    assert_eq!(done.state, JobState::Succeeded, "{done:?}");
+    let ws = data.join("workspaces").join(&job.id);
+    assert!(ws.exists(), "the finished job's folder is kept for a while");
+
+    // A dry run says what would go and deletes nothing.
+    let req = weft_proto::CleanRequest { kinds: vec![weft_proto::CleanKind::Workspaces], dry_run: true };
+    let r = k.c.clean_device("dev-laptop", req, Duration::from_secs(20)).await.unwrap().expect("the worker answers");
+    assert!(ws.exists());
+    assert!(r.items.iter().any(|i| i.kind == weft_proto::CleanKind::Workspaces));
+
+    let req = weft_proto::CleanRequest { kinds: vec![weft_proto::CleanKind::Workspaces], dry_run: false };
+    let r = k.c.clean_device("dev-laptop", req, Duration::from_secs(20)).await.unwrap().expect("the worker answers");
+    assert!(!ws.exists(), "{r:?}");
+    assert!(k.c.clean_device("nope", Default::default(), Duration::from_secs(1)).await.is_err());
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn runs_a_shell_job_in_an_isolated_workspace() {
     let mut k = cluster(30_000).await;
     let cfg = k.device("laptop", 4000);
