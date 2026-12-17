@@ -311,6 +311,13 @@ pub struct JobSpec {
     /// and input can be sent to the job.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pty: Option<PtySize>,
+    /// The job this one continues: same device, same workspace, and the
+    /// agent's session resumed when it supports that.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub continues: Option<JobId>,
+    /// The agent session to resume. Set by the coordinator, not by clients.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub resume_session: Option<String>,
 }
 
 /// The size of a job's terminal, in character cells.
@@ -345,6 +352,8 @@ impl JobSpec {
             group: None,
             parent: None,
             pty: None,
+            continues: None,
+            resume_session: None,
         }
     }
 
@@ -456,7 +465,34 @@ pub struct Job {
     /// What an agent job is doing right now, from its event stream.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub activity: Option<Activity>,
+    /// The agent's own session id, captured from its output; what a
+    /// continuation resumes.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent_session: Option<String>,
+    /// How an agent job ended, in the agent's words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub summary: Option<JobSummary>,
 }
+
+/// What an agent job came to: its final message and the size of its work.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
+pub struct JobSummary {
+    /// The agent's final message, at most [`SUMMARY_MAX_CHARS`] characters.
+    pub text: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub turns: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub cost_usd: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub files_changed: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub added: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub removed: Option<u32>,
+}
+
+/// Longest summary text kept.
+pub const SUMMARY_MAX_CHARS: usize = 2000;
 
 /// A live summary of an agent's work, shown in Loom.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
@@ -956,6 +992,21 @@ mod tests {
         let s = serde_json::to_string(&m).unwrap();
         assert!(s.contains(r#""type":"job_rejected""#));
         assert_eq!(serde_json::from_str::<WorkerMsg>(&s).unwrap(), m);
+    }
+
+    #[test]
+    fn session_fields_are_optional_both_ways() {
+        let spec = JobSpec::shell("x");
+        let json = serde_json::to_string(&spec).unwrap();
+        assert!(!json.contains("continues") && !json.contains("resume_session"));
+        let mut spec = JobSpec::shell("x");
+        spec.continues = Some("j1".into());
+        spec.resume_session = Some("s1".into());
+        let back: JobSpec = serde_json::from_str(&serde_json::to_string(&spec).unwrap()).unwrap();
+        assert_eq!(back, spec);
+        let s: JobSummary = serde_json::from_str(r#"{"text":"done"}"#).unwrap();
+        assert_eq!(s, JobSummary { text: "done".into(), ..Default::default() });
+        assert_eq!(serde_json::to_string(&s).unwrap(), r#"{"text":"done"}"#);
     }
 
     #[test]

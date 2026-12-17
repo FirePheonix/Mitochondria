@@ -449,6 +449,8 @@ impl Coordinator {
             pending_reason: Some("waiting for the scheduler".into()),
             changes: None,
             activity: None,
+            agent_session: None,
+            summary: None,
             mem_now_mb: None,
         };
         self.db().save_job(&job)?;
