@@ -8,6 +8,7 @@
 use anyhow::Result;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use crate::agent_out;
 use weft_proto::{AgentRequest, Job, JobSpec, Platform};
 
 use crate::client::Client;
@@ -278,6 +279,49 @@ impl Drop for CancelOnDrop<'_> {
     }
 }
 
+/// The job `weft_spawn_agent` submits for these arguments.
+fn spawn_spec(args: &Value) -> Result<JobSpec> {
+            let req = AgentRequest {
+                agent: s(args, "agent").ok_or_else(|| anyhow::anyhow!("agent is required"))?,
+                prompt: s(args, "prompt").ok_or_else(|| anyhow::anyhow!("prompt is required"))?,
+                args: args
+                    .get("args")
+                    .and_then(|a| a.as_array())
+                    .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
+                    .unwrap_or_default(),
+                device: None,
+                repo: s(args, "repo"),
+                mem_mb: None,
+                timeout_secs: None,
+                env: Default::default(),
+                unset_env: vec![],
+            };
+            let mut spec = req.into_spec();
+            let default_mem = spec.resources.mem_mb;
+            apply_placement(&mut spec, args)?;
+            if n(args, "mem_mb").is_none() {
+                spec.resources.mem_mb = default_mem;
+            }
+    Ok(spec)
+}
+
+/// One value per `weft mcp` process: the orchestrator session its jobs belong to.
+pub fn session_group() -> &'static str {
+    static GROUP: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    GROUP.get_or_init(|| {
+        let host = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "host".into());
+        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+        format!("mcp-{host}-{:04x}", (nanos ^ std::process::id().rotate_left(7)) as u16)
+    })
+}
+
+/// Mark a job as belonging to this session, and as the child of the job whose
+/// agent is calling (`WEFT_JOB_ID`, set for jobs running under Weft).
+pub fn stamp(spec: &mut JobSpec) {
+    spec.group = Some(session_group().to_string());
+    spec.parent = std::env::var("WEFT_JOB_ID").ok().filter(|v| !v.is_empty());
+}
+
 /// Wait for a job this call just submitted and report it.
 async fn submitted(client: &Client, job: Job, wait: u64, tail_bytes: usize) -> Result<Value> {
     let mut guard = CancelOnDrop { client, id: Some(job.id.clone()) };
@@ -293,7 +337,20 @@ async fn result(client: &Client, job: Job, wait: u64, tail_bytes: usize) -> Resu
         Some(id) => client.devices().await.ok().and_then(|ds| ds.into_iter().find(|d| &d.info.device_id == id)).map(|d| d.info.name).or(Some(id.clone())),
         None => None,
     };
-    Ok(json!({
+    Ok(render(&job, device, &output, tail_bytes))
+}
+
+/// The job as MCP callers see it. A finished agent's output is its answer,
+/// not the raw event stream.
+fn render(job: &Job, device: Option<String>, output: &str, tail_bytes: usize) -> Value {
+    let is_agent = matches!(job.spec.kind, weft_proto::JobKind::Agent { .. });
+    let answer = if is_agent { agent_out::final_result(output) } else { None };
+    let text = match &answer {
+        Some(r) => tail(&r.text, tail_bytes),
+        None if is_agent => tail(&agent_out::pretty_log(output), tail_bytes),
+        None => tail(output, tail_bytes),
+    };
+    let mut v = json!({
         "job_id": job.id,
         "state": job.state,
         "device": device,
@@ -302,13 +359,22 @@ async fn result(client: &Client, job: Job, wait: u64, tail_bytes: usize) -> Resu
         "pending_reason": job.pending_reason,
         "peak_mem_mb": job.peak_mem_mb,
         "attempt": job.attempt,
-        "output": tail(&output, tail_bytes),
+        "output": text,
         "finished": job.state.is_terminal(),
         "changes": job.changes.as_ref().map(|c| c.to_string()),
-    }))
+    });
+    if let Some(r) = answer {
+        v["cost_usd"] = json!(r.cost_usd);
+        v["turns"] = json!(r.turns);
+        v["agent_error"] = json!(r.is_error);
+    } else if let Some(a) = &job.activity {
+        v["doing"] = json!(a.now);
+    }
+    v
 }
 
 fn apply_placement(spec: &mut JobSpec, args: &Value) -> Result<()> {
+    stamp(spec);
     spec.placement.device = s(args, "device");
     if let Some(p) = s(args, "platform") {
         spec.placement.platform = Some(Platform::parse(&p).ok_or_else(|| anyhow::anyhow!("unknown platform {p}"))?);
@@ -379,27 +445,7 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
             submitted(client, job, wait, tail_bytes).await
         }
         "weft_spawn_agent" => {
-            let req = AgentRequest {
-                agent: s(args, "agent").ok_or_else(|| anyhow::anyhow!("agent is required"))?,
-                prompt: s(args, "prompt").ok_or_else(|| anyhow::anyhow!("prompt is required"))?,
-                args: args
-                    .get("args")
-                    .and_then(|a| a.as_array())
-                    .map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect())
-                    .unwrap_or_default(),
-                device: None,
-                repo: s(args, "repo"),
-                mem_mb: None,
-                timeout_secs: None,
-                env: Default::default(),
-                unset_env: vec![],
-            };
-            let mut spec = req.into_spec();
-            let default_mem = spec.resources.mem_mb;
-            apply_placement(&mut spec, args)?;
-            if n(args, "mem_mb").is_none() {
-                spec.resources.mem_mb = default_mem;
-            }
+            let spec = spawn_spec(args)?;
             let job = client.submit(&spec).await?;
             submitted(client, job, wait, tail_bytes).await
         }
@@ -517,6 +563,49 @@ mod tests {
         assert_eq!(tail("abc", 10), "abc");
         assert_eq!(tail("abcdef", 3), "…def");
         assert_eq!(tail("ééé", 3), "…é");
+    }
+
+    #[test]
+    fn mcp_jobs_carry_the_session_group() {
+        // One test owns WEFT_JOB_ID so parallel tests cannot race on it.
+        unsafe { std::env::remove_var("WEFT_JOB_ID") };
+        let args = json!({ "agent": "claude", "prompt": "hi" });
+        let spec = spawn_spec(&args).unwrap();
+        assert_eq!(spec.group.as_deref(), Some(session_group()));
+        assert!(session_group().starts_with("mcp-"));
+        assert_eq!(spec.parent, None);
+        unsafe { std::env::set_var("WEFT_JOB_ID", "abc") };
+        let spec = spawn_spec(&args).unwrap();
+        unsafe { std::env::remove_var("WEFT_JOB_ID") };
+        assert_eq!(spec.parent.as_deref(), Some("abc"));
+    }
+
+    #[test]
+    fn mcp_agent_result_is_the_answer() {
+        let spec = spawn_spec(&json!({ "agent": "claude", "prompt": "hi" })).unwrap();
+        let job = Job {
+            id: "j".into(),
+            spec,
+            state: weft_proto::JobState::Succeeded,
+            device_id: None,
+            attempt: 1,
+            created_ms: 0,
+            started_ms: None,
+            finished_ms: None,
+            exit_code: Some(0),
+            error: None,
+            peak_mem_mb: None,
+            pending_reason: None,
+            changes: None,
+            activity: None,
+        };
+        let v = render(&job, None, agent_out::FIXTURE, 10_000);
+        assert_eq!(v["output"], "Created HELLO.md and updated README.");
+        assert_eq!(v["cost_usd"], 0.0412);
+        // A plain-text log passes through untouched.
+        let v = render(&job, None, "just text\n", 10_000);
+        assert_eq!(v["output"], "just text");
+        assert!(v.get("cost_usd").is_none());
     }
 
     #[tokio::test]
