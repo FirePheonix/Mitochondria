@@ -57,3 +57,6 @@ jobs:
       - run: npm ci
       - run: npx tsc --noEmit
       - run: npx expo export --platform android --output-dir dist
+      - name: shared JS tests
+        working-directory: .
+        run: node --test "shared/*.test.mjs"
