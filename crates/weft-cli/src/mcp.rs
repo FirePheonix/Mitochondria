@@ -8,6 +8,7 @@
 use anyhow::Result;
 use serde_json::{Value, json};
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+use crate::agent_out;
 use weft_proto::{AgentRequest, Job, JobSpec, Platform};
 
 use crate::client::Client;
@@ -336,7 +337,20 @@ async fn result(client: &Client, job: Job, wait: u64, tail_bytes: usize) -> Resu
         Some(id) => client.devices().await.ok().and_then(|ds| ds.into_iter().find(|d| &d.info.device_id == id)).map(|d| d.info.name).or(Some(id.clone())),
         None => None,
     };
-    Ok(json!({
+    Ok(render(&job, device, &output, tail_bytes))
+}
+
+/// The job as MCP callers see it. A finished agent's output is its answer,
+/// not the raw event stream.
+fn render(job: &Job, device: Option<String>, output: &str, tail_bytes: usize) -> Value {
+    let is_agent = matches!(job.spec.kind, weft_proto::JobKind::Agent { .. });
+    let answer = if is_agent { agent_out::final_result(output) } else { None };
+    let text = match &answer {
+        Some(r) => tail(&r.text, tail_bytes),
+        None if is_agent => tail(&agent_out::pretty_log(output), tail_bytes),
+        None => tail(output, tail_bytes),
+    };
+    let mut v = json!({
         "job_id": job.id,
         "state": job.state,
         "device": device,
@@ -345,10 +359,18 @@ async fn result(client: &Client, job: Job, wait: u64, tail_bytes: usize) -> Resu
         "pending_reason": job.pending_reason,
         "peak_mem_mb": job.peak_mem_mb,
         "attempt": job.attempt,
-        "output": tail(&output, tail_bytes),
+        "output": text,
         "finished": job.state.is_terminal(),
         "changes": job.changes.as_ref().map(|c| c.to_string()),
-    }))
+    });
+    if let Some(r) = answer {
+        v["cost_usd"] = json!(r.cost_usd);
+        v["turns"] = json!(r.turns);
+        v["agent_error"] = json!(r.is_error);
+    } else if let Some(a) = &job.activity {
+        v["doing"] = json!(a.now);
+    }
+    v
 }
 
 fn apply_placement(spec: &mut JobSpec, args: &Value) -> Result<()> {
@@ -556,6 +578,34 @@ mod tests {
         let spec = spawn_spec(&args).unwrap();
         unsafe { std::env::remove_var("WEFT_JOB_ID") };
         assert_eq!(spec.parent.as_deref(), Some("abc"));
+    }
+
+    #[test]
+    fn mcp_agent_result_is_the_answer() {
+        let spec = spawn_spec(&json!({ "agent": "claude", "prompt": "hi" })).unwrap();
+        let job = Job {
+            id: "j".into(),
+            spec,
+            state: weft_proto::JobState::Succeeded,
+            device_id: None,
+            attempt: 1,
+            created_ms: 0,
+            started_ms: None,
+            finished_ms: None,
+            exit_code: Some(0),
+            error: None,
+            peak_mem_mb: None,
+            pending_reason: None,
+            changes: None,
+            activity: None,
+        };
+        let v = render(&job, None, agent_out::FIXTURE, 10_000);
+        assert_eq!(v["output"], "Created HELLO.md and updated README.");
+        assert_eq!(v["cost_usd"], 0.0412);
+        // A plain-text log passes through untouched.
+        let v = render(&job, None, "just text\n", 10_000);
+        assert_eq!(v["output"], "just text");
+        assert!(v.get("cost_usd").is_none());
     }
 
     #[tokio::test]
