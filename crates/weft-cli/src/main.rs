@@ -114,6 +114,27 @@ enum Cmd {
         #[arg(last = true)]
         args: Vec<String>,
     },
+    /// Carry on from a finished agent job: same device and workspace, its session resumed.
+    Continue {
+        id: String,
+        prompt: String,
+        /// Kill the new job after this many seconds.
+        #[arg(long)]
+        timeout: Option<u64>,
+        /// Print the agent's raw event stream instead of a readable summary.
+        #[arg(long)]
+        raw: bool,
+        /// Submit and print the job id without waiting.
+        #[arg(long)]
+        detach: bool,
+    },
+    /// List agent sessions (chains of continued jobs), most recent first.
+    Sessions {
+        #[arg(long, default_value_t = 20)]
+        limit: usize,
+        #[arg(long)]
+        json: bool,
+    },
     /// Use a running job's terminal (started with --pty). Ctrl-] then d detaches.
     Attach { id: String },
     /// List jobs, newest first.
@@ -317,6 +338,19 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
             }
             submit_and_follow(c, &spec, place.detach, place.raw).await
         }
+        Cmd::Continue { id, prompt, timeout, raw, detach } => {
+            let job = c.continue_job(&id, &prompt, timeout).await?;
+            follow_job(c, &job, detach, raw).await
+        }
+        Cmd::Sessions { limit, json } => {
+            let list: Vec<weft_proto::Session> = c.get(&format!("/api/sessions?limit={limit}")).await?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&list)?);
+            } else {
+                print_sessions(&list);
+            }
+            Ok(0)
+        }
         Cmd::Attach { id } => attach::attach(c, &id).await,
         Cmd::Jobs { state, limit, json } => {
             let jobs = c.jobs(state.as_deref(), limit).await?;
@@ -467,12 +501,17 @@ fn apply(spec: &mut JobSpec, p: &Place) -> Result<()> {
 
 async fn submit_and_follow(c: &Client, spec: &JobSpec, detach: bool, raw: bool) -> Result<i32> {
     let job = c.submit(spec).await?;
+    follow_job(c, &job, detach, raw).await
+}
+
+/// Print a just-submitted job's output until it ends (or its id, with `detach`).
+async fn follow_job(c: &Client, job: &Job, detach: bool, raw: bool) -> Result<i32> {
     if detach {
         println!("{}", job.id);
         return Ok(0);
     }
     eprintln!("weft: job {} submitted ({} MB)", job.id, job.spec.resources.mem_mb);
-    if spec.pty.is_some() {
+    if job.spec.pty.is_some() {
         return attach::attach(c, &job.id).await;
     }
     // Ctrl-C stops the remote job too, as it would a local command.
@@ -550,6 +589,39 @@ impl Printer {
         {
             println!("{p}");
         }
+    }
+}
+
+fn print_sessions(list: &[weft_proto::Session]) {
+    if list.is_empty() {
+        println!("no agent sessions yet (weft agent claude \"...\")");
+        return;
+    }
+    println!("{:<13} {:<9} {:<10} {:<14} {:>4}  {:<5}  TITLE", "ID", "AGENT", "STATE", "DEVICE", "JOBS", "AGO");
+    let now = chrono::Utc::now();
+    for s in list {
+        let ago = chrono::DateTime::parse_from_rfc3339(&s.updated_at).map(|t| ago(now.signed_duration_since(t).num_seconds())).unwrap_or_else(|_| "-".into());
+        println!(
+            "{:<13} {:<9} {:<10} {:<14} {:>4}  {:<5}  {}{}",
+            s.id,
+            trunc(&s.agent, 9),
+            s.state.as_str(),
+            trunc(s.device_name.as_deref().or(s.device_id.as_deref()).unwrap_or("-"), 14),
+            s.jobs.len(),
+            ago,
+            trunc(&s.title, 50),
+            if s.resumable { "" } else { "  (can't continue)" }
+        );
+    }
+    println!("\nweft continue <id> \"<prompt>\"   carry on from a session's newest job");
+}
+
+fn ago(secs: i64) -> String {
+    match secs.max(0) {
+        s if s < 90 => format!("{s}s"),
+        s if s < 90 * 60 => format!("{}m", s / 60),
+        s if s < 36 * 3600 => format!("{}h", s / 3600),
+        s => format!("{}d", s / 86400),
     }
 }
 

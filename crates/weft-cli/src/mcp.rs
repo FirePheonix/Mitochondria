@@ -155,6 +155,21 @@ fn tools() -> Value {
             })) }
         },
         {
+            "name": "weft_continue",
+            "description": "Carry on from a finished agent job (or a session id from weft_sessions): it runs on the same device in the same workspace with the agent's session resumed, so it remembers what it did. Refused while a continuation of that session is queued or running.",
+            "inputSchema": { "type": "object", "required": ["job_id", "prompt"], "properties": {
+                "job_id": { "type": "string", "description": "The job to continue, or a session id." },
+                "prompt": { "type": "string", "description": "What to do next." },
+                "timeout_secs": { "type": "integer" },
+                "wait_secs": { "type": "integer", "description": "How long to wait for the result (default 120, 0 = return immediately)." }
+            } }
+        },
+        {
+            "name": "weft_sessions",
+            "description": "List the user's agent sessions, most recent first: title, agent, device, state, the job ids in order, a summary of how the latest job ended, and whether it can be continued with weft_continue.",
+            "inputSchema": { "type": "object", "properties": { "limit": { "type": "integer", "description": "Default 20." } } }
+        },
+        {
             "name": "weft_job",
             "description": "Get a job's state and output (optionally waiting for it to finish).",
             "inputSchema": { "type": "object", "required": ["job_id"], "properties": {
@@ -449,6 +464,17 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
             let job = client.submit(&spec).await?;
             submitted(client, job, wait, tail_bytes).await
         }
+        "weft_continue" => {
+            let id = s(args, "job_id").ok_or_else(|| anyhow::anyhow!("job_id is required"))?;
+            let prompt = s(args, "prompt").ok_or_else(|| anyhow::anyhow!("prompt is required"))?;
+            let job = client.continue_job(&id, &prompt, n(args, "timeout_secs")).await?;
+            submitted(client, job, wait, tail_bytes).await
+        }
+        "weft_sessions" => {
+            let limit = n(args, "limit").unwrap_or(20).min(500);
+            let list: Vec<weft_proto::Session> = client.get(&format!("/api/sessions?limit={limit}")).await?;
+            Ok(json!(list))
+        }
         "weft_job" => {
             let id = s(args, "job_id").ok_or_else(|| anyhow::anyhow!("job_id is required"))?;
             let job = client.job(&id).await?;
@@ -598,6 +624,8 @@ mod tests {
             pending_reason: None,
             changes: None,
             activity: None,
+            agent_session: None,
+            summary: None,
             mem_now_mb: None,
         };
         let v = render(&job, None, agent_out::FIXTURE, 10_000);
@@ -610,12 +638,31 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn sessions_and_continue_tools_talk_to_the_coordinator() {
+        let (c, url) = weft_coordinator::spawn_local(weft_coordinator::Config { admin_token: Some("tok".into()), ..Default::default() }).await.unwrap();
+        let client = Client::new(&crate::client::Profile { url, token: "tok".into() });
+        let job = c.submit(JobSpec::new(weft_proto::JobKind::Agent { agent: "claude".into(), prompt: "tidy up".into(), args: vec![] })).unwrap();
+
+        let list = call(&client, "weft_sessions", &json!({})).await.unwrap();
+        assert_eq!(list[0]["id"], job.id.as_str());
+        assert_eq!(list[0]["title"], "tidy up");
+        assert_eq!(list[0]["resumable"], false);
+
+        // Not finished yet: the coordinator's reason comes back as the error.
+        let err = call(&client, "weft_continue", &json!({ "job_id": job.id, "prompt": "more", "wait_secs": 0 })).await.unwrap_err();
+        assert!(format!("{err:#}").contains("still queued"), "{err:#}");
+        let err = call(&client, "weft_continue", &json!({ "job_id": job.id })).await.unwrap_err();
+        assert!(err.to_string().contains("prompt is required"));
+    }
+
+    #[tokio::test]
     async fn lists_tools_and_ignores_notifications() {
         let client = Client::new(&crate::client::Profile { url: "http://127.0.0.1:1".into(), token: "t".into() });
         assert!(handle(&client, r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#).await.is_none());
         let r = handle(&client, r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#).await.unwrap();
         let names: Vec<&str> = r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();
         assert!(names.contains(&"weft_spawn_agent") && names.contains(&"weft_devices"));
+        assert!(names.contains(&"weft_continue") && names.contains(&"weft_sessions"));
         let r = handle(&client, r#"{"jsonrpc":"2.0","id":2,"method":"nope"}"#).await.unwrap();
         assert_eq!(r["error"]["code"], -32601);
         // Batches and other non-objects get an answer instead of silence.
