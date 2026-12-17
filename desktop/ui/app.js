@@ -54,6 +54,7 @@ const P = {
   board: '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="10" rx="1.5"/><rect x="17" y="4" width="4" height="13" rx="1.5"/>',
   list: '<path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/>',
   sparkle: '<path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8Z"/>',
+  loom: '<path d="M5 4v16M10 4v16M15 4v16M20 4v16"/><path d="M2 8h6.5a2 2 0 0 1 2 2 2 2 0 0 0 2 2H22M2 16h4.5a2 2 0 0 0 2-2 2 2 0 0 1 2-2" opacity=".7"/>',
   battery: '<rect x="2" y="7" width="17" height="10" rx="2"/><path d="M22 11v2"/>',
 };
 const icon = (n, cls = "") => `<svg class="${cls}" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${P[n] || ""}</svg>`;
@@ -279,6 +280,7 @@ function renderSide() {
   const online = S.devices.filter((d) => d.online).length;
   const items = [
     ["home", "Home", "home", ""],
+    ["loom", "Loom", "loom", running ? `<span class="count live">${running}</span>` : ""],
     ["jobs", "Jobs", "jobs", running ? `<span class="count live">${running}</span>` : S.jobs.length ? `<span class="count">${S.jobs.length}</span>` : ""],
     ["devices", "Devices", "devices", S.devices.length ? `<span class="count">${online}</span>` : ""],
     ["computer", "This computer", "computer", a.sharing.paused ? `<span class="count">Paused</span>` : ""],
@@ -311,6 +313,7 @@ function renderHead() {
   const titled = (t, sub, right = newJob) => `<span class="title">${t}</span><span class="sub">${esc(sub)}</span><span class="grow"></span>${right}`;
   $("#head").innerHTML = {
     home: () => `${net}<span class="grow"></span>${newJob}`,
+    loom: () => titled("Loom", "Every agent on every device, as it works.", newJob),
     jobs: () => titled("Jobs", "Everything your devices run, from queued to done."),
     devices: () => titled("Devices", "Every computer and phone lending its power.", a.is_admin ? `<button class="btn ink" data-view="add">${icon("plus")}Add a device</button>` : ""),
     computer: () => titled("This computer", `${a.name} · ${a.machine.platform} · ${a.machine.cpu_cores} cores · ${gb(a.machine.mem_total_mb)}`, ""),
@@ -328,8 +331,34 @@ function go(view) {
 
 // ----- content -------------------------------------------------------------------
 
+// Loom is the shared plain-JS view (shared/loom.js, copied into ui/shared by
+// build.rs). It owns #content while it is shown and polls through `api`.
+async function showLoom() {
+  const c = $("#content");
+  if (S.loom || S.loomLoading) return;
+  S.loomLoading = true;
+  try {
+    const { mountLoom } = await import("./shared/loom.js");
+    if (S.view !== "loom") return;
+    c.innerHTML = "";
+    c.classList.add("flush");
+    S.loom = mountLoom(c, { getJson: (path) => api("GET", path) });
+  } catch (e) { fail(e); } finally { S.loomLoading = false; }
+}
+function hideLoom() {
+  if (!S.loom) return;
+  S.loom();
+  S.loom = null;
+  const c = $("#content");
+  c.classList.remove("flush");
+  c.innerHTML = "";
+  S.sig = "";
+}
+
 function renderContent(force) {
   if (!S.app?.mode) return;
+  if (S.view === "loom") return void (S.app.can_control ? showLoom() : (hideLoom(), ($("#content").innerHTML = noControl("other devices' agents"))));
+  hideLoom();
   if (!force && S.view === "home") return updateHomeLive();
   if (!force && S.view === "computer") return updateComputerLive();
   if (!force && S.view === "add") return;
@@ -955,6 +984,11 @@ async function tick(force = false) {
       } catch (e) { S.netError = String(e); }
     }
     if (S.view === "add" && !S.app.is_admin) S.view = "home";
+    // First look at the data: if agents are already working, open on Loom.
+    if (!S.loomAuto && S.app.can_control && S.jobs.length) {
+      S.loomAuto = true;
+      if (S.view === "home" && S.jobs.some((j) => j.spec.kind.type === "agent" && ["running", "assigned"].includes(j.state))) S.view = "loom";
+    }
     renderSide();
     renderHead();
     renderContent(force);
