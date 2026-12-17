@@ -154,6 +154,11 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
         }
     };
 
+    let keeps_session = matches!(spec.kind, JobKind::Agent { .. }) && !matches!(spec.workspace, WorkspaceSpec::Path { .. });
+    if keeps_session {
+        crate::workspaces::touch_session(&ws);
+    }
+
     // Record the fresh clone before any job code runs, to report what the job changed.
     let baseline = if matches!(spec.workspace, WorkspaceSpec::Git { .. }) {
         match crate::changes::Baseline::record(&ctx.data_dir, &job_id, &ws).await {
@@ -347,6 +352,9 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
     if let Some(b) = baseline {
         report_changes(&job_id, &spec, b, &ws, &reason, exit_code, &em, &ctx.out).await;
     }
+    if keeps_session {
+        crate::workspaces::touch_session(&ws);
+    }
     JobOutcome {
         reason,
         exit_code,
@@ -452,6 +460,16 @@ async fn prepare_workspace(job_id: &str, spec: &JobSpec, ctx: &ExecCtx, em: &Emi
         }
         let p = PathBuf::from(path);
         return if p.is_dir() { Ok(p) } else { Err(format!("{path} is not a directory")) };
+    }
+    if let Some(parent) = &spec.continues {
+        // A continuation runs where its parent ran, with the files as they were left.
+        let root = ctx.data_dir.join("workspaces");
+        let Some(ws) = valid_job_id(parent).then(|| crate::workspaces::resolve(&root, parent)).flatten() else {
+            return Err(format!("the workspace of {parent} is gone from this device (cleaned?)"));
+        };
+        crate::workspaces::link(&root, job_id, &ws);
+        em.emit(Stream::System, format!("continuing {parent} in its workspace\n"));
+        return Ok(ws);
     }
     let ws = workspace_dir(&ctx.data_dir, job_id);
     if ws.exists() {
@@ -569,10 +587,18 @@ pub fn docker_args(job_id: &str, spec: &JobSpec, ws: &Path) -> Vec<String> {
         JobKind::Shell { script } => a.extend(["sh".into(), "-c".into(), script.clone()]),
         JobKind::Agent { agent, prompt, args } => {
             a.push(agent.clone());
-            a.extend(agents::build_args(agent, prompt, args));
+            a.extend(agent_args(spec, agent, prompt, args));
         }
     }
     a
+}
+
+/// The agent's arguments, resuming its earlier session when the job asks to.
+fn agent_args(spec: &JobSpec, agent: &str, prompt: &str, args: &[String]) -> Vec<String> {
+    match &spec.resume_session {
+        Some(session) => agents::build_resume_args(agent, prompt, args, session),
+        None => agents::build_args(agent, prompt, args),
+    }
 }
 
 fn build_command(job_id: &str, spec: &JobSpec, ws: &Path, ctx: &ExecCtx) -> Result<tokio::process::Command, String> {
@@ -601,7 +627,7 @@ fn build_command(job_id: &str, spec: &JobSpec, ws: &Path, ctx: &ExecCtx) -> Resu
                 .or_else(|| platform::which(agent))
                 .ok_or_else(|| format!("{agent} is not installed on this device"))?;
             let mut c = tokio::process::Command::new(exe);
-            c.args(agents::build_args(agent, prompt, args));
+            c.args(agent_args(spec, agent, prompt, args));
             c
         }
     })
