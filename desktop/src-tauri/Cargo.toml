@@ -1,6 +1,6 @@
 [package]
 name = "weft-desktop"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 license = "MIT"
 description = "Weft desktop app: share this computer, watch and run jobs across your devices"

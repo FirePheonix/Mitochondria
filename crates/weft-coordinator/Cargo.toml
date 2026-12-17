@@ -1,6 +1,6 @@
 [package]
 name = "weft-coordinator"
-version = "0.1.2"
+version = "0.1.3"
 edition = "2024"
 
 [dependencies]
@@ -20,4 +20,4 @@ tokio = { version = "1.54.2", features = ["full"] }
 tracing = "0.1.45"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 uuid = { version = "1.29.3", features = ["v4"] }
-weft-proto = { version = "0.1.2", path = "../weft-proto" }
+weft-proto = { version = "0.1.3", path = "../weft-proto" }
