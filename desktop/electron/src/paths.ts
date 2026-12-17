@@ -21,6 +21,7 @@ export function dataDir(): string {
 /** Directory holding the built UI. `WEFT_UI_DIR` overrides it (used with the dev placeholder). */
 export function uiDir(): string {
   if (process.env.WEFT_UI_DIR) return path.resolve(process.env.WEFT_UI_DIR);
-  // out/main.js -> desktop/electron -> desktop/ui/dist
+  // packaged: the UI is bundled at <app>/ui; dev: desktop/electron -> desktop/ui/dist
+  if (app.isPackaged) return path.join(app.getAppPath(), 'ui');
   return path.resolve(app.getAppPath(), '..', 'ui', 'dist');
 }
