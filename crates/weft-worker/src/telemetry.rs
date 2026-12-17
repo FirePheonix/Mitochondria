@@ -36,6 +36,11 @@ pub struct ProcSnapshot {
 }
 
 impl ProcSnapshot {
+    /// Resident memory of one process alone, in MB.
+    pub fn process_mem_mb(&self, pid: u32) -> u64 {
+        self.procs.get(&pid).map(|p| p.1).unwrap_or(0) / (1024 * 1024)
+    }
+
     /// Resident memory of `root` and all its descendants, in MB.
     ///
     /// This follows parent pids, so a daemon that double-forked or called
@@ -149,6 +154,7 @@ impl Probe {
             not_accepting_reason,
             // Filled in by the worker, which owns the sharing settings.
             share: Default::default(),
+            weft_mem_mb: 0,
         }
     }
 
