@@ -537,7 +537,7 @@ impl Coordinator {
                 return Err(ShareError::Invalid(format!("memory must be between 256 MB and {total} MB")));
             }
         }
-        if share.cpus.is_some_and(|c| !(c >= 0.1)) {
+        if share.cpus.is_some_and(|c| c.is_nan() || c < 0.1) {
             return Err(ShareError::Invalid("cpus must be at least 0.1".into()));
         }
         if share.disk_mb == Some(0) {
