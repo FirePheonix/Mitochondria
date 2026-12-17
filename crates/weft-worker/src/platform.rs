@@ -251,8 +251,10 @@ impl JobGuard {
         // The cgroup OOM killer kills one process, usually a child of `sh`,
         // so the job itself may exit 137 rather than die by signal. The
         // cgroup's own `oom_kill` counter is authoritative; failing that, a
-        // SIGKILL-ish exit with the last sample close to the cap.
-        self.scoped && (self.oom_kills() > 0 || (matches!(exit_code, None | Some(137)) && peak_rss_mb * 10 >= cap * 7))
+        // SIGKILL-ish exit with the last sample close to the cap, or with no
+        // sample at all: a spike can be killed before the first one, and
+        // before the scope's counter was ever read.
+        self.scoped && (self.oom_kills() > 0 || killed_near_cap(exit_code, peak_rss_mb, cap))
     }
 
     /// Has the kernel already refused the job memory at its cap? (Windows
@@ -409,6 +411,13 @@ impl JobGuard {
 #[cfg(unix)]
 fn pid_exists(pid: u32) -> bool {
     unsafe { libc::kill(pid as i32, 0) == 0 || std::io::Error::last_os_error().raw_os_error() == Some(libc::EPERM) }
+}
+
+/// Does a job's death look like the cgroup OOM killer's work? It was killed
+/// (SIGKILL, or 137 from `sh`) and its last sample was near the cap, or it
+/// died before the first sample (`peak_rss_mb` 0).
+fn killed_near_cap(exit_code: Option<i32>, peak_rss_mb: u64, cap_mb: u64) -> bool {
+    matches!(exit_code, None | Some(137)) && (peak_rss_mb == 0 || peak_rss_mb.saturating_mul(10) >= cap_mb.saturating_mul(7))
 }
 
 /// `oom_kill` from a cgroup v2 `memory.events`.
@@ -772,6 +781,15 @@ mod tests {
         assert_eq!(cap_for(u64::MAX, 16_000, true), u64::MAX);
         assert_eq!(cap_for(u64::MAX / 2 + 5, 0, true), u64::MAX);
         assert!(kernel_cap_mb(500) >= 500);
+    }
+
+    #[test]
+    fn a_kill_counts_as_the_cap_only_near_it_or_before_any_sample() {
+        assert!(killed_near_cap(None, 0, 278));
+        assert!(killed_near_cap(Some(137), 250, 278));
+        assert!(!killed_near_cap(None, 20, 278));
+        assert!(!killed_near_cap(Some(1), 0, 278));
+        assert!(!killed_near_cap(Some(0), 278, 278));
     }
 
     #[test]
