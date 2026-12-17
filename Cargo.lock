@@ -2657,6 +2657,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "weft-runtime"
+version = "0.1.3"
+dependencies = [
+ "anyhow",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+ "weft-coordinator",
+ "weft-proto",
+ "weft-worker",
+]
+
+[[package]]
 name = "weft-worker"
 version = "0.1.3"
 dependencies = [

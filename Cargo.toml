@@ -1,6 +1,6 @@
 [workspace]
 resolver = "3"
-members = ["crates/weft-proto", "crates/weft-coordinator", "crates/weft-worker", "crates/weft-cli"]
+members = ["crates/weft-proto", "crates/weft-coordinator", "crates/weft-worker", "crates/weft-cli", "crates/weft-runtime"]
 # The Tauri desktop app is its own workspace (it needs system WebView libraries).
 exclude = ["desktop/src-tauri"]
 
