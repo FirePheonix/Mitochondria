@@ -389,7 +389,7 @@ impl Runtime {
 
 /// Write `text` to `path` through a temp file in the same directory and a
 /// rename, so a crash never leaves half a file. Created 0600 on Unix.
-fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+pub fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
     use std::io::Write;
     let mut tmp = path.as_os_str().to_owned();
     tmp.push(".tmp");
