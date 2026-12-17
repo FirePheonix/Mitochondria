@@ -1,0 +1,78 @@
+import { useEffect } from "react";
+import { DialogProvider, useDialogs } from "./components/dialogs";
+import { LayoutProvider, Sidebar, useLayout } from "./components/layout";
+import { Toasts } from "./components/Toasts";
+import { navigate, useRoute, type Page } from "./lib/router";
+import { StoreProvider, useStore } from "./lib/store";
+import { Onboarding } from "./pages/Onboarding";
+import { Home } from "./pages/Home";
+import { Sessions } from "./pages/Sessions";
+import { Jobs } from "./pages/Jobs";
+import { Devices } from "./pages/Devices";
+import { Loom } from "./pages/Loom";
+import { Schedules } from "./pages/Schedules";
+import { SettingsPage } from "./pages/Settings";
+
+export function App() {
+  return (
+    <StoreProvider>
+      <DialogProvider>
+        <LayoutProvider>
+          <Root />
+          <Toasts />
+        </LayoutProvider>
+      </DialogProvider>
+    </StoreProvider>
+  );
+}
+
+function Root() {
+  const { ready, app } = useStore();
+  if (!ready || !app) return <div className="flex h-full items-center justify-center text-faint">Starting Weft</div>;
+  if (!app.mode) return <Onboarding />;
+  return <Shell />;
+}
+
+const GO: Record<string, Page> = { h: "home", s: "sessions", j: "jobs", d: "devices", l: "loom" };
+
+function Shell() {
+  const route = useRoute();
+  const { app } = useStore();
+  const d = useDialogs();
+  const { sidebar } = useLayout();
+
+  // Keep controllers-only pages away from a shares-only computer.
+  const page: Page = !app?.can_control && ["sessions", "jobs", "devices", "loom", "schedules"].includes(route.page) ? "home" : route.page;
+
+  useEffect(() => {
+    let g = 0;
+    const on = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); d.palette(); return; }
+      const el = e.target as HTMLElement;
+      if (e.ctrlKey || e.metaKey || e.altKey || d.open || el.matches("input, textarea, select, [contenteditable]") || el.closest(".xterm, .loom")) return;
+      const k = e.key.toLowerCase();
+      if (Date.now() - g < 900 && GO[k]) { g = 0; navigate(GO[k]); return; }
+      if (k === "g") g = Date.now();
+      else if (k === "n" && app?.can_control) { e.preventDefault(); d.newSession(); }
+      else if (k === "c" && app?.can_control) { e.preventDefault(); d.runCommand(); }
+      else if (k === "?") d.shortcuts();
+    };
+    window.addEventListener("keydown", on);
+    return () => window.removeEventListener("keydown", on);
+  }, [d, app?.can_control]);
+
+  return (
+    <div className="flex h-full">
+      {sidebar && <Sidebar route={route} />}
+      <main className="flex min-w-0 flex-1 flex-col bg-canvas">
+        {page === "home" && <Home />}
+        {page === "sessions" && <Sessions route={route} />}
+        {page === "jobs" && <Jobs route={route} />}
+        {page === "devices" && <Devices route={route} />}
+        {page === "loom" && <Loom />}
+        {page === "schedules" && <Schedules />}
+        {page === "settings" && <SettingsPage route={route} />}
+      </main>
+    </div>
+  );
+}

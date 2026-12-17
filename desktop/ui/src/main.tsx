@@ -1,0 +1,21 @@
+import "@shared/memory-bar.js";
+import { StrictMode } from "react";
+import { createRoot } from "react-dom/client";
+import { App } from "./App";
+import "./lib/theme";
+import "./styles.css";
+
+// Electron hides the native title bar: leave room for the window controls
+// (right on Windows and Linux, traffic lights on the left on macOS).
+if (window.weft) {
+  const mac = /Mac/i.test(navigator.userAgent);
+  const root = document.documentElement;
+  root.dataset.platform = mac ? "mac" : "other";
+  root.style.setProperty(mac ? "--mac-inset" : "--win-controls", mac ? "78px" : "148px");
+}
+
+createRoot(document.getElementById("root")!).render(
+  <StrictMode>
+    <App />
+  </StrictMode>,
+);

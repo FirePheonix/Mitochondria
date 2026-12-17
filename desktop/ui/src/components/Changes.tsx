@@ -1,0 +1,53 @@
+import { useEffect, useState } from "react";
+import { jobs as jobApi } from "../lib/api";
+import { errorText } from "../lib/transport";
+import type { JobChanges } from "../lib/types";
+
+const decode = (c: JobChanges) => {
+  if (!c.base64) return c.patch;
+  try {
+    const bin = atob(c.patch);
+    return new TextDecoder().decode(Uint8Array.from(bin, (ch) => ch.charCodeAt(0)));
+  } catch {
+    return "";
+  }
+};
+
+const MAX_LINES = 4000;
+
+export function ChangesView({ jobId, live }: { jobId: string; live: boolean }) {
+  const [c, setC] = useState<JobChanges | null>(null);
+  const [err, setErr] = useState<string | null>(null);
+  useEffect(() => {
+    let dead = false;
+    setC(null); setErr(null);
+    const load = () => jobApi.changes(jobId).then((x) => { if (!dead) setC(x); }).catch((e) => { if (!dead) setErr(errorText(e)); });
+    void load();
+    const t = live ? setInterval(load, 4000) : undefined;
+    return () => { dead = true; clearInterval(t); };
+  }, [jobId, live]);
+
+  if (err) return <p className="p-4 text-muted">{/404|not found/i.test(err) ? "No changes were recorded. Only jobs in a git workspace have them." : err}</p>;
+  if (!c) return <p className="p-4 text-muted">Loading changes</p>;
+  if (c.summary.too_large) return <div className="p-4"><p className="text-muted">The patch is too large to show.</p><pre className="mt-2 font-mono text-xs">{c.stat}</pre></div>;
+  const lines = decode(c).split("\n");
+  const cut = lines.length > MAX_LINES;
+  return (
+    <div className="h-full overflow-auto">
+      <div className="flex items-center gap-3 border-b border-line px-4 py-2 text-sm">
+        <span>{c.summary.files} file{c.summary.files === 1 ? "" : "s"}</span>
+        <span className="text-ok">+{c.summary.insertions}</span>
+        <span className="text-bad">-{c.summary.deletions}</span>
+        {c.base && <span className="ml-auto font-mono text-xs text-faint">base {c.base.slice(0, 8)}</span>}
+      </div>
+      <pre className="p-0 font-mono text-xs leading-[18px]">
+        {lines.slice(0, MAX_LINES).map((l, i) => {
+          const tone = l.startsWith("+++") || l.startsWith("---") || l.startsWith("diff ") || l.startsWith("index ") ? "text-faint font-medium"
+            : l.startsWith("@@") ? "text-info bg-hover" : l.startsWith("+") ? "text-ok bg-ok/10" : l.startsWith("-") ? "text-bad bg-bad/10" : "text-muted";
+          return <div key={i} className={`whitespace-pre-wrap break-all px-4 ${tone}`}>{l || " "}</div>;
+        })}
+      </pre>
+      {cut && <p className="p-4 text-xs text-faint">Showing the first {MAX_LINES} lines.</p>}
+    </div>
+  );
+}

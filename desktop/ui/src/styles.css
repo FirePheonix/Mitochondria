@@ -1,0 +1,159 @@
+@import "tailwindcss";
+@import "../../../shared/loom.css";
+@import "../../../shared/vendor/xterm/xterm.css";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* Neutral black and white. Surfaces step by lightness only; the few hues
+   (state dots, diffs) are muted so the page stays monochrome. */
+:root {
+  --canvas: #ffffff;
+  --sidebar: #f7f7f7;
+  --surface: #ffffff;
+  --raised: #fbfbfb;
+  --hover: rgb(0 0 0 / 0.045);
+  --active: rgb(0 0 0 / 0.075);
+  --line: rgb(0 0 0 / 0.09);
+  --line-strong: rgb(0 0 0 / 0.16);
+  --ink: #0a0a0a;
+  --muted: #5c5c5c;
+  --faint: #8c8c8c;
+  --on-ink: #ffffff;
+  --green: #2f9e6a;
+  --blue: #3b78d8;
+  --amber: #c08a1c;
+  --red: #d2473c;
+  --violet: #7d62c9;
+  --orange: #d0702a;
+  --term-bg: #0d0d0e;
+  --shadow: 0 8px 30px rgb(0 0 0 / 0.12), 0 0 0 1px rgb(0 0 0 / 0.07);
+  color-scheme: light;
+}
+.dark {
+  --canvas: #0b0b0b;
+  --sidebar: #101010;
+  --surface: #141414;
+  --raised: #181818;
+  --hover: rgb(255 255 255 / 0.05);
+  --active: rgb(255 255 255 / 0.09);
+  --line: rgb(255 255 255 / 0.09);
+  --line-strong: rgb(255 255 255 / 0.17);
+  --ink: #f5f5f5;
+  --muted: #a3a3a3;
+  --faint: #6f6f6f;
+  --on-ink: #0a0a0a;
+  --green: #4cc38a;
+  --blue: #6ea2f0;
+  --amber: #e0ae42;
+  --red: #ef6a5e;
+  --violet: #a58cf0;
+  --orange: #ee8e47;
+  --term-bg: #060606;
+  --shadow: 0 12px 40px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(255 255 255 / 0.1);
+  color-scheme: dark;
+}
+
+/* Names Loom's stylesheet expects from its host page. */
+:root {
+  --panel: var(--surface);
+  --text: var(--ink);
+  --border: var(--line);
+  --dimmed: var(--faint);
+  --accent: var(--ink);
+  --mono: var(--font-mono);
+}
+
+@theme inline {
+  --color-canvas: var(--canvas);
+  --color-sidebar: var(--sidebar);
+  --color-surface: var(--surface);
+  --color-raised: var(--raised);
+  --color-hover: var(--hover);
+  --color-active: var(--active);
+  --color-line: var(--line);
+  --color-line-strong: var(--line-strong);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-faint: var(--faint);
+  --color-on-ink: var(--on-ink);
+  --color-ok: var(--green);
+  --color-info: var(--blue);
+  --color-warn: var(--amber);
+  --color-bad: var(--red);
+  --color-violet: var(--violet);
+  --color-orange: var(--orange);
+  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  --text-xs: 11.5px;
+  --text-xs--line-height: 16px;
+  --text-sm: 12.5px;
+  --text-sm--line-height: 18px;
+  --text-base: 13px;
+  --text-base--line-height: 20px;
+  --text-lg: 15px;
+  --text-lg--line-height: 22px;
+  --text-xl: 18px;
+  --text-xl--line-height: 26px;
+  --text-2xl: 24px;
+  --text-2xl--line-height: 32px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 10px;
+}
+
+@layer base {
+html, body, #root { height: 100%; }
+body {
+  margin: 0;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: var(--font-sans);
+  font-size: 13px;
+  line-height: 20px;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+* { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
+button { font: inherit; color: inherit; cursor: pointer; }
+button:disabled { cursor: default; }
+:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+::selection { background: var(--active); }
+input, textarea, select { font: inherit; color: inherit; }
+}
+
+/* Window dragging for the hidden title bar (Electron and Tauri). */
+.drag { -webkit-app-region: drag; }
+.no-drag { -webkit-app-region: no-drag; }
+
+@keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
+.pulse { animation: pulse-dot 1.6s ease-in-out infinite; }
+@keyframes fade-in { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
+.fade-in { animation: fade-in .12s ease-out; }
+@keyframes slide-in { from { transform: translateX(14px); opacity: 0; } to { transform: none; opacity: 1; } }
+.slide-in { animation: slide-in .14s ease-out; }
+@media (prefers-reduced-motion: reduce) { .pulse, .fade-in, .slide-in { animation: none; } }
+
+/* Memory bar (drawn by shared/memory-bar.js). */
+.mbar-track { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--active); gap: 1px; }
+.mbar-seg { display: block; min-width: 2px; }
+.mbar-other { background: var(--faint); }
+.mbar-weft { background: var(--violet); }
+.mbar-job { background: var(--ink); }
+.mbar-free { background: color-mix(in srgb, var(--green) 45%, transparent); }
+.mbar-reserve { background: repeating-linear-gradient(135deg, var(--line-strong) 0 3px, transparent 3px 6px); }
+.mbar.over .mbar-track { box-shadow: 0 0 0 1px var(--orange); }
+.mbar-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font-size: 11.5px; color: var(--muted); }
+.mbar-key { display: inline-flex; align-items: center; gap: 6px; }
+.mbar-dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
+.mbar-note { margin-top: 6px; font-size: 12px; color: var(--faint); }
+.mbar.over .mbar-note { color: var(--orange); }
+
+/* Range input in the page's palette. */
+input[type="range"] { appearance: none; height: 4px; border-radius: 2px; background: linear-gradient(to right, var(--ink) var(--p, 100%), var(--active) var(--p, 100%)); outline-offset: 4px; }
+input[type="range"]::-webkit-slider-thumb { appearance: none; width: 14px; height: 14px; border-radius: 50%; background: var(--canvas); border: 2px solid var(--ink); cursor: pointer; }
+input[type="range"]:disabled { opacity: .45; }
+
+/* Loom sits flush in the page. */
+.loom-host .loom { height: 100%; }
+.xterm-host { background: #0d0f12; height: 100%; padding: 6px 0 0 8px; }
