@@ -3,6 +3,7 @@ import * as path from 'node:path';
 import { CSP, ENTRY, registerScheme, serveUi } from './protocol';
 import { uiDir } from './paths';
 import { registerBridge } from './bridge';
+import { ensureDaemon } from './daemon';
 
 registerScheme();
 
@@ -34,11 +35,15 @@ function createWindow(): BrowserWindow {
   return w;
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
   session.defaultSession.webRequest.onHeadersReceived((details, cb) => {
     cb({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [CSP] } });
   });
+  if (!(await ensureDaemon())) {
+    app.exit(process.argv.includes('--smoke') ? 1 : 0);
+    return;
+  }
   registerBridge();
   serveUi(uiDir());
   win = createWindow();
