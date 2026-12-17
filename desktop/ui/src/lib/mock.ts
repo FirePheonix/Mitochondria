@@ -6,7 +6,7 @@ const now = Date.now();
 const min = 60_000;
 
 let app: AppState = {
-  mode: "host",
+  mode: new URLSearchParams(location.search).has("onboard") ? null : "host",
   url: "http://127.0.0.1:7070",
   lan_address: "192.168.1.20:7070",
   can_control: true,
@@ -86,7 +86,7 @@ const sessionOf = (id: string, title: string, agent: string, chain: string[], st
 };
 
 const sessions = (): Session[] => [
-  sessionOf("j-refactor", jobs[0].spec.kind.type === "agent" ? jobs[0].spec.kind.prompt : "", "claude", ["j-refactor"], "running", "dev-desktop", false, null),
+  sessionOf("j-refactor", "Refactor the scheduler so placement and retries live in separate modules", "claude", ["j-refactor"], "running", "dev-desktop", false, null),
   sessionOf("j-auth", "Fix the flaky pairing code test and explain what was wrong", "claude", ["j-auth", "j-auth2"], "succeeded", "dev-linux", true, jobs.find((j) => j.id === "j-auth2")!.summary!),
   sessionOf("j-codex1", "Port the memory bar to the phone app", "codex", ["j-codex1"], "succeeded", "dev-desktop", true, jobs.find((j) => j.id === "j-codex1")!.summary!),
   sessionOf("j-ui", "Move the sharing sliders into a settings page", "claude", ["j-ui"], "failed", "dev-mbp", false, null),

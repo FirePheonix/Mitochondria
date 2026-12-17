@@ -87,9 +87,9 @@ export function Home() {
               <Segmented value={mode} onChange={setMode} options={[{ id: "command", label: <><Terminal size={12} />Command</> }, { id: "agent", label: <><Bot size={12} />Agent</> }]} />
               {mode === "agent" && (
                 <div className="flex items-center gap-1.5"><AgentIcon agent={agent} size={14} />
-                  <Select aria-label="Agent" value={agent} onChange={(e) => setAgent(e.target.value)} className="h-7 w-auto">{agents.map((a) => <option key={a} value={a}>{agentName(a)}</option>)}</Select></div>
+                  <Select aria-label="Agent" value={agent} onChange={(e) => setAgent(e.target.value)} className="h-7 w-auto!">{agents.map((a) => <option key={a} value={a}>{agentName(a)}</option>)}</Select></div>
               )}
-              <Select aria-label="Device" value={device} onChange={(e) => setDevice(e.target.value)} className="h-7 w-auto"><option value="">Best device</option>{online.map((d) => <option key={d.info.device_id} value={d.info.device_id}>{d.info.name}</option>)}</Select>
+              <Select aria-label="Device" value={device} onChange={(e) => setDevice(e.target.value)} className="h-7 w-auto!"><option value="">Best device</option>{online.map((d) => <option key={d.info.device_id} value={d.info.device_id}>{d.info.name}</option>)}</Select>
               <button type="button" aria-label="Run" title="Run (Enter)" onClick={send} className="ml-auto flex size-7 items-center justify-center rounded-full bg-ink text-on-ink hover:opacity-85"><ArrowUp size={14} /></button>
             </div>
           </div>

@@ -102,6 +102,7 @@
   --radius-xl: 10px;
 }
 
+@layer base {
 html, body, #root { height: 100%; }
 body {
   margin: 0;
@@ -119,6 +120,7 @@ button:disabled { cursor: default; }
 :focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
 ::selection { background: var(--active); }
 input, textarea, select { font: inherit; color: inherit; }
+}
 
 /* Window dragging for the hidden title bar (Electron and Tauri). */
 .drag { -webkit-app-region: drag; }
