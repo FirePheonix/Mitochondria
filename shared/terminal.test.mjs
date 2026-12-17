@@ -1,0 +1,49 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { createFeed } from "./terminal.js";
+
+const chunk = (seq, data = `c${seq}`) => ({ seq, stream: "stdout", data, ts_ms: 0 });
+
+function store(chunks) {
+  return async (path) => {
+    const m = /after=(\d+)/.exec(path);
+    const after = m ? Number(m[1]) : -1;
+    return chunks.filter((c) => c.seq > after).slice(0, 2);
+  };
+}
+
+test("replays every page of the stored log in order", async () => {
+  const out = [];
+  const feed = createFeed({ jobId: "j", getJson: store([0, 1, 2, 3, 4].map((n) => chunk(n))), write: (c) => out.push(c.seq) });
+  await feed.replay();
+  assert.deepEqual(out, [0, 1, 2, 3, 4]);
+});
+
+test("live chunks during the replay are held, then written once", async () => {
+  const out = [];
+  const log = [0, 1, 2].map((n) => chunk(n));
+  const feed = createFeed({ jobId: "j", getJson: store(log), write: (c) => out.push(c.seq) });
+  const done = feed.replay();
+  feed.live(chunk(1));
+  feed.live(chunk(3));
+  log.push(chunk(3));
+  await done;
+  assert.deepEqual(out, [0, 1, 2, 3]);
+  feed.live(chunk(3));
+  feed.live(chunk(4));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(out, [0, 1, 2, 3, 4]);
+});
+
+test("a gap in the live stream is filled from the stored log", async () => {
+  const out = [];
+  const log = [0, 1, 2, 3, 4].map((n) => chunk(n));
+  const feed = createFeed({ jobId: "j", getJson: store(log.slice(0, 1)), write: (c) => out.push(c.seq) });
+  await feed.replay();
+  const full = store(log);
+  const feed2 = createFeed({ jobId: "j", getJson: full, write: (c) => out.push(100 + c.seq) });
+  await feed2.replay();
+  feed2.live(chunk(7));
+  await new Promise((r) => setTimeout(r, 10));
+  assert.deepEqual(out.slice(1), [100, 101, 102, 103, 104, 107]);
+});
