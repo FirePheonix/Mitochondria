@@ -58,7 +58,7 @@ fn clip(s: &str, max: usize) -> String {
 }
 
 /// Jobs in `chain` (any order) sorted oldest first.
-fn oldest_first<'a>(mut chain: Vec<&'a Job>) -> Vec<&'a Job> {
+fn oldest_first(mut chain: Vec<&Job>) -> Vec<&Job> {
     chain.sort_by(|a, b| a.created_ms.cmp(&b.created_ms).then(a.id.cmp(&b.id)));
     chain
 }
