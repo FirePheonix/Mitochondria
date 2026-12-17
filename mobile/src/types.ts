@@ -67,7 +67,14 @@ export interface JobSpec {
   limits?: { timeout_secs?: number; max_mem_mb?: number };
   placement?: { device?: string; platform?: Platform; tags?: string[] };
   max_retries?: number;
+  /** The orchestrator session that started this job. */
+  group?: string;
+  /** The job that started this one. */
+  parent?: string;
 }
+
+export interface Activity { now: string; tool?: string; turns: number; tokens: number; cost_usd?: number; done: boolean; at_ms: number }
+export interface ChangeSummary { files: number; insertions: number; deletions: number }
 
 export interface Job {
   id: string;
@@ -82,8 +89,9 @@ export interface Job {
   error?: string;
   peak_mem_mb?: number;
   pending_reason?: string;
-  /** Memory the job uses right now, while it runs. */
+  activity?: Activity;
   mem_now_mb?: number;
+  changes?: ChangeSummary;
 }
 
 export interface LogChunk { seq: number; stream: "stdout" | "stderr" | "system"; data: string; ts_ms: number }

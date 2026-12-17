@@ -396,3 +396,5 @@ input[type=range]:disabled { opacity: .4; }
 .mbar-jobs { margin-top: 12px; display: grid; gap: 6px; font-size: 13px; }
 .mbar-jobs div { display: flex; justify-content: space-between; gap: 12px; }
 .mbar-jobs span { color: var(--dimmed); font-variant-numeric: tabular-nums; }
+/* Loom fills the whole panel */
+.content.flush { padding: 0; overflow: hidden; }

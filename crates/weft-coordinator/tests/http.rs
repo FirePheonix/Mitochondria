@@ -62,6 +62,25 @@ async fn admins_list_and_revoke_tokens() {
 }
 
 #[tokio::test]
+async fn dashboard_serves_the_shared_scripts_under_the_csp() {
+    let (_c, url, _admin) = local().await;
+    for (path, kind) in [
+        ("/shared/loom.js", "text/javascript"),
+        ("/shared/agent-events.js", "text/javascript"),
+        ("/shared/ansi.js", "text/javascript"),
+        ("/shared/loom.css", "text/css"),
+    ] {
+        let (status, res) = request(&url, "GET", path, None).await;
+        let res = res.to_lowercase();
+        assert_eq!(status, 200, "{path}");
+        assert!(res.contains(&format!("content-type: {kind}")), "{path}");
+        assert!(res.contains("x-content-type-options: nosniff"), "{path}");
+    }
+    assert_eq!(request(&url, "GET", "/shared/nope.js", None).await.0, 404);
+    assert_eq!(request(&url, "GET", "/shared/..%2FCargo.toml", None).await.0, 404);
+}
+
+#[tokio::test]
 async fn responses_carry_security_headers() {
     let (_c, url, admin) = local().await;
     let (_, page) = request(&url, "GET", "/", None).await;

@@ -327,3 +327,5 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .mbar.over .mbar-note { color: var(--amber); }
 .mb-job { display: flex; justify-content: space-between; gap: 10px; margin-top: 6px; font-size: 12.5px; }
 .mb-job span { color: var(--muted); font-variant-numeric: tabular-nums; }
+/* Loom fills the list pane */
+.list.flush { overflow: hidden; }

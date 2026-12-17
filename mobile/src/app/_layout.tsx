@@ -19,6 +19,7 @@ function Navigator() {
       <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
       <Stack.Screen name="pair" options={{ title: "Connect", headerBackVisible: false }} />
       <Stack.Screen name="job/[id]" options={{ title: "Job" }} />
+      <Stack.Screen name="thread/[id]" options={{ title: "Thread" }} />
       <Stack.Screen name="device/[id]" options={{ title: "Device" }} />
       <Stack.Screen name="new" options={{ title: "New job", presentation: "modal" }} />
     </Stack>
