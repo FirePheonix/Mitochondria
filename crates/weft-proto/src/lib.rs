@@ -294,6 +294,17 @@ pub struct JobSpec {
     /// How many times to re-run the job elsewhere if its device is lost.
     #[serde(default = "default_retries")]
     pub max_retries: u32,
+    /// Run in a pseudo-terminal of this size, so full-screen programs work
+    /// and input can be sent to the job.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pty: Option<PtySize>,
+}
+
+/// The size of a job's terminal, in character cells.
+#[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PtySize {
+    pub cols: u16,
+    pub rows: u16,
 }
 
 fn default_retries() -> u32 {
@@ -318,6 +329,7 @@ impl JobSpec {
             backend: BackendKind::Process,
             image: None,
             max_retries: default_retries(),
+            pty: None,
         }
     }
 
@@ -605,6 +617,10 @@ pub enum CoordMsg {
     /// Stop tracking a job the coordinator no longer owns (it finished or
     /// moved elsewhere while this device was offline); kill it if alive.
     DropJob { job_id: JobId },
+    /// Keystrokes for a job running in a terminal.
+    JobInput { job_id: JobId, data: String },
+    /// The terminal's window changed size.
+    JobResize { job_id: JobId, cols: u16, rows: u16 },
 }
 
 // ---------------------------------------------------------------------------

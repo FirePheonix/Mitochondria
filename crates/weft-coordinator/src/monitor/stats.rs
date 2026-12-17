@@ -206,6 +206,7 @@ mod tests {
                 backend: Default::default(),
                 image: None,
                 max_retries: 2,
+                pty: None,
             },
             state,
             device_id: Some("d1".into()),

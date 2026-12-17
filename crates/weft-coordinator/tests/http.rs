@@ -64,3 +64,39 @@ async fn responses_carry_security_headers() {
     let (_, js) = request(&url, "GET", "/app.js", None).await;
     assert!(js.to_lowercase().contains("x-content-type-options: nosniff"));
 }
+
+async fn post_json(base: &str, path: &str, token: &str, body: &str) -> u16 {
+    let addr = base.trim_start_matches("http://");
+    let mut s = tokio::net::TcpStream::connect(addr).await.unwrap();
+    let req = format!(
+        "POST {path} HTTP/1.1\r\nHost: {addr}\r\nAuthorization: Bearer {token}\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}",
+        body.len()
+    );
+    s.write_all(req.as_bytes()).await.unwrap();
+    let mut buf = Vec::new();
+    s.read_to_end(&mut buf).await.unwrap();
+    String::from_utf8_lossy(&buf).split_whitespace().nth(1).unwrap().parse().unwrap()
+}
+
+#[tokio::test]
+async fn input_to_a_job_without_pty_is_409() {
+    let (c, url, admin) = local().await;
+    let plain = c.submit(weft_proto::JobSpec::shell("echo hi")).unwrap();
+    let mut with_pty = weft_proto::JobSpec::shell("echo hi");
+    with_pty.pty = Some(weft_proto::PtySize { cols: 80, rows: 24 });
+    let queued = c.submit(with_pty).unwrap();
+
+    let input = |id: &str| format!("/api/jobs/{id}/input");
+    assert_eq!(post_json(&url, &input(&plain.id), &admin, r#"{"data":"x"}"#).await, 409, "no terminal");
+    assert_eq!(post_json(&url, &input(&queued.id), &admin, r#"{"data":"x"}"#).await, 409, "not running");
+    assert_eq!(post_json(&url, &format!("/api/jobs/{}/resize", plain.id), &admin, r#"{"cols":80,"rows":24}"#).await, 409);
+    assert_eq!(post_json(&url, &input("nope"), &admin, r#"{"data":"x"}"#).await, 404);
+    assert_eq!(post_json(&url, &format!("/api/jobs/{}/resize", queued.id), &admin, r#"{"cols":0,"rows":24}"#).await, 400);
+
+    let (code, _) = c.new_pairing_code(weft_proto::Role::Worker);
+    let worker = c.pair(&code, "box").unwrap().token;
+    assert_eq!(post_json(&url, &input(&queued.id), &worker, r#"{"data":"x"}"#).await, 403);
+    let (code, _) = c.new_pairing_code(weft_proto::Role::Client);
+    let client = c.pair(&code, "phone").unwrap().token;
+    assert_eq!(post_json(&url, &input(&plain.id), &client, r#"{"data":"x"}"#).await, 409, "clients may send input");
+}

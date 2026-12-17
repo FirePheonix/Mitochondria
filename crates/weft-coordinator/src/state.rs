@@ -477,6 +477,39 @@ impl Coordinator {
         Ok(e.job.clone())
     }
 
+    /// Send keystrokes to a running job that has a terminal.
+    pub fn job_input(&self, id: &str, data: String) -> Result<()> {
+        self.to_pty_job(id, |job_id| CoordMsg::JobInput { job_id, data })
+    }
+
+    /// Tell a running job's terminal its window changed size.
+    pub fn job_resize(&self, id: &str, cols: u16, rows: u16) -> Result<()> {
+        if !(1..=1000).contains(&cols) || !(1..=1000).contains(&rows) {
+            bail!("cols and rows must be between 1 and 1000");
+        }
+        self.to_pty_job(id, |job_id| CoordMsg::JobResize { job_id, cols, rows })
+    }
+
+    fn to_pty_job(&self, id: &str, msg: impl FnOnce(String) -> CoordMsg) -> Result<()> {
+        let inner = self.lock();
+        let e = inner.jobs.get(id).ok_or_else(|| anyhow!("no such job"))?;
+        if e.job.spec.pty.is_none() {
+            bail!("this job has no terminal");
+        }
+        if e.job.state != JobState::Running {
+            bail!("the job is not running");
+        }
+        let conn = e
+            .job
+            .device_id
+            .as_ref()
+            .and_then(|d| inner.devices.get(d))
+            .and_then(|d| d.conn.as_ref())
+            .ok_or_else(|| anyhow!("its device is offline"))?;
+        let _ = conn.tx.send(msg(id.to_string()));
+        Ok(())
+    }
+
     fn persist_job(&self, job: &Job) {
         if let Err(err) = self.db().save_job(job) {
             warn!(%err, "saving job failed");
@@ -934,6 +967,9 @@ fn validate(spec: &JobSpec) -> Result<()> {
     }
     if spec.max_retries > MAX_RETRIES {
         bail!("max_retries is at most {MAX_RETRIES}");
+    }
+    if spec.pty.is_some_and(|p| !(1..=1000).contains(&p.cols) || !(1..=1000).contains(&p.rows)) {
+        bail!("pty cols and rows must be between 1 and 1000");
     }
     Ok(())
 }
