@@ -34,12 +34,8 @@ export function OsDownload() {
   return (
     <div ref={box} className="relative">
       <div className="dl-split">
-        <a className="dl-main !pl-3" href={d ? d.href : "#download"}>
-          {Mark ? (
-            <span className="os-badge text-[#111]">
-              <Mark size={17} />
-            </span>
-          ) : null}
+        <a className="dl-main" href={d ? d.href : "#download"}>
+          {Mark ? <Mark size={18} /> : null}
           <span>{d ? `Download for ${d.label}` : "Download"}</span>
         </a>
         <button type="button" className="dl-more" aria-label="Other platforms" aria-expanded={open} onClick={() => setOpen((o) => !o)}>
