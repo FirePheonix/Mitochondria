@@ -824,6 +824,10 @@ pub enum CoordMsg {
         job_id: JobId,
         attempt: u32,
         spec: JobSpec,
+        /// A client token for this job alone, so an agent job can use mito
+        /// itself (revoked when the job ends). Agent jobs only.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        access: Option<String>,
     },
     CancelJob { job_id: JobId },
     /// Freeze a running job in place (its memory stays, its CPU is freed).
