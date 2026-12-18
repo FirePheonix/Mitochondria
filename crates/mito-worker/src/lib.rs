@@ -19,7 +19,7 @@ pub mod telemetry;
 pub mod workspaces;
 
 use std::collections::{HashMap, HashSet, VecDeque};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -256,6 +256,18 @@ struct Worker {
     coordinator: Option<String>,
     /// The `mito` command on this device, found once.
     mito: Option<PathBuf>,
+    /// Where else the coordinator can be reached (the standby, once it has
+    /// taken over), as the coordinator last said. Saved in `fallbacks`.
+    fallbacks: Vec<String>,
+}
+
+const FALLBACKS_FILE: &str = "fallbacks";
+
+/// The fallback addresses saved in `data_dir`, one per line.
+fn load_fallbacks(data_dir: &Path) -> Vec<String> {
+    std::fs::read_to_string(data_dir.join(FALLBACKS_FILE))
+        .map(|s| s.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect())
+        .unwrap_or_default()
 }
 
 enum SessionEnd {
@@ -418,6 +430,7 @@ async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Contr
     platform::acquire_wake_lock();
     platform::set_total_memory_cap(cfg.sharing.mem_mb.map(platform::kernel_cap_mb));
     let (out_tx, out_rx) = mpsc::unbounded_channel();
+    let fallbacks = load_fallbacks(&cfg.data_dir);
     let mut w = Worker {
         cfg,
         info,
@@ -437,6 +450,7 @@ async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Contr
         last_sweep: None,
         coordinator: None,
         mito: cell::find_mito(),
+        fallbacks,
     };
     platform::notify_status(0);
     w.housekeeping();
@@ -931,7 +945,17 @@ impl Worker {
                 }
                 None
             }
-            CoordMsg::Welcome { .. } | CoordMsg::Refused { .. } | CoordMsg::Fallbacks { .. } => None,
+            CoordMsg::Fallbacks { addrs } => {
+                if addrs != self.fallbacks {
+                    info!(?addrs, "the coordinator can also be reached at these addresses");
+                    if let Err(e) = std::fs::write(self.cfg.data_dir.join(FALLBACKS_FILE), addrs.join("\n")) {
+                        warn!(error = %e, "could not save the fallback addresses");
+                    }
+                    self.fallbacks = addrs;
+                }
+                None
+            }
+            CoordMsg::Welcome { .. } | CoordMsg::Refused { .. } => None,
         }
     }
 
