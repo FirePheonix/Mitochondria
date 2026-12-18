@@ -114,13 +114,16 @@ impl Client {
 
     async fn read<T: DeserializeOwned>(resp: reqwest::Response) -> Result<T> {
         let status = resp.status();
-        let body = resp.text().await?;
+        let mut body = resp.text().await?;
         if !status.is_success() {
             let msg = serde_json::from_str::<serde_json::Value>(&body)
                 .ok()
                 .and_then(|v| v.get("error").and_then(|e| e.as_str()).map(str::to_string))
                 .unwrap_or(body);
             bail!("{status}: {msg}");
+        }
+        if body.trim().is_empty() {
+            body = "null".into();
         }
         serde_json::from_str(&body).with_context(|| format!("unexpected response: {body}"))
     }
