@@ -59,15 +59,15 @@ export function Header() {
   ];
   return (
     <header className="site-header">
-      <nav className="mx-auto flex h-16 max-w-[1200px] items-center gap-8 px-5 sm:px-8">
+      <nav className="site-nav flex items-center gap-6 px-5 sm:px-6">
         <a href="#" className="flex items-center gap-2 text-hi" aria-label="Mitochondria, back to top">
           <Logo className="size-[22px]" />
           <span className="text-[16px] font-semibold tracking-tight">mitochondria</span>
         </a>
-        <ul className="hidden items-center gap-6 text-[13.5px] text-mut md:flex">
+        <ul className="hidden items-center gap-0.5 text-[13.5px] md:flex">
           {nav.map(([h, l]) => (
             <li key={h}>
-              <a href={h} className="transition-colors hover:text-hi">
+              <a href={h} className="nav-link">
                 {l}
               </a>
             </li>
