@@ -112,6 +112,20 @@ pub struct Status {
     pub jobs_mem_mb: u64,
     pub disk_used_mb: u64,
     pub error: Option<String>,
+    /// This device is the standby: the token it pulls copies of the
+    /// coordinator's database with. Never serialized or printed.
+    #[serde(skip)]
+    pub standby: Option<StandbyGrant>,
+}
+
+/// The standby's token, kept out of logs and the app's window.
+#[derive(Clone, PartialEq, Eq)]
+pub struct StandbyGrant(pub String);
+
+impl std::fmt::Debug for StandbyGrant {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("StandbyGrant(hidden)")
+    }
 }
 
 impl WorkerConfig {
@@ -910,7 +924,14 @@ impl Worker {
                 }
                 None
             }
-            CoordMsg::Welcome { .. } | CoordMsg::Refused { .. } => None,
+            CoordMsg::Standby { token } => {
+                if self.cfg.can_standby {
+                    info!(standby = token.is_some(), "the coordinator changed this device's standby role");
+                    self.status.send_modify(|s| s.standby = token.map(StandbyGrant));
+                }
+                None
+            }
+            CoordMsg::Welcome { .. } | CoordMsg::Refused { .. } | CoordMsg::Fallbacks { .. } => None,
         }
     }
 
