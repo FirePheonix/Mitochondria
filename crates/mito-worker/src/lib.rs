@@ -264,7 +264,7 @@ struct Worker {
 const FALLBACKS_FILE: &str = "fallbacks";
 
 /// The fallback addresses saved in `data_dir`, one per line.
-fn load_fallbacks(data_dir: &Path) -> Vec<String> {
+pub fn load_fallbacks(data_dir: &Path) -> Vec<String> {
     std::fs::read_to_string(data_dir.join(FALLBACKS_FILE))
         .map(|s| s.lines().map(str::trim).filter(|l| !l.is_empty()).map(str::to_string).collect())
         .unwrap_or_default()
