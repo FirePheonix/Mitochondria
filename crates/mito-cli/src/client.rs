@@ -521,6 +521,22 @@ mod tests {
         c.worker_message("fake", conn, WorkerMsg::JobExited { job_id: id.into(), outcome });
     }
 
+    #[test]
+    fn fallbacks_are_saved_only_for_the_same_coordinator() {
+        let dir = std::env::temp_dir().join(format!("mito-cli-fallbacks-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("cli.json");
+        let fb = vec!["10.0.0.9:7070".to_string()];
+        assert!(!save_fallbacks(&path, "http://laptop:7070", &fb).unwrap(), "no profile, nothing to update");
+        std::fs::write(&path, r#"{"url":"laptop","token":"secret"}"#).unwrap();
+        assert!(!save_fallbacks(&path, "http://elsewhere:7070", &fb).unwrap(), "another coordinator's");
+        assert!(save_fallbacks(&path, "http://laptop:7070", &fb).unwrap());
+        assert!(!save_fallbacks(&path, "laptop", &fb).unwrap(), "unchanged");
+        let p: Profile = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        assert_eq!((p.url.as_str(), p.token.as_str(), p.fallbacks), ("laptop", "secret", fb));
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn moves_to_the_standby_when_the_main_address_is_gone() {
         let (_c, url) = mito_coordinator::spawn_local(Config { admin_token: Some(TOKEN.into()), ..Config::default() }).await.unwrap();
