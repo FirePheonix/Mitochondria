@@ -36,7 +36,7 @@ export function AgentMark({ agent, size = 16, className = "" }: { agent: AgentKe
 export function AgentChip({ agent }: { agent: AgentKey }) {
   return (
     <span className="agent-chip" data-agent={agent}>
-      <AgentMark agent={agent} size={17} />
+      <AgentMark agent={agent} size={16} />
       {AGENT_NAME[agent]}
     </span>
   );
