@@ -50,6 +50,20 @@ pub fn profile_path() -> PathBuf {
     mito_proto::home_dir().join("cli.json")
 }
 
+/// Save `fallbacks` in the profile at `path`, if that profile is for the
+/// coordinator at `main` and they changed. Returns whether it wrote.
+pub fn save_fallbacks(path: &std::path::Path, main: &str, fallbacks: &[String]) -> Result<bool> {
+    let Some(mut p) = std::fs::read_to_string(path).ok().and_then(|s| serde_json::from_str::<Profile>(&s).ok()) else {
+        return Ok(false);
+    };
+    if normalize_url(&p.url) != normalize_url(main) || p.fallbacks == fallbacks {
+        return Ok(false);
+    }
+    p.fallbacks = fallbacks.to_vec();
+    std::fs::write(path, serde_json::to_string_pretty(&p)?)?;
+    Ok(true)
+}
+
 impl Profile {
     /// Saved profile, overridden by MITO_URL / MITO_TOKEN.
     pub fn load() -> Result<Profile> {
@@ -138,7 +152,7 @@ pub struct Client {
     /// answering. Shared by clones, so they all move together.
     current: std::sync::Arc<std::sync::RwLock<String>>,
     /// The profile's address, then its fallbacks.
-    candidates: std::sync::Arc<Vec<String>>,
+    candidates: std::sync::Arc<std::sync::RwLock<Vec<String>>>,
     token: String,
 }
 
@@ -155,7 +169,7 @@ impl Client {
         Client {
             http: reqwest::Client::builder().timeout(Duration::from_secs(30)).build().expect("http client"),
             current: std::sync::Arc::new(std::sync::RwLock::new(main)),
-            candidates: std::sync::Arc::new(candidates),
+            candidates: std::sync::Arc::new(std::sync::RwLock::new(candidates)),
             token: p.token.clone(),
         }
     }
@@ -176,10 +190,11 @@ impl Client {
             Err(e) if !e.is_connect() => return Err(anyhow::Error::from(e).context(format!("cannot reach {first}"))),
             Err(e) => e,
         };
-        for other in self.candidates.iter().filter(|c| **c != first) {
-            if let Ok(r) = build(other).send().await {
+        let others: Vec<String> = self.candidates.read().unwrap_or_else(|e| e.into_inner()).iter().filter(|c| **c != first).cloned().collect();
+        for other in others {
+            if let Ok(r) = build(&other).send().await {
                 eprintln!("mito: {first} isn't answering; using {other}");
-                *self.current.write().unwrap_or_else(|e| e.into_inner()) = other.clone();
+                *self.current.write().unwrap_or_else(|e| e.into_inner()) = other;
                 return Ok(r);
             }
         }
@@ -246,8 +261,28 @@ impl Client {
         Self::read(r).await
     }
 
+    /// The network's summary. Its fallback addresses are learnt on the way:
+    /// kept for this process, and saved in the profile when it is this
+    /// coordinator's (never from inside a cell, whose access isn't saved).
     pub async fn summary(&self) -> Result<ClusterSummary> {
-        self.get("/api/cluster").await
+        let s: ClusterSummary = self.get("/api/cluster").await?;
+        self.learn_fallbacks(&s.fallbacks);
+        Ok(s)
+    }
+
+    fn learn_fallbacks(&self, fallbacks: &[String]) {
+        let main = {
+            let mut c = self.candidates.write().unwrap_or_else(|e| e.into_inner());
+            for f in fallbacks.iter().map(|f| normalize_url(f)) {
+                if !c.contains(&f) {
+                    c.push(f);
+                }
+            }
+            c[0].clone()
+        };
+        if cell().is_none() && std::env::var_os("MITO_URL").is_none() {
+            let _ = save_fallbacks(&profile_path(), &main, fallbacks);
+        }
     }
 
     pub async fn devices(&self) -> Result<Vec<DeviceView>> {
