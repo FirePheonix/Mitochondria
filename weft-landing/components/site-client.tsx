@@ -32,8 +32,21 @@ export function SiteEffects() {
     };
     document.addEventListener("click", onClick);
 
+    // Past the hero the header floats; the link for the section in view is marked.
     const header = document.querySelector(".site-header");
-    const onScroll = () => header?.classList.toggle("scrolled", scrollY > 4);
+    const links = [...document.querySelectorAll<HTMLAnchorElement>(".site-nav .nav-link")];
+    const spots = links.map((a) => document.querySelector<HTMLElement>(a.getAttribute("href") ?? "")).filter((s): s is HTMLElement => s !== null);
+    const onScroll = () => {
+      header?.classList.toggle("floating", scrollY > 420);
+      const line = innerHeight * 0.35;
+      let at: HTMLElement | null = null;
+      for (const s of spots) if (s.getBoundingClientRect().top <= line) at = s;
+      // Only the current link carries the attribute, so the top of the page matches the server's HTML.
+      for (const a of links) {
+        if (at !== null && a.getAttribute("href") === `#${at.id}`) a.setAttribute("aria-current", "true");
+        else a.removeAttribute("aria-current");
+      }
+    };
     addEventListener("scroll", onScroll, { passive: true });
     onScroll();
 
