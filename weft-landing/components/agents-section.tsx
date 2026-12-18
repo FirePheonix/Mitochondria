@@ -9,7 +9,7 @@ type Kind = "built in" | "any cli" | "soon";
 type Agent = { name: string; by: string; line: string; kind: Kind; logo?: string; mono?: boolean; letter?: string };
 
 const AGENTS: Agent[] = [
-  { name: "Claude Code", by: "Anthropic", line: "Sessions resume on whichever machine has room", kind: "built in", logo: "claudecode-color" },
+  { name: "Claude Code", by: "Anthropic", line: "Pick up a finished session where it left off", kind: "built in", logo: "claudecode-color" },
   { name: "Codex", by: "OpenAI", line: "Runs codex exec, streams back every step", kind: "built in", logo: "codex-color" },
   { name: "Gemini CLI", by: "Google", line: "Prompted headless, watched from your laptop", kind: "built in", logo: "gemini-color" },
   { name: "OpenCode", by: "SST", line: "opencode run, on any device you pair", kind: "built in", logo: "opencode", mono: true },
