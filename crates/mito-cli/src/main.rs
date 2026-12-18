@@ -232,6 +232,12 @@ enum Cmd {
     },
     /// Serve the Model Context Protocol on stdio for agents.
     Mcp,
+    /// The agents in a run, on every device.
+    Peers {
+        /// The run (default: this cell's, else the most recent).
+        #[arg(long)]
+        run: Option<String>,
+    },
     /// Run a finished job again from the start, in the same run.
     Restart {
         id: String,
@@ -474,6 +480,15 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
             mcp::serve(c.clone()).await?;
             Ok(0)
         }
+        Cmd::Peers { run } => {
+            let run = pick_run(c, run).await?;
+            let peers: Vec<mito_proto::Peer> = c.get(&format!("/api/runs/{}/peers", enc(&run))).await?;
+            println!("run {run}");
+            for p in peers {
+                println!("{:<14} {:<9} {:<10} {:<12} {}", p.id, p.agent, p.state, p.device.unwrap_or_default(), p.title);
+            }
+            Ok(0)
+        }
         Cmd::Restart { id, device } => {
             let j: mito_proto::Job = c.post(&format!("/api/jobs/{}/restart", enc(&id)), &serde_json::json!({ "device": device })).await?;
             println!("{} {} (restarted from {id})", j.id, j.state.as_str());
@@ -482,6 +497,18 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
         Cmd::Monitor(m) => monitor_cmd::run(c, m).await,
         Cmd::Login { .. } | Cmd::Pair { .. } => unreachable!(),
     }
+}
+
+/// The run a command is about: the one given, this cell's, or the most recent.
+async fn pick_run(c: &Client, run: Option<String>) -> Result<String> {
+    if let Some(r) = run {
+        return Ok(r);
+    }
+    if mcp::caller_job().is_some() || mcp::inherited_group().is_some() {
+        return Ok(mcp::session_group());
+    }
+    let runs: Vec<mito_proto::RunView> = c.get("/api/runs").await?;
+    runs.first().map(|r| r.id.clone()).ok_or_else(|| anyhow::anyhow!("no runs yet; pass --run"))
 }
 
 fn apply(spec: &mut JobSpec, p: &Place) -> Result<()> {
