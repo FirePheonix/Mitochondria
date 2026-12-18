@@ -216,6 +216,8 @@ pub struct Coordinator {
     /// Runs' heartbeats and the messages between their agents.
     mail: Mutex<runs::Mail>,
     mail_notify: Notify,
+    /// The main machine took this standby's copy back.
+    stepped_down: Notify,
 }
 
 /// Why a worker's handshake was refused.
@@ -319,6 +321,7 @@ impl Coordinator {
             schedules: crate::schedules::Schedules::open(config.db_path.as_deref())?,
             config,
             mail: Mutex::new(mail),
+            stepped_down: Notify::new(),
             mail_notify: Notify::new(),
         }))
     }

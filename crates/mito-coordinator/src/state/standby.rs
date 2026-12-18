@@ -178,4 +178,18 @@ impl Coordinator {
         Ok(Some(Replica { version, bytes: r? }))
     }
 
+    /// The main machine has taken this standby's copy back: stop serving.
+    pub fn step_down(&self) -> Result<()> {
+        if !self.config.serving_as_standby {
+            bail!("this is the main coordinator, not a standby that took over");
+        }
+        info!("the main machine is back and took its copy; stepping down");
+        self.stepped_down.notify_one();
+        Ok(())
+    }
+
+    /// Resolves once [`step_down`](Self::step_down) is called.
+    pub async fn stepped_down(&self) {
+        self.stepped_down.notified().await
+    }
 }
