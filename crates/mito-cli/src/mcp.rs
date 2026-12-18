@@ -649,7 +649,7 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
         "mito_inbox" => {
             let wait = n(args, "wait_secs").unwrap_or(0).min(120);
             let path = format!("/api/runs/{}/inbox?as={}&wait={wait}", crate::client::enc(&session_group()), crate::client::enc(&reader()));
-            let msgs: Vec<mito_proto::Message> = client.get(&path).await?;
+            let msgs: Vec<mito_proto::Message> = client.get_waiting(&path, wait).await?;
             Ok(json!(msgs.iter().map(|m| json!({ "from": m.from, "to": m.to, "text": m.text, "sent_ms": m.sent_ms })).collect::<Vec<_>>()))
         }
         "mito_runs" => {
