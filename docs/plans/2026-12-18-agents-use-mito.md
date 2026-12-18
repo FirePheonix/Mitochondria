@@ -107,9 +107,9 @@ the coordinator when the main one goes away.
 - The standby's runtime pulls `GET /api/replica` every 5 s, only when
   something changed. The coordinator answers with a `VACUUM INTO` copy of
   its database, with the logs of finished jobs left out.
-- Workers and clients learn the fallback addresses (`CoordMsg::Peers`,
-  and `fallbacks` in `/api/cluster`, saved in `cli.json`). When one
-  address fails, they try the next.
+- Workers and clients learn the fallback addresses (`CoordMsg::Fallbacks`,
+  and `fallbacks` in `/api/cluster`, saved in `cli.json` and in a cell's
+  `mito.json`). When one address fails, they try the next.
 - The standby takes over after 20 s without reaching the main
   coordinator: it opens the replica as a coordinator on its port, and
   running jobs reattach as their workers reconnect.
@@ -117,6 +117,28 @@ the coordinator when the main one goes away.
   first. If one has taken over, it pulls that copy, starts from it, and
   tells the standby to step down. Workers prefer the main machine again,
   so they come home.
+
+As built:
+
+- The main machine checks its fallbacks every 10 s (it may have slept
+  rather than restarted). It takes a standby's copy only when the copy
+  is worth taking (`worth_taking`): more devices online, more jobs in
+  all, or more finished jobs than its own. Otherwise it tells the
+  standby to step down at once.
+- Taking the copy (`Db::adopt_copy`) checks it is a SQLite file, keeps
+  the main machine's own logs for jobs the copy has none for (the copy
+  leaves finished jobs' logs out), and swaps it in for the live file.
+- The replica token is an admin token named `standby:<device>` that may
+  only call `/api/replica`, replaced on every reconnect and hidden from
+  the token list. The fixed admin token is stored in the database too,
+  so it works on the standby after a takeover.
+- Limits: one standby. In a network split both machines serve; when
+  they can talk again, the main machine keeps whichever copy is worth
+  more by the rule above, and work recorded only on the other side is
+  lost. The last few seconds before the main machine went away may be
+  missing from the copy: a job submitted then is unknown to the standby,
+  which tells its worker to drop it; a job that started then is still
+  queued in the copy, so it starts again from the beginning.
 
 ## Order
 
