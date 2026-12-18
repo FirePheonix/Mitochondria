@@ -368,6 +368,11 @@ fn state_str(s: ScheduleState) -> &'static str {
 impl Schedules {
     /// Open the schedule tables in the coordinator's database file (or a
     /// private in-memory one).
+    /// Rows this connection changed (for the standby's freshness check).
+    pub fn change_count(&self) -> u64 {
+        self.conn.lock().map(|c| c.total_changes()).unwrap_or(0)
+    }
+
     pub fn open(path: Option<&Path>) -> Result<Schedules> {
         Self::open_with_clock(path, Arc::new(SystemClock))
     }
