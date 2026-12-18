@@ -820,6 +820,12 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
     0 12px 32px -16px rgb(0 0 0 / 0.28);
   animation: nav-drop 0.55s cubic-bezier(0.2, 0.9, 0.25, 1.15);
 }
+@media (max-width: 767px) {
+  .site-header.floating .site-nav {
+    margin: 10px 10px 0;
+    padding-inline: 14px 8px;
+  }
+}
 @keyframes nav-drop {
   from {
     translate: 0 -90px;
