@@ -336,4 +336,35 @@ mod tests {
         assert!(!c.run_view("r1").unwrap().alive);
     }
 
+    #[test]
+    fn messages_go_to_one_agent_its_parent_or_everyone_and_are_read_once() {
+        let c = coord();
+        let a = agent_in(&c, "r1", None);
+        let b = agent_in(&c, "r1", Some(&a.id));
+        let other = agent_in(&c, "r2", None);
+
+        // b asks its parent; a reads it once.
+        let m = c.send_message("r1", &b.id, "parent", "Which branch?").unwrap();
+        assert_eq!(m.to, a.id);
+        assert_eq!(c.inbox("r1", &a.id).len(), 1);
+        assert!(c.inbox("r1", &a.id).is_empty());
+
+        // a's own parent is the orchestrator.
+        assert_eq!(c.send_message("r1", &a.id, "parent", "b needs a branch").unwrap().to, ORCHESTRATOR);
+        assert_eq!(c.run_view("r1").unwrap().unread, 1);
+        assert_eq!(c.inbox("r1", ORCHESTRATOR)[0].text, "b needs a branch");
+        assert_eq!(c.run_view("r1").unwrap().unread, 0);
+
+        // To everyone: both jobs get it, not the sender.
+        c.send_message("r1", ORCHESTRATOR, EVERYONE, "use main").unwrap();
+        assert_eq!(c.inbox("r1", &a.id).len(), 1);
+        assert_eq!(c.inbox("r1", &b.id).len(), 1);
+        assert!(c.inbox("r1", ORCHESTRATOR).is_empty());
+
+        // Nobody outside the run is reachable, and empty messages are refused.
+        assert!(c.send_message("r1", &a.id, &other.id, "hi").is_err());
+        assert!(c.send_message("r1", &a.id, ORCHESTRATOR, "  ").is_err());
+        assert!(c.send_message("nope", ORCHESTRATOR, EVERYONE, "hi").is_err());
+    }
+
 }
