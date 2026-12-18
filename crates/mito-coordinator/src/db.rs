@@ -63,6 +63,15 @@ CREATE TABLE IF NOT EXISTS job_changes (
     job_id TEXT PRIMARY KEY,
     body TEXT NOT NULL
 );
+CREATE TABLE IF NOT EXISTS messages (
+    id INTEGER PRIMARY KEY,
+    run TEXT NOT NULL,
+    sender TEXT NOT NULL,
+    recipient TEXT NOT NULL,
+    text TEXT NOT NULL,
+    sent_ms INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS messages_run ON messages(run);
 "#;
 
 impl Db {
@@ -191,6 +200,30 @@ impl Db {
             }
         }
         Ok(out)
+    }
+
+    pub fn add_message(&self, m: &mito_proto::Message) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO messages (id, run, sender, recipient, text, sent_ms) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![m.id as i64, m.run, m.from, m.to, m.text, m.sent_ms],
+        )?;
+        Ok(())
+    }
+
+    /// Every message, oldest first.
+    pub fn messages(&self) -> Result<Vec<mito_proto::Message>> {
+        let mut st = self.conn.prepare("SELECT id, run, sender, recipient, text, sent_ms FROM messages ORDER BY id")?;
+        let rows = st.query_map([], |r| {
+            Ok(mito_proto::Message {
+                id: r.get::<_, i64>(0)? as u64,
+                run: r.get(1)?,
+                from: r.get(2)?,
+                to: r.get(3)?,
+                text: r.get(4)?,
+                sent_ms: r.get(5)?,
+            })
+        })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
     pub fn save_job(&self, job: &Job) -> Result<()> {
