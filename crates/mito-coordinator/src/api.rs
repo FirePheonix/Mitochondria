@@ -55,6 +55,8 @@ pub fn router(c: Shared) -> Router {
         .route("/api/jobs/{id}/changes", get(changes))
         .route("/api/jobs/{id}/continue", post(continue_job))
         .route("/api/jobs/{id}/restart", post(restart_job))
+        .route("/api/runs", get(runs))
+        .route("/api/runs/{run}", get(run_one))
         .route("/api/sessions", get(sessions))
         .route("/api/agents", post(spawn_agent))
         .route("/api/events", get(events))
@@ -316,6 +318,29 @@ async fn restart_job(
         None => Err(not_found("job")),
         Some(_) => c.restart_job(&id, device).map(|j| (StatusCode::CREATED, Json(j))).map_err(bad),
     }
+}
+
+// ----- runs: who is in them, and the mail between their agents --------------
+
+/// A cell may only see its own run.
+fn own_run(c: &Shared, caller: &Caller, run: &str) -> Result<(), ApiError> {
+    match &caller.job {
+        Some(job) if !c.may_reach(job, run) => Err(ApiError(StatusCode::FORBIDDEN, "a job can only reach its own run".into())),
+        _ => Ok(()),
+    }
+}
+
+async fn runs(State(c): State<Shared>, axum::Extension(caller): axum::Extension<Caller>) -> Json<Vec<mito_proto::RunView>> {
+    let mut v = c.runs();
+    if let Some(job) = &caller.job {
+        v.retain(|r| c.may_reach(job, &r.id));
+    }
+    Json(v)
+}
+
+async fn run_one(State(c): State<Shared>, axum::Extension(caller): axum::Extension<Caller>, Path(run): Path<String>) -> ApiResult<mito_proto::RunView> {
+    own_run(&c, &caller, &run)?;
+    c.run_view(&run).map(Json).ok_or_else(|| not_found("run"))
 }
 
 async fn cancel(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<mito_proto::Job> {
