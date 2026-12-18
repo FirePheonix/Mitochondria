@@ -60,7 +60,7 @@ export function Header() {
   return (
     <header className="site-header">
       <nav className="site-nav flex items-center gap-6 px-5 sm:px-6">
-        <a href="#" className="flex items-center gap-2 text-hi" aria-label="Mitochondria, back to top">
+        <a href="#" className="site-logo flex items-center gap-2 text-hi" aria-label="Mitochondria, back to top">
           <Logo className="size-[22px]" />
           <span className="text-[16px] font-semibold tracking-tight">mitochondria</span>
         </a>

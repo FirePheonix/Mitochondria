@@ -916,6 +916,10 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
 .site-header:not(.floating) .site-nav {
   margin-top: 14px;
 }
+.site-header:not(.floating) .site-logo {
+  color: #fff;
+  filter: drop-shadow(0 1px 2px rgb(10 30 70 / 0.25));
+}
 .site-header:not(.floating) .nav-link {
   color: rgb(255 255 255 / 0.92);
   text-shadow: 0 1px 2px rgb(10 30 70 / 0.25);
