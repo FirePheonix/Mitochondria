@@ -1178,6 +1178,13 @@ mod tests {
     }
 
     #[test]
+    fn the_standby_token_is_never_shown() {
+        let s = Status { standby: Some(StandbyGrant("secret-token".into())), ..Default::default() };
+        assert!(!format!("{s:?}").contains("secret-token"));
+        assert!(!serde_json::to_string(&s).unwrap().contains("secret-token"));
+    }
+
+    #[test]
     fn outbox_drops_oldest_output_never_results() {
         let mut o = Outbox { q: VecDeque::new(), output_bytes: 0 };
         let out = |n: usize| WorkerMsg::JobOutput {
