@@ -179,6 +179,9 @@ The job goes to the device with the **most headroom left after placing it** (wor
 | Coordinator restarts | Jobs and history are in SQLite; running jobs wait for their workers to reconnect and are re-attached. |
 | Worker silent but connected (phone asleep) | Treated as disconnected after 15 s without telemetry. |
 | Job over its memory limit / timeout | The whole process tree is killed. State `memory_exceeded` / `timed_out`, with peak memory recorded. |
+| Job fails and has `restart_on_fail` left | It is queued again, preferring a device it hasn't failed on; `restarts` counts the tries. |
+| The agent orchestrating a run stops | Its jobs keep running and their messages wait. Another session sees the run as stopped in `mito_runs` and can `mito_adopt` it. |
+| The main machine (coordinator) goes away | Its standby takes over after 20 s from a copy at most a few seconds old, and workers and clients move to it. See below. |
 
 ## Adding devices
 
