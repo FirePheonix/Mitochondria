@@ -30,9 +30,8 @@ export function OsDownload() {
       {others.map((k) => {
         const M = MARKS[k];
         return (
-          <a key={k} className="os-pill" href={DOWNLOADS[k].href} title={DOWNLOADS[k].note}>
-            <M size={17} />
-            <span>{DOWNLOADS[k].label}</span>
+          <a key={k} className="os-pill os-icon" href={DOWNLOADS[k].href} title={`Download for ${DOWNLOADS[k].label}`} aria-label={`Download for ${DOWNLOADS[k].label}`}>
+            <M size={20} />
           </a>
         );
       })}

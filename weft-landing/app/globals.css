@@ -565,6 +565,10 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
     background: var(--chip);
     border-color: color-mix(in srgb, var(--hi) 22%, var(--line));
   }
+  /* The other desktop systems: just their mark */
+  .os-icon {
+    @apply w-[54px] justify-center px-0;
+  }
   .os-more {
     @apply min-w-[54px] justify-center gap-0.5 px-4 tabular-nums;
   }
