@@ -103,14 +103,14 @@ export function Hero() {
   return (
     <>
       <section className="relative isolate z-10 px-5 pt-14 pb-20 text-center [container-type:inline-size] sm:px-8 sm:pt-16 sm:pb-24">
-        <div className="avail mx-auto">
+        <div className="avail mx-auto max-sm:gap-x-3">
           <span className="text-mut">available on</span>
           {platforms.map(({ k, label }, i) => {
             const M = MARKS[k];
             return (
-              <span key={k} className="flex items-center gap-1.5">
-                {i > 0 && <span className="mx-1 text-faint">·</span>}
-                <M size={15} /> {label}
+              <span key={k} className="flex items-center gap-1.5" title={label}>
+                {i > 0 && <span className="mx-1 text-faint max-sm:hidden">·</span>}
+                <M size={15} /> <span className="max-sm:sr-only">{label}</span>
               </span>
             );
           })}
