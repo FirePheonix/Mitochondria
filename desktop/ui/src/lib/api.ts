@@ -103,6 +103,7 @@ export const sessions = {
 export const devices = {
   list: () => call<Device[]>("GET", "/api/devices"),
   cluster: () => call<Cluster>("GET", "/api/cluster"),
+  setStandby: (device: string | null) => call<Cluster>("POST", "/api/standby", { device }),
   drain: (deviceId: string, drain: boolean) => call<Device>("POST", `/api/devices/${id(deviceId)}/drain`, { drain }),
   forget: (deviceId: string) => call("DELETE", `/api/devices/${id(deviceId)}`),
   setShare: (deviceId: string, share: Share) => call("PUT", `/api/devices/${id(deviceId)}/share`, share),
