@@ -554,8 +554,11 @@ async fn runs_coding_agents_with_their_cli_conventions() {
     let done = k.finished(&job.id, 20).await;
     assert_eq!(done.state, JobState::Succeeded, "{done:?}");
     let out = k.output(&job.id);
-    assert!(out.contains("agent args: -p --output-format json"), "{out}");
-    assert!(out.contains("summarise the repo"), "{out}");
+    // It runs as a cell: the mito tools wired in and a brief, the caller's own args after.
+    assert!(out.contains("agent args: -p --mcp-config "), "{out}");
+    assert!(out.contains("--allowedTools mcp__mito --append-system-prompt "), "{out}");
+    assert!(out.contains(&format!("Run: run-{}.", job.id)), "{out}");
+    assert!(out.contains("--output-format json -- \"summarise the repo\""), "{out}");
 
     // An agent no device has stays queued with a reason.
     let mut codex = JobSpec::new(JobKind::Agent { agent: "nonexistent-agent".into(), prompt: "x".into(), args: vec![] });
