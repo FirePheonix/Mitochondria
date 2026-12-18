@@ -284,6 +284,11 @@ fn tools() -> Value {
                 "to": { "type": "string" },
                 "text": { "type": "string" }
             } }
+        },
+        {
+            "name": "mito_inbox",
+            "description": "Your unread messages from the other agents in this run. Set wait_secs to wait for one to arrive (at most 120), e.g. after asking your parent a question.",
+            "inputSchema": { "type": "object", "properties": { "wait_secs": { "type": "integer" } } }
         }
     ])
 }
@@ -393,6 +398,11 @@ pub fn caller_job() -> Option<String> {
         .and_then(|c| c.job_id.clone())
         .or_else(|| std::env::var("MITO_JOB_ID").ok())
         .filter(|v| !v.is_empty())
+}
+
+/// Who this session reads mail as: its job, or the run's orchestrator.
+fn reader() -> String {
+    caller_job().unwrap_or_else(|| "orchestrator".into())
 }
 
 /// The agent on the other end, as it named itself in `initialize`.
@@ -617,6 +627,12 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
             let text = s(args, "text").ok_or_else(|| anyhow::anyhow!("text is required"))?;
             let m: mito_proto::Message = client.post(&format!("/api/runs/{}/messages", crate::client::enc(&session_group())), &json!({ "to": to, "text": text })).await?;
             Ok(json!({ "sent": m.id, "to": m.to }))
+        }
+        "mito_inbox" => {
+            let wait = n(args, "wait_secs").unwrap_or(0).min(120);
+            let path = format!("/api/runs/{}/inbox?as={}&wait={wait}", crate::client::enc(&session_group()), crate::client::enc(&reader()));
+            let msgs: Vec<mito_proto::Message> = client.get(&path).await?;
+            Ok(json!(msgs.iter().map(|m| json!({ "from": m.from, "to": m.to, "text": m.text, "sent_ms": m.sent_ms })).collect::<Vec<_>>()))
         }
         "mito_pause" | "mito_resume" => {
             let id = s(args, "job_id").ok_or_else(|| anyhow::anyhow!("job_id is required"))?;
