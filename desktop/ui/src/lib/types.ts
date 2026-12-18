@@ -70,6 +70,8 @@ export interface Device {
     remote_share?: boolean;
     reserve_mb?: number;
     worker_version?: string;
+    /** Runs the desktop app, so it can be the standby. */
+    can_standby?: boolean;
   };
   resources: {
     cpu_cores: number;
@@ -100,6 +102,12 @@ export interface Cluster {
   jobs_queued: number;
   jobs_running: number;
   jobs_finished: number;
+  /** Where workers and clients go if the coordinator stops answering. */
+  fallbacks?: string[];
+  /** The device chosen as standby (its id). */
+  standby?: string;
+  /** This is the standby, serving because the main machine went away. */
+  serving_as_standby?: boolean;
 }
 
 export interface Session {
