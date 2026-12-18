@@ -213,3 +213,51 @@ async fn sessions_list_agent_jobs_newest_first() {
     assert_eq!(request(&url, "GET", "/api/sessions?limit=1", Some(&admin)).await.0, 200);
     assert_eq!(request(&url, "GET", "/api/sessions", None).await.0, 401);
 }
+
+#[tokio::test]
+async fn the_standby_pulls_copies_and_nothing_else() {
+    let (c, url, admin) = local().await;
+    let (code, _) = c.new_pairing_code(mito_proto::Role::Client);
+    let client = c.pair(&code, "phone").unwrap().token;
+    assert_eq!(request(&url, "GET", "/api/replica", Some(&client)).await.0, 403);
+
+    let (status, text) = request(&url, "GET", "/api/replica", Some(&admin)).await;
+    assert_eq!(status, 200);
+    let version: u64 = text.lines().find_map(|l| l.to_ascii_lowercase().strip_prefix("x-mito-version: ").map(|v| v.trim().parse().unwrap())).unwrap();
+    assert!(text.contains("SQLite format 3"));
+    assert_eq!(request(&url, "GET", &format!("/api/replica?since={version}"), Some(&admin)).await.0, 304);
+    assert_eq!(request(&url, "POST", "/api/stepdown", Some(&admin)).await.0, 409, "the main coordinator doesn't step down");
+
+    // A device with the app becomes the standby and gets a token for copies.
+    let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+    let device = mito_proto::DeviceInfo {
+        device_id: "dev-desk".into(),
+        name: "desk".into(),
+        platform: mito_proto::Platform::Other,
+        os_version: String::new(),
+        arch: String::new(),
+        hostname: String::new(),
+        backends: vec![],
+        agents: vec![],
+        tags: vec![],
+        max_concurrent_jobs: 1,
+        reserve_mb: 0,
+        worker_version: String::new(),
+        remote_share: true,
+        can_standby: true,
+    };
+    let hello = mito_proto::WorkerMsg::Hello { protocol: mito_proto::PROTOCOL_VERSION, token: admin.clone(), device, resources: Default::default(), running_jobs: vec![], paused_jobs: vec![] };
+    c.worker_connected(hello, tx).unwrap();
+    c.set_standby(Some("desk")).unwrap();
+    let token = std::iter::from_fn(|| rx.try_recv().ok())
+        .find_map(|m| match m {
+            mito_proto::CoordMsg::Standby { token } => token,
+            _ => None,
+        })
+        .unwrap();
+    assert_eq!(request(&url, "GET", "/api/replica?addr=10.0.0.9:7070", Some(&token)).await.0, 200);
+    assert_eq!(request(&url, "GET", "/api/jobs", Some(&token)).await.0, 403);
+    assert_eq!(request(&url, "GET", "/api/tokens", Some(&token)).await.0, 403);
+    let (_, body) = request(&url, "GET", "/api/cluster", Some(&admin)).await;
+    assert!(body.contains("\"fallbacks\":[\"10.0.0.9:7070\"]"), "{body}");
+}
