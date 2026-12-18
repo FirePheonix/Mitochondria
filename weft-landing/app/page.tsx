@@ -1,5 +1,6 @@
 import { FleetSection, IsoBand } from "@/components/iso/sections";
 import { AgentsSection } from "@/components/agents-section";
+import { Anatomy } from "@/components/anatomy";
 import {
   DownloadSection,
   Developers,
@@ -9,6 +10,7 @@ import {
   GetStarted,
   Header,
   Hero,
+  LoomStage,
   Honest,
   How,
   PhoneSection,
@@ -23,8 +25,10 @@ export default function Home() {
       <Header />
       <main className="frame">
         <Hero />
-        <AgentsSection />
         <FleetSection />
+        <Anatomy />
+        <AgentsSection />
+        <LoomStage />
         <IsoBand />
         <How />
         <Product />
