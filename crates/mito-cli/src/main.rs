@@ -232,6 +232,13 @@ enum Cmd {
     },
     /// Serve the Model Context Protocol on stdio for agents.
     Mcp,
+    /// Run a finished job again from the start, in the same run.
+    Restart {
+        id: String,
+        /// Run it on this device instead.
+        #[arg(long, short)]
+        device: Option<String>,
+    },
     #[command(flatten)]
     Monitor(monitor_cmd::MonitorCmd),
 }
@@ -465,6 +472,11 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
         Cmd::Schedule { cmd } => schedule::dispatch(c, cmd).await,
         Cmd::Mcp => {
             mcp::serve(c.clone()).await?;
+            Ok(0)
+        }
+        Cmd::Restart { id, device } => {
+            let j: mito_proto::Job = c.post(&format!("/api/jobs/{}/restart", enc(&id)), &serde_json::json!({ "device": device })).await?;
+            println!("{} {} (restarted from {id})", j.id, j.state.as_str());
             Ok(0)
         }
         Cmd::Monitor(m) => monitor_cmd::run(c, m).await,
