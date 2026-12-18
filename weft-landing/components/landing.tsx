@@ -75,10 +75,10 @@ export function Header() {
         </ul>
         <div className="ml-auto flex items-center gap-2">
           <ThemeToggle />
-          <a href={REPO} className="btn sm hidden sm:inline-flex" target="_blank" rel="noreferrer">
+          <a href={REPO} className="btn sm on-sky hidden sm:inline-flex" target="_blank" rel="noreferrer">
             <Github className="size-4" /> GitHub
           </a>
-          <a href="/login" className="btn sm hidden sm:inline-flex">
+          <a href="/login" className="btn sm on-sky hidden sm:inline-flex">
             Sign in
           </a>
           <a href="#download" className="btn sm primary">

@@ -37,7 +37,7 @@ export function SiteEffects() {
     const links = [...document.querySelectorAll<HTMLAnchorElement>(".site-nav .nav-link")];
     const spots = links.map((a) => document.querySelector<HTMLElement>(a.getAttribute("href") ?? "")).filter((s): s is HTMLElement => s !== null);
     const onScroll = () => {
-      header?.classList.toggle("floating", scrollY > 420);
+      header?.classList.toggle("floating", scrollY > 4);
       const line = innerHeight * 0.35;
       let at: HTMLElement | null = null;
       for (const s of spots) if (s.getBoundingClientRect().top <= line) at = s;
@@ -101,7 +101,7 @@ export function ThemeToggle() {
       type="button"
       onClick={flip}
       aria-label={theme === "light" ? "Switch to dark mode" : "Switch to light mode"}
-      className="grid size-8 place-items-center rounded-lg bg-chip text-mut shadow-[inset_0_0_0_1px_var(--line)] transition-colors hover:text-hi"
+      className="on-sky grid size-8 place-items-center rounded-lg bg-chip text-mut shadow-[inset_0_0_0_1px_var(--line)] transition-colors hover:text-hi"
     >
       {theme === "light" ? (
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden>
@@ -143,7 +143,7 @@ export function MobileMenu({ links, extra }: { links: string[][]; extra: string[
         aria-expanded={open}
         aria-controls="mnav-sheet"
         aria-label={open ? "Close the menu" : "Open the menu"}
-        className="grid size-8 place-items-center rounded-lg bg-chip text-hi shadow-[inset_0_0_0_1px_var(--line)]"
+        className="on-sky grid size-8 place-items-center rounded-lg bg-chip text-hi shadow-[inset_0_0_0_1px_var(--line)]"
       >
         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
           <path className="mnav-bar" d={open ? "M6 6l12 12" : "M4 8h16"} />

@@ -858,6 +858,9 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
   z-index: 50;
   height: 64px;
   pointer-events: none;
+  /* keep the bar's top margin inside the header: let it collapse through
+     and the gap vanishes once the header sticks, and the page moves down */
+  display: flow-root;
 }
 .site-nav {
   pointer-events: auto;
@@ -880,8 +883,8 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
   margin-top: 28px;
   border-radius: 999px;
   border-color: var(--line);
-  background: color-mix(in srgb, var(--bg) 80%, transparent);
-  backdrop-filter: blur(16px) saturate(1.5);
+  background: color-mix(in srgb, var(--bg) 95%, transparent);
+  backdrop-filter: blur(24px) saturate(1.5);
   box-shadow:
     0 1px 2px rgb(0 0 0 / 0.04),
     0 12px 32px -16px rgb(0 0 0 / 0.28);
@@ -908,9 +911,28 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
     color 0.2s,
     background-color 0.2s;
 }
-/* over the sky at the top of the page the grey is too faint */
-.site-header:not(.floating) .nav-link:not(:hover) {
-  color: color-mix(in srgb, var(--hi) 80%, var(--bg));
+/* At the top of the page the bar sits on the sky: a little way down from
+   the edge, white text, see-through buttons. Scrolling pops it out. */
+.site-header:not(.floating) .site-nav {
+  margin-top: 14px;
+}
+.site-header:not(.floating) .nav-link {
+  color: rgb(255 255 255 / 0.92);
+  text-shadow: 0 1px 2px rgb(10 30 70 / 0.25);
+}
+.site-header:not(.floating) .nav-link:hover {
+  color: #fff;
+  background: rgb(255 255 255 / 0.16);
+}
+.site-header:not(.floating) .on-sky {
+  color: #fff;
+  /* a tinted glass, so the white still reads over the white clouds */
+  background: rgb(14 32 72 / 0.26);
+  box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28);
+  backdrop-filter: blur(8px);
+}
+.site-header:not(.floating) .on-sky:hover {
+  background: rgb(14 32 72 / 0.38);
 }
 .nav-link:hover {
   color: var(--hi);
