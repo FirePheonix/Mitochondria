@@ -116,7 +116,7 @@ export function MoveClip() {
   const moved = t >= 6;
   return (
     <Clip r={r} label="The laptop goes offline; after the grace period its job restarts on the desktop.">
-      <Mini title="WFT-211 · attempt" right={<span className="font-mono">{moved ? "2" : "1"}</span>}>
+      <Mini title="MITO-211 · attempt" right={<span className="font-mono">{moved ? "2" : "1"}</span>}>
         <div className="space-y-3">
           <DevRow n="laptop" pct={gone ? 0 : moved ? 40 : 64} on={!gone} note={gone ? (moved ? "offline" : `grace ${6 - t}s`) : undefined} />
           <DevRow n="desktop" pct={moved ? 44 : 32} hl={moved} />

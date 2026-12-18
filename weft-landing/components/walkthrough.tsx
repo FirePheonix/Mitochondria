@@ -102,11 +102,11 @@ function StateIcon({ s }: { s: "run" | "queue" | "done" | "fail" }) {
 }
 
 const JOBS: { id: string; s: "run" | "queue" | "done" | "fail"; title: string; dev: string; agent?: string; mem: string; time: string; why?: string }[] = [
-  { id: "WFT-212", s: "run", title: "fix the flaky test in src/net.rs", dev: "desktop", agent: "claude", mem: "1.1G", time: "3m" },
-  { id: "WFT-211", s: "run", title: "cargo test --release", dev: "desktop", mem: "3.8G", time: "1m" },
-  { id: "WFT-210", s: "run", title: "npm ci && npm test", dev: "pixel-8", mem: "0.6G", time: "4m" },
+  { id: "MITO-212", s: "run", title: "fix the flaky test in src/net.rs", dev: "desktop", agent: "claude", mem: "1.1G", time: "3m" },
+  { id: "MITO-211", s: "run", title: "cargo test --release", dev: "desktop", mem: "3.8G", time: "1m" },
+  { id: "MITO-210", s: "run", title: "npm ci && npm test", dev: "pixel-8", mem: "0.6G", time: "4m" },
   {
-    id: "WFT-213",
+    id: "MITO-213",
     s: "queue",
     title: "make -j8",
     dev: "—",
@@ -114,8 +114,8 @@ const JOBS: { id: string; s: "run" | "queue" | "done" | "fail"; title: string; d
     time: "",
     why: "waiting for 4000 MB of free memory (most room: 3712 MB on laptop)",
   },
-  { id: "WFT-209", s: "done", title: "add a --json flag to the CLI", dev: "laptop", agent: "codex", mem: "0.9G", time: "8m" },
-  { id: "WFT-207", s: "fail", title: "pytest -x", dev: "laptop", mem: "2.0G", time: "memory_exceeded" },
+  { id: "MITO-209", s: "done", title: "add a --json flag to the CLI", dev: "laptop", agent: "codex", mem: "0.9G", time: "8m" },
+  { id: "MITO-207", s: "fail", title: "pytest -x", dev: "laptop", mem: "2.0G", time: "memory_exceeded" },
 ];
 
 function JobsPanel() {
@@ -212,7 +212,7 @@ function TermPanel() {
       </div>
       <pre className="overflow-x-auto p-5 font-mono text-[12.5px] leading-[1.7]">
         <span className="text-white">codex</span>
-        <span className="text-white/50"> · workspace WFT-209 · repo cloned fresh{"\n"}</span>
+        <span className="text-white/50"> · workspace MITO-209 · repo cloned fresh{"\n"}</span>
         <span className="text-white/25">────────────────────────────────────────{"\n\n"}</span>
         <span className="text-white/60">user  </span>add a --json flag to the CLI{"\n\n"}
         <span className="text-white/60">codex </span>I&apos;ll thread a <span className="text-white">json: bool</span> through Args.{"\n"}
