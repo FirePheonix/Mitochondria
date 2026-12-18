@@ -168,3 +168,25 @@ pub fn worth_taking(ours: &mito_proto::ClusterSummary, theirs: &mito_proto::Clus
     let total = |s: &mito_proto::ClusterSummary| s.jobs_queued + s.jobs_running + s.jobs_finished;
     theirs.devices_online > ours.devices_online || total(theirs) > total(ours) || theirs.jobs_finished > ours.jobs_finished
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use mito_proto::ClusterSummary;
+
+    fn summary(devices: u32, queued: u32, finished: u32) -> ClusterSummary {
+        ClusterSummary { devices_online: devices, jobs_queued: queued, jobs_finished: finished, ..Default::default() }
+    }
+
+    #[test]
+    fn a_standby_copy_is_taken_only_if_work_moved_there() {
+        // The laptop slept: the other devices went to the standby.
+        assert!(worth_taking(&summary(1, 0, 4), &summary(3, 0, 4)));
+        // Jobs ran or arrived there meanwhile.
+        assert!(worth_taking(&summary(1, 0, 4), &summary(1, 0, 6)));
+        assert!(worth_taking(&summary(1, 0, 4), &summary(1, 2, 4)));
+        // The standby was the one cut off: ours is newer.
+        assert!(!worth_taking(&summary(3, 1, 4), &summary(1, 0, 4)));
+        assert!(!worth_taking(&summary(1, 0, 4), &summary(1, 0, 4)));
+    }
+}
