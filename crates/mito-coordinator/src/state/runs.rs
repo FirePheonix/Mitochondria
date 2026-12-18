@@ -261,4 +261,13 @@ mod tests {
         assert!(c.may_reach(&a.id, "r3"));
     }
 
+    #[test]
+    fn a_stale_heartbeat_means_the_orchestrator_stopped() {
+        let c = coord();
+        agent_in(&c, "r1", None);
+        c.heartbeat("r1", RunHeartbeat::default());
+        c.mail().beats.get_mut("r1").unwrap().last_ms -= ALIVE_MS + 1;
+        assert!(!c.run_view("r1").unwrap().alive);
+    }
+
 }
