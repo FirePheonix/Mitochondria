@@ -135,12 +135,6 @@ export function Hero() {
           Your laptop has work to do. Let your other machines handle the <AgentChip agent="claude" />, <AgentChip agent="codex" />,{" "}
           <AgentChip agent="gemini" /> or <AgentChip agent="opencode" /> agents.
         </p>
-        <p className="mx-auto mt-4 max-w-[860px] text-[15px] text-mut">
-          turn your devices into a{" "}
-          <span className="cell-chip">
-            <Pixel name="cell" height={18} still /> living compute cell.
-          </span>
-        </p>
 
         <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <OsDownload />
