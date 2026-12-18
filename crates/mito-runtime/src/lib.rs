@@ -355,6 +355,8 @@ impl Runtime {
         cfg.token = Some(token);
         cfg.name = saved.name.clone();
         cfg.sharing = saved.sharing.clone();
+        // The app can keep a copy of the coordinator and take over.
+        cfg.can_standby = true;
         mito_worker::spawn(cfg)
     }
 
