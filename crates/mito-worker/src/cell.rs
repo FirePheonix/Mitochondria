@@ -186,3 +186,46 @@ fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
         std::fs::write(path, text)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cell(mito: bool) -> Cell {
+        Cell {
+            url: "http://10.0.0.2:7070".into(),
+            token: "secret".into(),
+            job_id: "j1".into(),
+            run: Some("mcp-laptop-1".into()),
+            parent: None,
+            device: "desktop".into(),
+            mito: mito.then(|| PathBuf::from("/opt/mito/mito")),
+        }
+    }
+
+    fn agent(kind: &str) -> JobSpec {
+        JobSpec::new(JobKind::Agent { agent: kind.into(), prompt: "Write the README".into(), args: vec!["--model".into(), "x".into()] })
+    }
+
+    fn parts(spec: &JobSpec) -> (String, Vec<String>) {
+        match &spec.kind {
+            JobKind::Agent { prompt, args, .. } => (prompt.clone(), args.clone()),
+            _ => unreachable!(),
+        }
+    }
+
+    #[test]
+    fn claude_gets_the_server_and_the_brief_as_flags_and_keeps_its_prompt() {
+        let (prompt, args) = parts(&cell(true).adjust(agent("claude"), Path::new("/d/cells/j1")));
+        assert_eq!(prompt, "Write the README");
+        let i = args.iter().position(|a| a == "--mcp-config").unwrap();
+        assert!(args[i + 1].ends_with("claude-mcp.json"));
+        assert!(args.windows(2).any(|w| w[0] == "--allowedTools" && w[1] == "mcp__mito"));
+        let b = args.iter().position(|a| a == "--append-system-prompt").unwrap();
+        assert!(args[b + 1].contains("j1") && args[b + 1].contains("mito_inbox"));
+        // The caller's own flags come last, so they win.
+        assert_eq!(&args[args.len() - 2..], ["--model", "x"]);
+        assert!(!args.iter().any(|a| a.contains("secret")), "the token never goes on the command line");
+    }
+
+}
