@@ -1,3 +1,4 @@
+import { AgentsSection } from "@/components/agents-section";
 import {
   DownloadSection,
   Developers,
@@ -21,6 +22,7 @@ export default function Home() {
       <Header />
       <main className="frame">
         <Hero />
+        <AgentsSection />
         <How />
         <Product />
         <Terminals />
