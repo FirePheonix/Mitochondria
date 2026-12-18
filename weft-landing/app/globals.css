@@ -557,6 +557,14 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
   .dl-row {
     @apply flex flex-wrap items-center justify-center gap-3;
   }
+  /* On a phone the main button gets a row to itself, the round ones sit under it */
+  @media (max-width: 639px) {
+    .dl-row > .dl-main {
+      flex-basis: 100%;
+      justify-content: center;
+      padding-inline: 1.25rem;
+    }
+  }
   .os-pill {
     @apply inline-flex h-[54px] items-center gap-2.5 rounded-full px-5 text-[15.5px] font-medium whitespace-nowrap;
     color: var(--hi);
