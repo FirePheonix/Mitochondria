@@ -228,4 +228,15 @@ mod tests {
         assert!(!args.iter().any(|a| a.contains("secret")), "the token never goes on the command line");
     }
 
+    #[test]
+    fn other_agents_get_the_brief_before_their_task() {
+        let (prompt, args) = parts(&cell(true).adjust(agent("codex"), Path::new("/d/cells/j1")));
+        assert!(prompt.starts_with("You are a cell") && prompt.ends_with("Write the README"));
+        assert!(args.iter().any(|a| a.starts_with("mcp_servers.mito.command='")));
+        assert!(args.iter().any(|a| a.starts_with("mcp_servers.mito.args=['mcp','--cell',")));
+        let (prompt, args) = parts(&cell(true).adjust(agent("gemini"), Path::new("/d/cells/j1")));
+        assert!(prompt.contains("Your task:"));
+        assert_eq!(args, ["--model", "x"]);
+    }
+
 }
