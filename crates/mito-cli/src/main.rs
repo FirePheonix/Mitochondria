@@ -49,6 +49,9 @@ struct Place {
     /// Kill the job after this many seconds.
     #[arg(long)]
     timeout: Option<u64>,
+    /// Run it again (up to 5 times, preferring another device) if it fails.
+    #[arg(long = "restart-on-fail", value_name = "N")]
+    restart_on_fail: Option<u32>,
     /// Kill the job if its processes use more than this much memory (MB).
     #[arg(long)]
     max_mem: Option<u64>,
@@ -485,6 +488,9 @@ fn apply(spec: &mut JobSpec, p: &Place) -> Result<()> {
         spec.resources.cpu = cpu;
     }
     spec.limits.timeout_secs = p.timeout;
+    if let Some(n) = p.restart_on_fail {
+        spec.restart_on_fail = n;
+    }
     // From inside an agent running under mito, new jobs join its run as its children.
     if mcp::caller_job().is_some() || mcp::inherited_group().is_some() {
         mcp::stamp(spec);
