@@ -29,6 +29,7 @@ pub async fn serve(client: Client) -> Result<()> {
     let stdout = Arc::new(tokio::sync::Mutex::new(tokio::io::stdout()));
     let running: Arc<Mutex<HashMap<String, tokio::task::AbortHandle>>> = Arc::default();
     let mut tasks = tokio::task::JoinSet::new();
+    let beat = tokio::spawn(heartbeat(client.clone()));
     let mut buf = Vec::new();
     loop {
         while tasks.try_join_next().is_some() {}
@@ -73,6 +74,7 @@ pub async fn serve(client: Client) -> Result<()> {
     }
     // stdin closed: answer what was already asked before exiting.
     while tasks.join_next().await.is_some() {}
+    beat.abort();
     Ok(())
 }
 
@@ -90,14 +92,21 @@ pub async fn handle(client: &Client, line: &str) -> Option<Value> {
     let method = req.get("method").and_then(|m| m.as_str()).unwrap_or("");
     let params = req.get("params").cloned().unwrap_or(json!({}));
     let result = match method {
-        "initialize" => Ok(json!({
+        "initialize" => {
+            if let Some(name) = params.pointer("/clientInfo/name").and_then(|v| v.as_str())
+                && let Ok(mut slot) = CLIENT_NAME.write()
+            {
+                *slot = Some(name.to_string());
+            }
+            Ok(json!({
             "protocolVersion": params.get("protocolVersion").and_then(|v| v.as_str()).unwrap_or(PROTOCOL),
             "capabilities": { "tools": {} },
             "serverInfo": { "name": "mito", "version": env!("CARGO_PKG_VERSION") },
             "instructions": "Mitochondria runs work on the user's own devices (laptops, desktops, phones). \
                 Check mito_devices for free memory and installed agents, then use mito_run or \
                 mito_spawn_agent. Each job is an independent process on one device; memory is not pooled.",
-        })),
+            }))
+        }
         "ping" => Ok(json!({})),
         "tools/list" => Ok(json!({ "tools": tools() })),
         "tools/call" => {
@@ -334,6 +343,10 @@ fn group_lock() -> &'static std::sync::RwLock<String> {
     })
 }
 
+/// Whether this session orchestrates its run (and so heartbeats it): it
+/// started it or adopted it, rather than joining it as a cell.
+static ORCHESTRATES: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
 /// The run a cell joined: its `--cell` file's, or `MITO_GROUP`.
 pub fn inherited_group() -> Option<String> {
     crate::client::cell()
@@ -348,6 +361,11 @@ pub fn session_group() -> String {
     group_lock().read().unwrap_or_else(|e| e.into_inner()).clone()
 }
 
+pub fn orchestrates() -> bool {
+    let _ = group_lock();
+    inherited_group().is_none() || ORCHESTRATES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 /// The job this process runs in, when an agent running under mito calls.
 pub fn caller_job() -> Option<String> {
     crate::client::cell()
@@ -356,11 +374,33 @@ pub fn caller_job() -> Option<String> {
         .filter(|v| !v.is_empty())
 }
 
+/// The agent on the other end, as it named itself in `initialize`.
+static CLIENT_NAME: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+
 /// Mark a job as belonging to this session, and as the child of the job whose
 /// agent is calling (`MITO_JOB_ID`, set for jobs running under Mitochondria).
 pub fn stamp(spec: &mut JobSpec) {
     spec.group = Some(session_group());
     spec.parent = caller_job();
+}
+
+/// Tell the coordinator this session is still there, every few seconds, for
+/// as long as it orchestrates its run.
+async fn heartbeat(client: Client) {
+    loop {
+        if orchestrates() {
+            let hb = mito_proto::RunHeartbeat {
+                agent: CLIENT_NAME.read().ok().and_then(|n| n.clone()),
+                device: Some(std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "this computer".into())),
+                job_id: caller_job(),
+            };
+            let path = format!("/api/runs/{}/heartbeat", crate::client::enc(&session_group()));
+            if let Err(e) = client.post::<Value>(&path, &hb).await {
+                let _ = e; // the coordinator may be restarting; the next beat tries again
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+    }
 }
 
 /// Wait for a job this call just submitted and report it.
