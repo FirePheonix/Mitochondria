@@ -4,7 +4,7 @@ import { Box, Callout, Cube, HOT, Heat, Label, Laptop, OK, Phone, Shadow, Thread
 
 /* The main scene. The orchestrator on your laptop splits a job into four
    subagents and starts them all right there: memory climbs to 97% and
-   the laptop runs hot. Then Weft moves each subagent to a device with
+   the laptop runs hot. Then Mitochondria moves each subagent to a device with
    room, they work there with their output streaming home along the
    threads, and their results come back to the laptop. */
 
@@ -46,7 +46,7 @@ const CARD_OUT = 15.8;
 
 export const STEPS = [
   { at: 0, title: "Your laptop runs them all", text: "The orchestrator splits the job four ways and starts every subagent right here. Memory hits 97% and everything slows down." },
-  { at: 5.0, title: "Weft moves them out", text: "Each subagent goes to the device with the most memory left after placing it: the desktop, the MacBook, the phone." },
+  { at: 5.0, title: "Mitochondria moves them out", text: "Each subagent goes to the device with the most memory left after placing it: the desktop, the MacBook, the phone." },
   { at: 8.3, title: "They work where there's room", text: "Their output streams back as it's written, so you watch all four from the laptop, which is fast again." },
   { at: 11.2, title: "Results come home", text: "Each one hands its result back to the orchestrator, and the devices give their memory back." },
 ] as const;
@@ -132,7 +132,7 @@ export function FleetArt({ clock }: { clock: ReturnType<typeof useClock> }) {
   if (t < SPAWN(0)) lines = [["orchestrator", "#8b8b92"], ["$ plan: 4 subagents", "#ececec"]];
   else if (lapSubs < 4 && t < LIFT(0)) lines = [["orchestrator", "#8b8b92"], [`spawning ${lapSubs}/4`, "#ececec"]];
   else if (t < LIFT(0)) lines = [[`memory ${Math.round(lapPct * 100)}%`, HOT], ["swapping…", HOT], ["everything is slow", "#8b8b92"]];
-  else if (t < LIFT(3) + FLY) lines = [["weft: moving them", "#8b8b92"], [`${placed}/4 moved`, "#ececec"], ...(placed ? ([[`→ ${DEVS[SUBS[placed - 1].dev].name}`, OK]] as [string, string][]) : [])];
+  else if (t < LIFT(3) + FLY) lines = [["nucleus: moving them", "#8b8b92"], [`${placed}/4 moved`, "#ececec"], ...(placed ? ([[`→ ${DEVS[SUBS[placed - 1].dev].name}`, OK]] as [string, string][]) : [])];
   else if (t < DONE(0)) lines = [["4 running elsewhere", "#ececec"], [`memory ${Math.round(lapPct * 100)}% · fast`, OK]];
   else lines = [[`results in: ${done}/4`, "#ececec"], ...(done === 4 ? ([["✓ carrying on", OK]] as [string, string][]) : [])];
 

@@ -1,5 +1,5 @@
 /**
- * Weft accounts: Google sign-in on the web, and the hand-off that signs in
+ * Mitochondria accounts: Google sign-in on the web, and the hand-off that signs in
  * the desktop app (see docs/accounts-and-sign-in.md).
  *
  * Stateless on purpose, so it runs as serverless functions with no database:

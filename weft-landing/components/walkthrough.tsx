@@ -30,7 +30,7 @@ const TABS = [
     label: "Memory",
     Icon: Gauge,
     title: "You decide what each machine gives.",
-    body: "Set how much RAM Weft may use on each device, from any device. Watch per-job memory live. Lowering a limit never kills a job that's already running.",
+    body: "Set how much RAM Mitochondria may use on each device, from any device. Watch per-job memory live. Lowering a limit never kills a job that's already running.",
   },
 ] as const;
 
@@ -237,7 +237,7 @@ function MemPanel() {
     <div>
       <Bar>
         <span className="text-hi">Memory</span>
-        <span className="ml-auto font-mono text-[11px]">what Weft may use, per device</span>
+        <span className="ml-auto font-mono text-[11px]">what Mitochondria may use, per device</span>
       </Bar>
       <ul className="divide-y divide-line">
         {devs.map((d) => {
@@ -248,7 +248,7 @@ function MemPanel() {
                 <d.Icon className="size-4 text-mut" />
                 <span className="text-hi">{d.n}</span>
                 <span className="ml-auto font-mono text-[12px] text-mut">
-                  Weft may use <span className="text-hi">{d.share} GB</span> of {d.total}
+                  Mitochondria may use <span className="text-hi">{d.share} GB</span> of {d.total}
                 </span>
               </div>
               <div className="relative mt-3 flex h-2.5 overflow-hidden rounded-full bg-chip">

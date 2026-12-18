@@ -237,10 +237,10 @@ export function ShareClip() {
   const steps = [1, 1, 1.5, 2, 2.5, 3, 3, 3, 3, 2.5, 2, 2, 2, 2, 1.5, 1];
   const gb = steps[t];
   return (
-    <Clip r={r} label="Dragging the slider that sets how much of the phone's memory Weft may use.">
+    <Clip r={r} label="Dragging the slider that sets how much of the phone's memory Mitochondria may use.">
       <Mini title="This phone · memory">
         <div className="flex justify-between text-[12px]">
-          <span className="text-hi">Weft may use</span>
+          <span className="text-hi">Mitochondria may use</span>
           <span className="font-mono text-hi">{gb.toFixed(1)} GB</span>
         </div>
         <div className="relative mt-4 h-1.5 rounded-full bg-chip">
@@ -268,7 +268,7 @@ export function CleanClip() {
     { k: "box /tmp", mb: 23 },
   ];
   return (
-    <Clip r={r} label="Clearing 412 MB of Weft's cache on the phone.">
+    <Clip r={r} label="Clearing 412 MB of Mitochondria's cache on the phone.">
       <Mini title="Storage · pixel-8" right={<span className="font-mono">{done ? "0 MB" : "412 MB"}</span>}>
         <div className="space-y-2">
           {parts.map((p) => (
@@ -297,7 +297,7 @@ export function HostClip() {
   const [r, t] = useClip(10, 600);
   return (
     <Clip r={r} label="The desktop app starts a network here and shows a pairing code.">
-      <Mini title="Weft · desktop">
+      <Mini title="Mitochondria · desktop">
         <p className="text-[12px] text-mut">{t >= 2 ? "Network running on this computer" : "Start a network here"}</p>
         <p className="mt-3 text-center font-mono text-[30px] tracking-[0.25em] text-hi">{t >= 2 ? "482 913" : "··· ···"}</p>
         <p className="mt-2 text-center font-mono text-[10.5px] text-faint">{t >= 2 ? "Add a device · code valid 10 min" : "starting…"}</p>
@@ -312,7 +312,7 @@ export function JoinClip() {
   const joined = t >= 10;
   return (
     <Clip r={r} label="A phone joins the network by typing the 6-digit code.">
-      <Mini title="Weft · pixel-8" right={<span className="font-mono">{joined ? "joined" : "join"}</span>}>
+      <Mini title="Mitochondria · pixel-8" right={<span className="font-mono">{joined ? "joined" : "join"}</span>}>
         <div className="flex justify-center gap-1.5">
           {Array.from({ length: 6 }).map((_, i) => (
             <span key={i} className="grid h-9 w-7 place-items-center rounded-md bg-chip font-mono text-[15px] text-hi shadow-[inset_0_0_0_1px_var(--line)]">
@@ -330,7 +330,7 @@ const TOOLS = ["weft_devices", "weft_spawn_agent", "weft_run", "weft_jobs", "wef
 export function McpClip() {
   const [r, t] = useClip(14, 450);
   return (
-    <Clip r={r} label="Adding Weft to Claude Code as an MCP server; its tools appear.">
+    <Clip r={r} label="Adding Mitochondria to Claude Code as an MCP server; its tools appear.">
       <Mini title="terminal · laptop">
         <p className="font-mono text-[11px] text-hi">
           <span className="text-faint">$ </span>claude mcp add weft -- weft mcp

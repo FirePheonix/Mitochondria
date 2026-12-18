@@ -9,12 +9,12 @@ const sans = Bricolage_Grotesque({ variable: "--font-sans-face", subsets: ["lati
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Weft · Your laptop has work to do",
+  title: "Mitochondria · your personal compute network",
   description:
-    "Let your other machines handle the coding agents. Weft runs Claude Code, Codex, Gemini and OpenCode on your desktop, spare laptop or Android phone, and streams every terminal back to you.",
+    "Mitochondria turns your laptops, desktops and phones into one compute network for AI agents, builds and heavy workloads, so your main machine stays fast.",
   openGraph: {
-    title: "Weft · Your laptop has work to do",
-    description: "Every device you own, one machine for your agents.",
+    title: "Mitochondria · your personal compute network",
+    description: "Your personal compute network for AI agents, builds and heavy workloads.",
     type: "website",
   },
 };

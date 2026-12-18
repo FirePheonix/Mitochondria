@@ -9,9 +9,9 @@ export function AuthShell({ children }: { children: ReactNode }) {
     <main className="relative isolate grid min-h-dvh place-items-center overflow-hidden px-5 py-16">
       <DotField className="inset-0 h-full" />
       <div className="w-full max-w-[400px]">
-        <Link href="/" className="mx-auto mb-8 flex w-fit items-center gap-2 text-hi" aria-label="Weft home">
+        <Link href="/" className="mx-auto mb-8 flex w-fit items-center gap-2 text-hi" aria-label="Mitochondria home">
           <Logo className="size-6" />
-          <span className="text-[17px] font-semibold">Weft</span>
+          <span className="text-[17px] font-semibold">Mitochondria</span>
         </Link>
         <div className="auth-card">{children}</div>
       </div>

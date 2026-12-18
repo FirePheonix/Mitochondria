@@ -5,7 +5,7 @@ import type { Metadata } from "next";
 import { AuthShell, GoogleMark } from "@/components/auth-shell";
 import { SESSION_COOKIE, missingConfig, readSession, safeNext } from "@/lib/auth";
 
-export const metadata: Metadata = { title: "Sign in · Weft" };
+export const metadata: Metadata = { title: "Sign in · Mitochondria" };
 
 const ERRORS: Record<string, string> = {
   not_configured: "Google sign-in isn't set up on this server yet.",
@@ -24,7 +24,7 @@ async function LoginForm({ searchParams }: { searchParams: Promise<{ next?: stri
   const missing = missingConfig();
   return (
     <>
-      <h1 className="auth-title">Sign in to Weft</h1>
+      <h1 className="auth-title">Sign in to Mitochondria</h1>
       <p className="auth-sub">One account for the desktop app, your phone and the web. New here? Signing in creates it.</p>
       {error && <p className="auth-error">{ERRORS[error] ?? ERRORS.google}</p>}
       <form action="/api/auth/google" method="get" className="mt-6">

@@ -1,6 +1,6 @@
 import { Arrow } from "./icons";
 
-/* Agents Weft runs. "built in" ones Weft knows by name (weft agent claude …,
+/* Agents Mitochondria runs. "built in" ones Mitochondria knows by name (weft agent claude …,
    sessions and summaries); any other CLI runs as a command (weft run). Marks
    from @lobehub/icons-static-svg (MIT); single-colour ones are drawn as a
    mask so they follow the theme. */
@@ -81,7 +81,7 @@ export function AgentsSection() {
         <div className="ag-panel flex flex-col">
           <h2 className="text-[clamp(22px,2.2vw,27px)] font-medium text-hi">Or run anything</h2>
           <p className="mt-2.5 max-w-[460px] text-[16px] leading-[1.6] text-mut">
-            One line puts an agent on another machine. Weft picks the device with the most free memory, or the one you name.
+            One line puts an agent on another machine. Mitochondria picks the device with the most free memory, or the one you name.
           </p>
           <a href="#get-started" className="mt-5 inline-flex items-center gap-1.5 text-[16px] text-hi hover:opacity-70">
             Get started <Arrow />

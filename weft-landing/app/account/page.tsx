@@ -6,7 +6,7 @@ import type { Metadata } from "next";
 import { AuthShell } from "@/components/auth-shell";
 import { SESSION_COOKIE, readSession } from "@/lib/auth";
 
-export const metadata: Metadata = { title: "Your account · Weft" };
+export const metadata: Metadata = { title: "Your account · Mitochondria" };
 
 async function Account() {
   const user = await readSession((await cookies()).get(SESSION_COOKIE)?.value);

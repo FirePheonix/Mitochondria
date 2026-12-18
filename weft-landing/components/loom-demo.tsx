@@ -99,7 +99,7 @@ export function LoomDemo() {
     <div
       className="win mx-auto max-w-[1100px] text-left"
       role="img"
-      aria-label="Weft's Loom view: Claude Code on the laptop sends three README agents to the desktop and the phone, watches them work, and applies their changes."
+      aria-label="Mitochondria's Loom view: Claude Code on the laptop sends three README agents to the desktop and the phone, watches them work, and applies their changes."
     >
       {/* title bar */}
       <div className="flex h-10 items-center gap-2 border-b border-line bg-panel-2 px-4">

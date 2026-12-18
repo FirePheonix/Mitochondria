@@ -16,14 +16,14 @@ export function FleetSection() {
   return (
     <section id="subagents" className="rule scroll-mt-16">
       <div className="pad reveal py-16 sm:py-20">
-        <div className="label">subagents</div>
+        <div className="label">the problem</div>
         <h2 className="h-sec mt-5 max-w-3xl">
-          One laptop can&apos;t run them all.
+          Your RAM is getting wasted on you.
           <br />
-          <span className="dim">Your other machines can.</span>
+          <span className="dim">Your other machines sit idle.</span>
         </h2>
         <p className="lede mt-5 max-w-xl">
-          An orchestrator splits big work into subagents. Weft runs each one on whichever of your devices has room, and hands the results back.
+          An orchestrator splits big work into subagents. Mitochondria runs each one on whichever of your devices has room, and hands the results back.
         </p>
       </div>
 
