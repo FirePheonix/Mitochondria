@@ -26,7 +26,7 @@ const handlers: Record<Cmd, (a: Args) => Promise<unknown>> = {
   autostart_set: async (a) => enabled(await control('POST', '/control/service', { enabled: a.enabled === true })),
   open_url: async (a) => {
     const url = a.url;
-    if (typeof url !== 'string' || !allowedUrl(url)) throw new Error("only links to Weft's repository can be opened");
+    if (typeof url !== 'string' || !allowedUrl(url)) throw new Error("only links to Mitochondria's repository can be opened");
     await shell.openExternal(url);
     return null;
   },
@@ -47,7 +47,7 @@ export async function invoke(cmd: unknown, args: unknown): Promise<unknown> {
 }
 
 export function registerBridge(): void {
-  ipcMain.handle('weft:invoke', async (event, cmd: unknown, args: unknown) => {
+  ipcMain.handle('mito:invoke', async (event, cmd: unknown, args: unknown) => {
     // Only our own pages may call the bridge.
     const from = event.senderFrame?.url ?? '';
     if (!from.startsWith(ENTRY)) return { ok: false, error: 'forbidden' };

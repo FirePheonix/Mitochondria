@@ -1,17 +1,17 @@
-# Weft accounts and sign-in: how it should work
+# Mitochondria accounts and sign-in: how it should work
 
 Status: thinking only, no code. Written for review before anything is built. Updated: an account is required (paywall).
 
 ## 1. Why we need an account at all
 
-Today Weft has no identity. A network is created on one computer, and every other device joins it with a 6-digit pairing code. That works, but it has limits:
+Today Mitochondria has no identity. A network is created on one computer, and every other device joins it with a 6-digit pairing code. That works, but it has limits:
 
 - Adding your own phone to your own network means typing a code every time.
 - If the host laptop is off or its IP changes, the phone cannot find the network.
-- There is no way to see "my networks" from the web, or from a new device you just installed Weft on.
+- There is no way to see "my networks" from the web, or from a new device you just installed Mitochondria on.
 - There is nowhere to hang sharing with a teammate, limits, or billing later.
 
-An account fixes exactly these. It does **not** change what Weft is: your jobs, code and terminals still run on your own devices.
+An account fixes exactly these. It does **not** change what Mitochondria is: your jobs, code and terminals still run on your own devices.
 
 ### The one rule that must not break
 
@@ -19,12 +19,12 @@ An account fixes exactly these. It does **not** change what Weft is: your jobs, 
 
 This is also the clear answer to "does it run things in the cloud?". With accounts, it still does not. The server is a front desk (identity and a phone book). The work stays on your machines.
 
-Second rule (decided): **an account is required**, because Weft will have a paywall. The app asks you to sign in on first launch, and the plan (free, trial or paid) comes from your account. Section 11 covers what that means for the offline case and for the open-source question.
+Second rule (decided): **an account is required**, because Mitochondria will have a paywall. The app asks you to sign in on first launch, and the plan (free, trial or paid) comes from your account. Section 11 covers what that means for the offline case and for the open-source question.
 
 ## 2. What the pieces are
 
 ```
-   Browser (weft.dev web, Next.js)         Weft account server
+   Browser (mito.dev web, Next.js)         Mitochondria account server
    - landing / pricing                      - users, sessions, OAuth providers
    - /login, /signup                        - device registry ("phone book")
    - /device (enter a code)       <----->   - network memberships
@@ -32,8 +32,8 @@ Second rule (decided): **an account is required**, because Weft will have a payw
         ^                                          ^
         | system browser                           | HTTPS, tokens only
         |                                          |
-   Desktop app (Electron) + weftd  ----- your devices talk to each other directly -----  Phone app
-   CLI (`weft login`)                    (coordinator and workers; unchanged)
+   Desktop app (Electron) + mitod  ----- your devices talk to each other directly -----  Phone app
+   CLI (`mito login`)                    (coordinator and workers; unchanged)
 ```
 
 Why the web is Next.js, and why that matters here: sign-in with Google or GitHub is an OAuth redirect. It needs a real web origin with HTTPS, a callback URL, cookies and server routes. One Next.js project can hold the marketing pages, the sign-in pages, the account dashboard and the auth API routes, so there is one thing to deploy. The `weft-landing/` project we already have becomes that project: the landing page stays at `/`, and `/login`, `/account`, `/device` and `/api/auth/*` are added.
@@ -50,29 +50,29 @@ All three end the same way: the app gets a **one-time code**, exchanges it direc
 
 Why not an embedded login window: Google blocks OAuth in embedded webviews, and the user has to trust a window that is not their browser. It is also worse, because the browser already has their Google session, so sign-in is one click.
 
-## 4. Sign-in flows for each Weft surface
+## 4. Sign-in flows for each Mitochondria surface
 
 Every flow uses **OAuth 2.0 authorization code with PKCE**. PKCE means the app makes a random secret (verifier), sends only its hash (challenge) at the start, and proves it later. A stolen code is useless without the verifier, which never leaves the app.
 
 ### 4.1 Desktop app (Electron): loopback first, deep link as fallback
 
-1. User clicks "Sign in". The app creates `verifier`, `challenge` and a random `state`, starts a loopback listener on `127.0.0.1:<random port>`, and opens the system browser to `weft.dev/auth/desktop?challenge=...&state=...&port=...&device_name=...`.
-2. The web page shows the normal sign-in: **Continue with Google**, **Continue with GitHub**, or email link. If the user already has a session in that browser, this step is skipped and they just see "Authorize Weft on *HP-Laptop*? [Allow]".
+1. User clicks "Sign in". The app creates `verifier`, `challenge` and a random `state`, starts a loopback listener on `127.0.0.1:<random port>`, and opens the system browser to `mito.dev/auth/desktop?challenge=...&state=...&port=...&device_name=...`.
+2. The web page shows the normal sign-in: **Continue with Google**, **Continue with GitHub**, or email link. If the user already has a session in that browser, this step is skipped and they just see "Authorize Mitochondria on *HP-Laptop*? [Allow]".
 3. After approval the server redirects the browser to `http://127.0.0.1:<port>/callback?code=<one-time>&state=<same>`. The page the user lands on says "You are signed in, you can close this tab" and a button that focuses the app.
 4. The app checks `state` matches, then POSTs `code + verifier` to the server and receives tokens (section 6).
 5. The app stores them in the OS keychain (Electron `safeStorage`, which uses Windows DPAPI, macOS Keychain, libsecret on Linux), never in a plain file like `control.json`.
 
-Fallback: if the loopback port cannot be opened (rare, locked-down machines), use `weft://auth/callback` as a registered protocol, or fall back to the device code flow.
+Fallback: if the loopback port cannot be opened (rare, locked-down machines), use `mito://auth/callback` as a registered protocol, or fall back to the device code flow.
 
-### 4.2 CLI (`weft login`)
+### 4.2 CLI (`mito login`)
 
 - On a normal computer: same loopback flow as 4.1.
 - Over SSH or with no browser: automatically the **device code flow**. It prints the URL and code, and polls until approved.
-- `weft login --token` is not offered. Passing long-lived tokens around by hand is how they leak.
+- `mito login --token` is not offered. Passing long-lived tokens around by hand is how they leak.
 
 ### 4.3 Phone app
 
-- Open the sign-in page in the system web-auth sheet (`ASWebAuthenticationSession` on iOS, Chrome Custom Tabs on Android), with PKCE, returning through a deep link `weft://auth/callback`. Same idea as desktop, different handoff.
+- Open the sign-in page in the system web-auth sheet (`ASWebAuthenticationSession` on iOS, Chrome Custom Tabs on Android), with PKCE, returning through a deep link `mito://auth/callback`. Same idea as desktop, different handoff.
 - Nicer option for people who already have the desktop app signed in: the desktop shows a **QR code** ("Add your phone"). Scanning it opens the web approval page on the phone with the account already known, so the phone gets signed in without typing anything. This replaces the 6-digit code for your own devices.
 
 ### 4.4 The web dashboard
@@ -109,11 +109,11 @@ The server signs tokens with a key it publishes as a standard key set (JWKS). An
 
 ## 7. Devices are first-class, and separate from the person
 
-This matters most for Weft, because devices do work while nobody is looking at them (`weftd` runs in the background).
+This matters most for Mitochondria, because devices do work while nobody is looking at them (`mitod` runs in the background).
 
 - When you sign in, the app also **registers the device**: name, platform, a public key the device generated itself. The private key stays on the device.
 - The server remembers that device under your account. The dashboard lists them: "HP-Laptop, Windows, last seen 2 min ago, [Sign out this device]".
-- `weftd` authenticates with its **device credential**, not your login. That means:
+- `mitod` authenticates with its **device credential**, not your login. That means:
   - It keeps working when your 15-minute access token expires, with no browser prompt in the middle of a long job.
   - Signing out in the desktop app does not have to stop the background service (a choice we can offer: "also stop sharing this computer").
   - If a laptop is stolen, you revoke that one device from your phone or the web. Nothing else is touched.
@@ -121,7 +121,7 @@ This matters most for Weft, because devices do work while nobody is looking at t
 
 ## 8. How an account connects to the coordinator and the network
 
-This is the part specific to Weft. Today: a network is a coordinator on one computer, and devices join with a code. With accounts:
+This is the part specific to Mitochondria. Today: a network is a coordinator on one computer, and devices join with a code. With accounts:
 
 **Ownership.** A network belongs to an account (`owner`). Other accounts can be members (section 10). Creating a network while signed in registers it with the server: id, name, owner, and how to reach the coordinator.
 
@@ -158,7 +158,7 @@ Decided: sign-in is required. That changes a few things in the design above.
 
 ### 11.1 What the account carries: an entitlement
 
-Besides identity, the account holds a **plan** and the limits it allows (for example: number of devices, number of concurrent jobs, number of networks, team seats, relay access). The server turns this into a signed **entitlement** that is included in the access token and in the device credential. The app, `weftd` and the coordinator read limits from that signed statement. They never trust a number the user can edit locally.
+Besides identity, the account holds a **plan** and the limits it allows (for example: number of devices, number of concurrent jobs, number of networks, team seats, relay access). The server turns this into a signed **entitlement** that is included in the access token and in the device credential. The app, `mitod` and the coordinator read limits from that signed statement. They never trust a number the user can edit locally.
 
 ### 11.2 Where the gate sits (what is enforced, and where)
 
@@ -187,7 +187,7 @@ Enforce at the points the server controls, not only in the app window, because a
 
 ### 11.5 The honest limit, and what to do about it
 
-If the Weft source is public, someone can build a copy with the checks removed. That cannot be fully prevented for local software, and trying (heavy obfuscation, hardware locking) mostly punishes paying users. The robust approach is to **gate what only we run**: the account, discovery, the relay, sync, team features, support and updates. Those are what a self-built copy cannot get. Decide early whether the core is open source, source-available, or closed, because it changes how much of the paywall rests on server-side value versus code. Someone with a licence text and a lawyer should look at this, not me.
+If the Mitochondria source is public, someone can build a copy with the checks removed. That cannot be fully prevented for local software, and trying (heavy obfuscation, hardware locking) mostly punishes paying users. The robust approach is to **gate what only we run**: the account, discovery, the relay, sync, team features, support and updates. Those are what a self-built copy cannot get. Decide early whether the core is open source, source-available, or closed, because it changes how much of the paywall rests on server-side value versus code. Someone with a licence text and a lawyer should look at this, not me.
 
 ### 11.6 Impact on the pairing code
 
@@ -200,13 +200,13 @@ The pairing code remains for **guests**, but a guest device also needs an accoun
    - *Managed (Clerk, WorkOS, Auth0)*: faster to start and safer by default, but costs money as users grow and the desktop/CLI flows (device code, loopback) are the awkward part on most of them.
 2. **Where to host?** Vercel for Next.js plus a managed Postgres (Neon or Supabase) is the lowest effort.
 3. **Domain.** We need a real one before any OAuth app can be registered with Google and GitHub.
-4. **Does signing out of the desktop app stop `weftd`?** Recommendation: no, ask once with a checkbox.
+4. **Does signing out of the desktop app stop `mitod`?** Recommendation: no, ask once with a checkbox.
 5. **Relay for reaching home from outside.** Accounts give discovery, but a phone on mobile data still needs a path to a laptop behind a home router. That is a separate piece (tunnel or relay) and a separate document.
 
 ## 13. Security checklist
 
 - OAuth with PKCE everywhere, and a random `state` checked on every callback.
-- Redirect targets are an exact allow-list: `127.0.0.1` loopback with any port, `weft://auth/callback`, and the web origins. No wildcards, no open redirects.
+- Redirect targets are an exact allow-list: `127.0.0.1` loopback with any port, `mito://auth/callback`, and the web origins. No wildcards, no open redirects.
 - Loopback listener binds `127.0.0.1` only (never `0.0.0.0`), accepts one request, then shuts down.
 - One-time codes expire in about 60 seconds and work once.
 - Device code: short expiry (about 10 minutes), rate-limited, and the approval page shows device name and platform so a user can spot a code someone else sent them (the usual phishing trick for this flow).
@@ -218,13 +218,13 @@ The pairing code remains for **guests**, but a guest device also needs an accoun
 - Stripe webhooks are verified by signature and are idempotent (the same event twice does nothing).
 - Per-device revoke from the dashboard takes effect within one access-token lifetime at most.
 - Account deletion removes the user, devices and networks; the audit log keeps only what is needed.
-- The Weft app and `weftd` hold no Google or GitHub secrets. Only the server does.
+- The Mitochondria app and `mitod` hold no Google or GitHub secrets. Only the server does.
 
 ## 14. Suggested build order
 
 1. **Server skeleton** in the Next.js project: database, users, Google and GitHub sign-in, the web session, `/account` showing your name and devices.
 2. **Desktop sign-in** (loopback + PKCE), the keychain, and a "signed in as ..." area in Settings. Also device registration.
-3. **Device code flow** and `weft login` for the CLI.
+3. **Device code flow** and `mito login` for the CLI.
 4. **Billing and entitlements**: Stripe Checkout, webhook, plan on the account, signed entitlement, app shows plan and usage.
 5. **Networks tied to accounts**: register, membership tokens, the coordinator verifying them, and adding your own devices without a code.
 6. **Phone sign-in** and the QR "add your phone" flow.

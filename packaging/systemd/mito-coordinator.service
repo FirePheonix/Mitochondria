@@ -1,0 +1,44 @@
+# systemd user service for the Mitochondria coordinator.
+#
+#   install -Dm755 target/release/mito-coordinator ~/.local/bin/mito-coordinator
+#   install -Dm644 packaging/systemd/mito-coordinator.service ~/.config/systemd/user/
+#   mkdir -p ~/.mito/coordinator              # the only place the sandbox lets it write
+#   systemctl --user enable --now mito-coordinator
+#   journalctl --user -u mito-coordinator    # shows a pairing code (not the admin token)
+#   ~/.local/bin/mito-coordinator --print-admin-token    # shows the admin token
+#
+# Listens on 0.0.0.0:7070. On a machine with Tailscale, other devices reach it
+# at its 100.x address or MagicDNS name from any network.
+
+[Unit]
+Description=Mitochondria coordinator
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=%h/.local/bin/mito-coordinator --listen 0.0.0.0:7070
+Environment=RUST_LOG=info
+Restart=always
+RestartSec=2
+
+# Hardening. The coordinator only needs the network, its database under
+# ~/.mito and its own binary. ProtectHome is left off because both the binary
+# and the data dir are in $HOME; ProtectSystem=strict makes everything else
+# read-only instead.
+NoNewPrivileges=true
+ProtectSystem=strict
+ReadWritePaths=%h/.mito
+PrivateTmp=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=true
+RestrictSUIDSGID=true
+LockPersonality=true
+MemoryDenyWriteExecute=true
+SystemCallArchitectures=native
+
+[Install]
+WantedBy=default.target

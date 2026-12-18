@@ -19,8 +19,8 @@ const Layout = createContext<{ sidebar: boolean; toggle: () => void }>({ sidebar
 export const useLayout = () => useContext(Layout);
 
 export function LayoutProvider({ children }: { children: ReactNode }) {
-  const [sidebar, setSidebar] = useState(() => localStorage.getItem("weft.sidebar") !== "off");
-  const toggle = () => setSidebar((v) => { localStorage.setItem("weft.sidebar", v ? "off" : "on"); return !v; });
+  const [sidebar, setSidebar] = useState(() => localStorage.getItem("mito.sidebar") !== "off");
+  const toggle = () => setSidebar((v) => { localStorage.setItem("mito.sidebar", v ? "off" : "on"); return !v; });
   useEffect(() => {
     const on = (e: KeyboardEvent) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") { e.preventDefault(); toggle(); } };
     window.addEventListener("keydown", on);

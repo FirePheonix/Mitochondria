@@ -1,6 +1,6 @@
 # Roadmap
 
-Weft's promise: install one app on each device you own, choose how much of it to share, and your agents and jobs run wherever there's room, across your Wi-Fi or across networks, safely.
+Mitochondria's promise: install one app on each device you own, choose how much of it to share, and your agents and jobs run wherever there's room, across your Wi-Fi or across networks, safely.
 
 ## Now (in progress)
 
@@ -25,7 +25,7 @@ Weft's promise: install one app on each device you own, choose how much of it to
   - an Android APK of the phone app.
 - **iPhone app**: control only (iOS allows no background compute), built with EAS; needs an Apple developer account.
 - **Interactive terminals** (portable-pty + xterm.js) and stdin for agents that ask questions.
-- ~~**Job changes**~~ (done): `weft diff` / `weft apply`, the dashboard diff and `weft_diff` bring back what a job in a git workspace changed.
+- ~~**Job changes**~~ (done): `mito diff` / `mito apply`, the dashboard diff and `mito_diff` bring back what a job in a git workspace changed.
 - **Result files**: download a job's workspace or chosen artifacts.
 - **Agent sessions**: notifications when an agent finishes or needs input; follow-up prompts in the same workspace.
 - **Scheduled jobs and agents** (cron, every, at): run a job or agent on a chosen device later or on a repeat, with agents able to schedule follow-ups through MCP. Plan in [scheduling.md](scheduling.md).

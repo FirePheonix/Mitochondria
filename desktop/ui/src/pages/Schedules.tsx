@@ -25,9 +25,9 @@ export function Schedules() {
     api.action(s.id, what).then(() => toast(what === "run-now" ? "Started" : what === "pause" ? "Paused" : "Resumed")).catch(fail);
   return (
     <>
-      <PageHeader crumbs={["Schedules"]}><span className="text-sm text-faint">Create schedules with <span className="font-mono">weft schedule</span></span></PageHeader>
+      <PageHeader crumbs={["Schedules"]}><span className="text-sm text-faint">Create schedules with <span className="font-mono">mito schedule</span></span></PageHeader>
       <div className="min-h-0 flex-1 overflow-auto">
-        {schedules.length === 0 ? <Empty icon={<Timer size={18} />} title="No schedules yet">Run a command or an agent on a timer, like nightly tests. Add one with the weft command line.</Empty> : (
+        {schedules.length === 0 ? <Empty icon={<Timer size={18} />} title="No schedules yet">Run a command or an agent on a timer, like nightly tests. Add one with the mito command line.</Empty> : (
           <>
             <div className="sticky top-0 flex h-8 items-center gap-3 border-b border-line g-head px-4 text-xs font-medium text-faint"><span className="min-w-0 flex-1">Schedule</span><span className="w-32">Timing</span><span className="w-24">Next run</span><span className="w-24">Last run</span><span className="w-20">State</span><span className="w-24" /></div>
             {schedules.map((s) => (

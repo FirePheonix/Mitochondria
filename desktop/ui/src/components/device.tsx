@@ -43,7 +43,7 @@ export function ShareSlider({ label, icon, min, max, step, value, fmt, of, hint,
   );
 }
 
-// ----- storage: what Weft keeps on a device, and clearing it ----------------------------
+// ----- storage: what Mitochondria keeps on a device, and clearing it ----------------------------
 
 const CLEAN_NAMES: Record<string, [string, string]> = {
   workspaces: ["Finished job folders", "Files left by jobs that ended."],
@@ -89,7 +89,7 @@ export function StorageCard({ deviceId, auto }: { deviceId: string; auto?: boole
   const total = st?.items?.filter((i) => !i.in_use).reduce((n, i) => n + i.mb, 0) ?? 0;
   return (
     <div>
-      {!st && <><p className="mb-2 text-xs text-muted">What Weft keeps here: finished job folders and caches.</p><Button size="sm" onClick={scan}>Check storage</Button></>}
+      {!st && <><p className="mb-2 text-xs text-muted">What Mitochondria keeps here: finished job folders and caches.</p><Button size="sm" onClick={scan}>Check storage</Button></>}
       {st?.busy && !st.items && <p className="text-muted">Measuring</p>}
       {st?.error && <><p className="mb-2 text-bad">{st.error}</p><Button size="sm" onClick={scan}>Try again</Button></>}
       {st?.items && (
@@ -163,7 +163,7 @@ export function DevicePeek({ deviceId, full }: { deviceId: string; full: boolean
             )}
             {admin && d.online && !mine && (d.info.remote_share === false
               ? <p className="text-sm text-muted">This device doesn't allow changes from other devices.</p>
-              : <ShareSlider label="Memory for Weft" min={512} max={max} step={256} value={r.share?.mem_mb ?? null} fmt={gb} of={gb(max)} hint="Running work is never stopped by lowering this. New work waits."
+              : <ShareSlider label="Memory for Mitochondria" min={512} max={max} step={256} value={r.share?.mem_mb ?? null} fmt={gb} of={gb(max)} hint="Running work is never stopped by lowering this. New work waits."
                   onCommit={(v) => devApi.setShare(deviceId, { ...(r.share ?? {}), mem_mb: v }).then(() => { toast("Memory limit sent"); void refresh(); }).catch(fail)} />)}
             <div>
               <h4 className="mb-2 text-xs font-medium text-faint">Running here</h4>

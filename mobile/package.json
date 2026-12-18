@@ -1,5 +1,5 @@
 {
-  "name": "weft-mobile",
+  "name": "mito-mobile",
   "version": "1.0.0",
   "main": "expo-router/entry",
   "dependencies": {

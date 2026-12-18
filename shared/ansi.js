@@ -1,4 +1,4 @@
-// Weft shared: terminal text with escape codes -> lines of styled spans.
+// Mitochondria shared: terminal text with escape codes -> lines of styled spans.
 // No DOM. Handles SGR colours (16, 256, truecolour), bold/dim/italic/underline,
 // \r overwrites, \b, tabs and line erase (ESC[K). Every other CSI and OSC
 // sequence is dropped.

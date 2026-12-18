@@ -100,7 +100,7 @@ export default function NewTerminal() {
             <Text style={{ color: t.amber, fontSize: 12.5, marginTop: 8 }}>{agentName(p.agent)} was not found on any online device.</Text>
           ) : null}
           {missing ? (
-            <Text style={{ color: t.amber, fontSize: 12.5, marginTop: 8 }}>{agentName(p.agent!)} was not found on {dv!.info.name}. Weft will try {`"${p.agent}"`} from its PATH.</Text>
+            <Text style={{ color: t.amber, fontSize: 12.5, marginTop: 8 }}>{agentName(p.agent!)} was not found on {dv!.info.name}. Mitochondria will try {`"${p.agent}"`} from its PATH.</Text>
           ) : null}
         </View>
 

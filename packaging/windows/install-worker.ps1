@@ -1,8 +1,8 @@
-# Run the Weft worker in the background on Windows: a Scheduled Task that
+# Run the Mitochondria worker in the background on Windows: a Scheduled Task that
 # starts at logon as you (so agents see your logins and PATH), hidden, and
 # restarts on failure.
 #
-#   cargo build --release -p weft-worker
+#   cargo build --release -p mito-worker
 #   .\packaging\windows\install-worker.ps1 -Coordinator 192.168.1.20:7070 -Pair 123456
 #   .\packaging\windows\install-worker.ps1 -Uninstall
 param(
@@ -12,19 +12,19 @@ param(
     [switch]$Uninstall
 )
 $ErrorActionPreference = "Stop"
-$name = "Weft Worker"
-$dir = Join-Path $env:LOCALAPPDATA "Weft"
-$exe = Join-Path $dir "weft-worker.exe"
+$name = "Mitochondria Worker"
+$dir = Join-Path $env:LOCALAPPDATA "Mitochondria"
+$exe = Join-Path $dir "mito-worker.exe"
 
 if ($Uninstall) {
     Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $name -Confirm:$false -ErrorAction SilentlyContinue
-    "Removed the '$name' task. State in $env:USERPROFILE\.weft\worker is kept."
+    "Removed the '$name' task. State in $env:USERPROFILE\.mito\worker is kept."
     return
 }
 
-$built = Join-Path $PSScriptRoot "..\..\target\release\weft-worker.exe"
-if (-not (Test-Path $built)) { throw "Build first: cargo build --release -p weft-worker" }
+$built = Join-Path $PSScriptRoot "..\..\target\release\mito-worker.exe"
+if (-not (Test-Path $built)) { throw "Build first: cargo build --release -p mito-worker" }
 New-Item -ItemType Directory -Force $dir | Out-Null
 
 # A re-install must not copy over a running exe: stop the task and wait for
@@ -32,7 +32,7 @@ New-Item -ItemType Directory -Force $dir | Out-Null
 Stop-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
 $deadline = (Get-Date).AddSeconds(30)
 while ((Get-Date) -lt $deadline) {
-    $running = Get-Process -Name "weft-worker" -ErrorAction SilentlyContinue |
+    $running = Get-Process -Name "mito-worker" -ErrorAction SilentlyContinue |
         Where-Object { $_.Path -eq $exe }
     if (-not $running) { break }
     $running | Stop-Process -Force -ErrorAction SilentlyContinue

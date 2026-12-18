@@ -69,7 +69,7 @@ export function waitingWhy(job: Job, dv: DeviceView | undefined): string {
   if (job.pending_reason) return job.pending_reason;
   if (r?.not_accepting_reason) return r.not_accepting_reason;
   if (dv && r && reserve && r.mem_available_mb - (job.spec.resources?.mem_mb ?? 0) < reserve) {
-    return `${dv.info.name} has ${gb(r.mem_available_mb)} free and Weft keeps ${gb(reserve)} free there`;
+    return `${dv.info.name} has ${gb(r.mem_available_mb)} free and Mitochondria keeps ${gb(reserve)} free there`;
   }
   if (dv && !dv.online) return `${dv.info.name} is offline`;
   return "Finding a device with room";

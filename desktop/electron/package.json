@@ -1,11 +1,11 @@
 {
-  "name": "weft-desktop-electron",
+  "name": "mito-desktop-electron",
   "version": "0.1.4",
   "private": true,
-  "description": "Weft desktop shell (Electron) over the weftd daemon",
+  "description": "Mitochondria desktop shell (Electron) over the mitod daemon",
   "homepage": "https://github.com/FirePheonix/agent-distib-compute",
   "main": "out/main.js",
-  "author": "Weft",
+  "author": "Mitochondria",
   "scripts": {
     "build": "node scripts/build.mjs",
     "dev": "npm run build && electron .",

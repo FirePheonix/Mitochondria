@@ -5141,7 +5141,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "weft-coordinator"
+name = "mito-coordinator"
 version = "0.1.4"
 dependencies = [
  "anyhow",
@@ -5160,11 +5160,11 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
- "weft-proto",
+ "mito-proto",
 ]
 
 [[package]]
-name = "weft-desktop"
+name = "mito-desktop"
 version = "0.1.4"
 dependencies = [
  "anyhow",
@@ -5178,14 +5178,14 @@ dependencies = [
  "tokio",
  "tracing",
  "tracing-subscriber",
- "weft-coordinator",
- "weft-proto",
- "weft-runtime",
- "weft-worker",
+ "mito-coordinator",
+ "mito-proto",
+ "mito-runtime",
+ "mito-worker",
 ]
 
 [[package]]
-name = "weft-proto"
+name = "mito-proto"
 version = "0.1.4"
 dependencies = [
  "chrono",
@@ -5195,7 +5195,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "weft-runtime"
+name = "mito-runtime"
 version = "0.1.4"
 dependencies = [
  "anyhow",
@@ -5204,13 +5204,13 @@ dependencies = [
  "serde_json",
  "tokio",
  "tracing",
- "weft-coordinator",
- "weft-proto",
- "weft-worker",
+ "mito-coordinator",
+ "mito-proto",
+ "mito-worker",
 ]
 
 [[package]]
-name = "weft-worker"
+name = "mito-worker"
 version = "0.1.4"
 dependencies = [
  "anyhow",
@@ -5232,7 +5232,7 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
  "uuid",
- "weft-proto",
+ "mito-proto",
  "windows-sys 0.61.2",
 ]
 

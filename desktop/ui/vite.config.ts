@@ -12,7 +12,7 @@ const shared = resolve(here, "../../shared");
 // itself. In a bundle that folder is assets/, so put the vendored files there.
 function xtermAssets(): Plugin {
   return {
-    name: "weft-xterm-assets",
+    name: "mito-xterm-assets",
     apply: "build",
     closeBundle() {
       const from = resolve(shared, "vendor/xterm");

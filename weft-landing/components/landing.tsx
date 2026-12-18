@@ -237,10 +237,10 @@ export function Product() {
 
       <div className="cells c3 rule">
         <Cell clip={<TermClip />} title="A terminal for any agent">
-          Codex, Claude, or any interactive tool runs in a real terminal. Watch it and type into it from any device, or use weft attach.
+          Codex, Claude, or any interactive tool runs in a real terminal. Watch it and type into it from any device, or use mito attach.
         </Cell>
         <Cell clip={<PatchClip />} title="Changes come back as a patch">
-          Every job works on a fresh copy. Mitochondria records exactly what changed, and weft apply merges it where you are.
+          Every job works on a fresh copy. Mitochondria records exactly what changed, and mito apply merges it where you are.
         </Cell>
         <Cell clip={<JobsClip />} title="Waits with a reason">
           A job that can&apos;t run yet says why, in plain words, and starts the moment memory frees up.
@@ -395,12 +395,12 @@ export function SmallThings() {
 /* ---------------- developers ---------------- */
 
 const CMDS: [string, string][] = [
-  ['weft agent claude "triage new issues" --repo …', "fresh clone, patch back"],
-  ["weft run --mem 4096 --timeout 1800 -- make -j8", "reserve 4 GB, stop after 30 minutes"],
-  ['weft run --linux-box "npm test"', "only on a phone with a box"],
-  ["weft attach <id>", "type into a running agent"],
-  ["weft share pixel-8 --mem 2G", "what Mitochondria may use there"],
-  ["weft clean pixel-8", "clear its cache"],
+  ['mito agent claude "triage new issues" --repo …', "fresh clone, patch back"],
+  ["mito run --mem 4096 --timeout 1800 -- make -j8", "reserve 4 GB, stop after 30 minutes"],
+  ['mito run --linux-box "npm test"', "only on a phone with a box"],
+  ["mito attach <id>", "type into a running agent"],
+  ["mito share pixel-8 --mem 2G", "what Mitochondria may use there"],
+  ["mito clean pixel-8", "clear its cache"],
 ];
 
 export function Developers() {
@@ -414,7 +414,7 @@ export function Developers() {
       <div className="stage silver rule px-5 py-14 sm:px-12 sm:py-20">
         <div className="win reveal mx-auto max-w-[760px]">
           <div className="win-bar">
-            <Logo className="size-3.5 opacity-75" /> weft
+            <Logo className="size-3.5 opacity-75" /> mito
           </div>
           <pre className="overflow-x-auto px-5 py-4 font-mono text-[12.5px] leading-[1.75]">
             {CMDS.map(([c, n]) => (
@@ -429,7 +429,7 @@ export function Developers() {
       </div>
       <div className="cells c3 rule">
         <Cell title="MCP for any agent">
-          weft_devices, weft_spawn_agent, weft_run, weft_jobs, weft_diff, weft_cancel and scheduling tools. One line: claude mcp add weft -- weft mcp
+          mito_devices, mito_spawn_agent, mito_run, mito_jobs, mito_diff, mito_cancel and scheduling tools. One line: claude mcp add mito -- mito mcp
         </Cell>
         <Cell title="An honest API">REST for jobs, devices and schedules, a live event stream, and metrics at /api/metrics.</Cell>
         <Cell title="Built in Rust">One small worker per device. Tokio, axum and SQLite on the coordinator. No runtime to install.</Cell>
@@ -531,7 +531,7 @@ export function GetStarted() {
           On every other laptop, desktop or phone, choose Join a network and type the code. Same Wi-Fi finds itself.
         </Cell>
         <Cell clip={<McpClip />} title="3 · Hand it to your agent">
-          One line gives Claude Code, or any MCP client, every device to work with. Or just use weft run.
+          One line gives Claude Code, or any MCP client, every device to work with. Or just use mito run.
         </Cell>
       </div>
     </section>

@@ -4,7 +4,7 @@ import { Box, Callout, Cube, HOT, LINE, Laptop, OK, Shadow, Thread, Tower, hop, 
 
 /* The work comes home. Codex finishes on the desktop; what it changed
    lifts off as a sheet of diff lines, flies to your laptop and hovers
-   over it while you look at it with weft diff. weft apply drops it into
+   over it while you look at it with mito diff. mito apply drops it into
    your repo. */
 
 const LAP = { x: 0, y: 6, w: 9, d: 6.5 };
@@ -61,11 +61,11 @@ export function PatchArt() {
   else if (t >= B.drop && t < B.landed) sheet = [OVER[0], OVER[1], OVER[2] + (LAND[2] - OVER[2]) * seg(t, B.drop, B.landed)];
   const sheetOpacity = t < B.landed ? 1 : 0;
 
-  let lines: [string, string][] = [["$ weft agent codex", "#8b8b92"], ["→ on desktop", OK]];
+  let lines: [string, string][] = [["$ mito agent codex", "#8b8b92"], ["→ on desktop", OK]];
   if (t >= B.done) lines = [["codex: done", "#ececec"], ["3 files changed", "#8b8b92"]];
-  if (t >= B.diff) lines = [[`$ ${typed("weft diff 7f3a", t, B.diff)}`, "#ececec"], ...(t > B.diff + 0.7 ? ([["+42 −7 · 3 files", "#8b8b92"]] as [string, string][]) : [])];
-  if (t >= B.apply) lines = [["+42 −7 · 3 files", "#8b8b92"], [`$ ${typed("weft apply 7f3a", t, B.apply)}`, "#ececec"]];
-  if (t >= B.landed) lines = [["$ weft apply 7f3a", "#8b8b92"], ["✓ applied", OK]];
+  if (t >= B.diff) lines = [[`$ ${typed("mito diff 7f3a", t, B.diff)}`, "#ececec"], ...(t > B.diff + 0.7 ? ([["+42 −7 · 3 files", "#8b8b92"]] as [string, string][]) : [])];
+  if (t >= B.apply) lines = [["+42 −7 · 3 files", "#8b8b92"], [`$ ${typed("mito apply 7f3a", t, B.apply)}`, "#ececec"]];
+  if (t >= B.landed) lines = [["$ mito apply 7f3a", "#8b8b92"], ["✓ applied", OK]];
 
   // Dashed drops from the hovering sheet's corners to where it will land.
   const drops = t >= B.there && t < B.landed && sheet && (

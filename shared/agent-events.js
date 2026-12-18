@@ -1,4 +1,4 @@
-// Weft shared: turn an agent's output into a transcript. No DOM, no
+// Mitochondria shared: turn an agent's output into a transcript. No DOM, no
 // dependencies, so the same file serves the desktop app, the web dashboard
 // and the phone app (via Metro).
 //

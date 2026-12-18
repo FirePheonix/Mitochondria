@@ -1,4 +1,4 @@
-// Mirrors crates/weft-proto (the coordinator's JSON).
+// Mirrors crates/mito-proto (the coordinator's JSON).
 
 export type Platform = "linux" | "macos" | "windows" | "android" | "other";
 
@@ -14,10 +14,10 @@ export interface Resources {
   battery?: Battery;
   accepting: boolean;
   not_accepting_reason?: string;
-  /** What the owner lets Weft use here. */
+  /** What the owner lets Mitochondria use here. */
   share?: { mem_mb?: number | null; cpus?: number | null; disk_mb?: number | null; disk_used_mb?: number };
-  /** Memory the Weft worker itself uses. */
-  weft_mem_mb?: number;
+  /** Memory the Mitochondria worker itself uses. */
+  mito_mem_mb?: number;
 }
 
 export interface DeviceInfo {
@@ -98,7 +98,7 @@ export interface Job {
 
 export interface LogChunk { seq: number; stream: "stdout" | "stderr" | "system"; data: string; ts_ms: number }
 
-export type WeftEvent =
+export type MitoEvent =
   | { type: "device"; device: DeviceView }
   | { type: "job"; job: Job }
   | { type: "log"; job_id: string; chunk: LogChunk }

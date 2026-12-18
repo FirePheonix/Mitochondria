@@ -1,7 +1,7 @@
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
-import { WeftProvider } from "../store";
+import { MitoProvider } from "../store";
 import { useTheme } from "../theme";
 
 function Navigator() {
@@ -30,10 +30,10 @@ function Navigator() {
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
-      <WeftProvider>
+      <MitoProvider>
         <StatusBar style="auto" />
         <Navigator />
-      </WeftProvider>
+      </MitoProvider>
     </SafeAreaProvider>
   );
 }

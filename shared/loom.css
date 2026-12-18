@@ -1,4 +1,4 @@
-/* Weft Loom. Lanes are devices, threads are agents. Uses the host page's
+/* Mitochondria Loom. Lanes are devices, threads are agents. Uses the host page's
    colour variables (desktop and dashboard both define --panel, --text,
    --muted, --border, --green, --red, --amber, --violet) and falls back to a
    dark terminal palette. Works in both light and dark themes. */

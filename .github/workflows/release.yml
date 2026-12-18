@@ -28,11 +28,11 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - { name: linux-x86_64,   os: ubuntu-22.04,  target: x86_64-unknown-linux-gnu,    packages: "-p weft-coordinator -p weft-worker -p weft -p weft-daemon" }
-          - { name: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc,      packages: "-p weft-coordinator -p weft-worker -p weft -p weft-daemon" }
-          - { name: macos-arm64,    os: macos-latest,  target: aarch64-apple-darwin,         packages: "-p weft-coordinator -p weft-worker -p weft -p weft-daemon" }
+          - { name: linux-x86_64,   os: ubuntu-22.04,  target: x86_64-unknown-linux-gnu,    packages: "-p mito-coordinator -p mito-worker -p mito -p mito-daemon" }
+          - { name: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc,      packages: "-p mito-coordinator -p mito-worker -p mito -p mito-daemon" }
+          - { name: macos-arm64,    os: macos-latest,  target: aarch64-apple-darwin,         packages: "-p mito-coordinator -p mito-worker -p mito -p mito-daemon" }
           # Termux on an Android phone: just the worker (and the CLI).
-          - { name: android-arm64,  os: ubuntu-22.04,  target: aarch64-linux-android,        packages: "-p weft-worker -p weft" }
+          - { name: android-arm64,  os: ubuntu-22.04,  target: aarch64-linux-android,        packages: "-p mito-worker -p mito" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable (branch head)
@@ -53,10 +53,10 @@ jobs:
       - name: Package
         shell: bash
         run: |
-          out="weft-${{ matrix.name }}"
+          out="mito-${{ matrix.name }}"
           mkdir "$out"
           dir="target/${{ matrix.target }}/release"
-          for b in weft-coordinator weft-worker weft weftd; do
+          for b in mito-coordinator mito-worker mito mitod; do
             for f in "$dir/$b" "$dir/$b.exe"; do [ -f "$f" ] && cp "$f" "$out/"; done
           done
           cp -r packaging "$out/packaging"
@@ -67,15 +67,15 @@ jobs:
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: weft-${{ matrix.name }}
+          name: mito-${{ matrix.name }}
           path: |
-            weft-${{ matrix.name }}.tar.gz
-            weft-${{ matrix.name }}.zip
+            mito-${{ matrix.name }}.tar.gz
+            mito-${{ matrix.name }}.zip
           if-no-files-found: error
 
   desktop:
-    # The Electron app, with weftd (the background service) and the weft CLI
-    # bundled next to it. Closing the window leaves weftd sharing.
+    # The Electron app, with mitod (the background service) and the mito CLI
+    # bundled next to it. Closing the window leaves mitod sharing.
     name: desktop app (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -100,8 +100,8 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - name: Build weftd and the CLI
-        run: cargo build --release -p weft-daemon -p weft
+      - name: Build mitod and the CLI
+        run: cargo build --release -p mito-daemon -p mito
       - name: Build the UI
         working-directory: desktop/ui
         run: npm ci && npm run build
@@ -112,11 +112,11 @@ jobs:
         shell: bash
         run: |
           mkdir -p out
-          find desktop/electron/dist -maxdepth 1 -type f \( -name 'Weft-*.exe' -o -name 'Weft-*.dmg' -o -name 'Weft-*.AppImage' -o -name 'Weft-*.deb' \) -exec cp {} out/ \;
+          find desktop/electron/dist -maxdepth 1 -type f \( -name 'Mitochondria-*.exe' -o -name 'Mitochondria-*.dmg' -o -name 'Mitochondria-*.AppImage' -o -name 'Mitochondria-*.deb' \) -exec cp {} out/ \;
           ls -l out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: weft-desktop-${{ matrix.name }}
+          name: mito-desktop-${{ matrix.name }}
           path: out/*
           if-no-files-found: error
 
@@ -169,6 +169,6 @@ jobs:
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$TAG" dist/* --clobber --repo "$GITHUB_REPOSITORY"
           else
-            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Weft $TAG" \
+            gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Mitochondria $TAG" \
               --notes-file .github/release-notes.md "${flags[@]}" --target "$GITHUB_SHA"
           fi

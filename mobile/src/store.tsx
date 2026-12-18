@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { Api, loadSession, saveSession, type Session } from "./api";
-import { WeftWorker } from "../modules/weft-worker";
+import { MitoWorker } from "../modules/mito-worker";
 import type { DeviceView, Job, LogChunk } from "./types";
 
 type LogListener = (jobId: string, chunk: LogChunk) => void;
@@ -25,11 +25,11 @@ const Ctx = createContext<Store | null>(null);
 
 export function useStore(): Store {
   const s = useContext(Ctx);
-  if (!s) throw new Error("useStore outside WeftProvider");
+  if (!s) throw new Error("useStore outside MitoProvider");
   return s;
 }
 
-export function WeftProvider({ children }: { children: ReactNode }) {
+export function MitoProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [session, setSession] = useState<Session | null>(null);
   const [live, setLive] = useState(false);
@@ -78,7 +78,7 @@ export function WeftProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(async (s: Session) => { await saveSession(s); setSession(s); }, []);
   const signOut = useCallback(async () => {
-    try { WeftWorker?.forget(); } catch { /* not Android */ }
+    try { MitoWorker?.forget(); } catch { /* not Android */ }
     generation.current += 1;
     await saveSession(null);
     setSession(null);

@@ -23,7 +23,7 @@ export function readControl(): ControlInfo | null {
 /** Call the daemon's control API. Throws an Error whose message is the daemon's error text. */
 export async function control(method: 'GET' | 'POST', route: string, body?: unknown, timeoutMs = 30_000): Promise<unknown> {
   const info = readControl();
-  if (!info) throw new Error('the Weft background service is not running');
+  if (!info) throw new Error('the Mitochondria background service is not running');
   let res: Response;
   try {
     res = await fetch(`http://127.0.0.1:${info.port}${route}`, {
@@ -36,7 +36,7 @@ export async function control(method: 'GET' | 'POST', route: string, body?: unkn
       signal: AbortSignal.timeout(timeoutMs),
     });
   } catch (e) {
-    throw new Error(`could not reach the Weft background service (${e instanceof Error ? e.message : String(e)})`);
+    throw new Error(`could not reach the Mitochondria background service (${e instanceof Error ? e.message : String(e)})`);
   }
   const text = await res.text();
   let json: unknown = null;

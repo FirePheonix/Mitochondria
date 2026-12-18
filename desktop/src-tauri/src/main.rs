@@ -1,8 +1,8 @@
-//! Weft desktop app.
+//! Mitochondria desktop app.
 //!
-//! One window and a tray icon. The app runs a Weft worker in-process, so this
+//! One window and a tray icon. The app runs a Mitochondria worker in-process, so this
 //! computer shares its CPU and memory while the app is open (or in the tray),
-//! and it either hosts the network's coordinator itself ("Run Weft here") or
+//! and it either hosts the network's coordinator itself ("Run Mitochondria here") or
 //! joins someone else's with a one-time code. The UI talks to the
 //! coordinator's HTTP API through the `api` command, so it needs no CORS and
 //! never sees a token.
@@ -17,9 +17,9 @@ use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
 use tauri::{AppHandle, Manager, State, WindowEvent, Wry};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
-use weft_worker::Sharing;
+use mito_worker::Sharing;
 
-use weft_runtime::{Runtime, Snapshot};
+use mito_runtime::{Runtime, Snapshot};
 
 type Shared = Arc<Runtime>;
 
@@ -30,7 +30,7 @@ fn err(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-/// Open a page of Weft's own repository (downloads, docs) in the browser.
+/// Open a page of Mitochondria's own repository (downloads, docs) in the browser.
 /// Nothing else: the window must not become a way to launch arbitrary URLs.
 const REPO: &str = "https://github.com/FirePheonix/agent-distib-compute";
 
@@ -46,7 +46,7 @@ fn allowed_url(url: &str) -> bool {
 #[tauri::command]
 fn open_url(url: String) -> Result<(), String> {
     if !allowed_url(&url) {
-        return Err("only links to Weft's repository can be opened".into());
+        return Err("only links to Mitochondria's repository can be opened".into());
     }
     #[cfg(windows)]
     let mut cmd = {
@@ -130,14 +130,14 @@ fn show_main(app: &AppHandle) {
 }
 
 fn build_tray(app: &AppHandle, rt: Shared) -> tauri::Result<()> {
-    let open = MenuItem::with_id(app, "open", "Open Weft", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open Mitochondria", true, None::<&str>)?;
     let pause = CheckMenuItem::with_id(app, "pause", "Pause sharing", true, false, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit Weft", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Mitochondria", true, None::<&str>)?;
     let menu = Menu::with_items(app, &[&open, &pause, &PredefinedMenuItem::separator(app)?, &quit])?;
     app.manage(TrayPause(pause.clone()));
 
-    let mut tray = TrayIconBuilder::with_id("weft")
-        .tooltip("Weft")
+    let mut tray = TrayIconBuilder::with_id("mito")
+        .tooltip("Mitochondria")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(move |app, event| match event.id().as_ref() {
@@ -228,7 +228,7 @@ fn main() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            // Closing the window keeps Weft sharing from the tray.
+            // Closing the window keeps Mitochondria sharing from the tray.
             if let WindowEvent::CloseRequested { api, .. } = event
                 && window.label() == "main"
             {
@@ -248,7 +248,7 @@ fn main() {
             autostart_set
         ])
         .run(tauri::generate_context!())
-        .expect("error while running Weft");
+        .expect("error while running Mitochondria");
 }
 
 #[cfg(test)]

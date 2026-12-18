@@ -21,16 +21,16 @@ import { createRemoteJWKSet, jwtVerify, SignJWT, type JWTPayload } from "jose";
 
 export type User = { sub: string; email: string; name: string; picture?: string };
 
-export const SESSION_COOKIE = "weft_session";
-export const OAUTH_COOKIE = "weft_oauth";
+export const SESSION_COOKIE = "mito_session";
+export const OAUTH_COOKIE = "mito_oauth";
 export const SESSION_DAYS = 30;
 export const APP_TOKEN_DAYS = 30;
 
-const ISSUER = "weft";
-const AUD_SESSION = "weft:web";
-const AUD_OAUTH = "weft:oauth";
-const AUD_CODE = "weft:desktop-code";
-const AUD_APP = "weft:app";
+const ISSUER = "mito";
+const AUD_SESSION = "mito:web";
+const AUD_OAUTH = "mito:oauth";
+const AUD_CODE = "mito:desktop-code";
+const AUD_APP = "mito:app";
 
 const GOOGLE_AUTH = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN = "https://oauth2.googleapis.com/token";

@@ -38,11 +38,11 @@ export function createTray(show: () => void, quitWindow: () => void): boolean {
   } catch {
     return false;
   }
-  tray.setToolTip('Weft');
+  tray.setToolTip('Mitochondria');
   const render = (isPaused: boolean | null) => {
     tray?.setContextMenu(
       Menu.buildFromTemplate([
-        { label: 'Open Weft', click: show },
+        { label: 'Open Mitochondria', click: show },
         {
           label: 'Pause sharing',
           type: 'checkbox',
@@ -53,7 +53,7 @@ export function createTray(show: () => void, quitWindow: () => void): boolean {
           },
         },
         { type: 'separator' },
-        { label: 'Quit window (Weft keeps running)', click: quitWindow },
+        { label: 'Quit window (Mitochondria keeps running)', click: quitWindow },
       ]),
     );
   };

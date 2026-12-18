@@ -6,7 +6,7 @@ import { hostname } from 'node:os';
 import { join } from 'node:path';
 
 /**
- * Sign in to a Weft account through the system browser, the way Claude Code
+ * Sign in to a Mitochondria account through the system browser, the way Claude Code
  * and Cursor do it (docs/accounts-and-sign-in.md):
  *
  *   1. listen on 127.0.0.1:<random port>, one request only;
@@ -17,8 +17,8 @@ import { join } from 'node:path';
  *      the OS keychain (safeStorage). The token never appears in a URL.
  */
 
-/** Where the account site lives. Set WEFT_ACCOUNT_URL, or change this once the site has its domain. */
-export const ACCOUNT_URL = (process.env.WEFT_ACCOUNT_URL || 'http://localhost:3000').replace(/\/+$/, '');
+/** Where the account site lives. Set MITO_ACCOUNT_URL, or change this once the site has its domain. */
+export const ACCOUNT_URL = (process.env.MITO_ACCOUNT_URL || 'http://localhost:3000').replace(/\/+$/, '');
 
 export type AccountUser = { sub: string; email: string; name: string; picture?: string };
 type Stored = { token: string; user: AccountUser; expires_at: number; server: string };
@@ -101,7 +101,7 @@ export function accountSignIn(): Promise<AccountUser> {
         return;
       }
       if (url.searchParams.get('state') !== state || !url.searchParams.get('code')) {
-        res.writeHead(400, { 'content-type': 'text/html' }).end(page('Sign-in failed', 'This link did not come from the sign-in you started. Try again from Weft.'));
+        res.writeHead(400, { 'content-type': 'text/html' }).end(page('Sign-in failed', 'This link did not come from the sign-in you started. Try again from Mitochondria.'));
         finish(new Error('sign-in was not completed'));
         return;
       }
@@ -114,11 +114,11 @@ export function accountSignIn(): Promise<AccountUser> {
         if (!r.ok) throw new Error('the account server refused the sign-in');
         const out = (await r.json()) as { token: string; user: AccountUser; expires_at: number };
         save({ token: out.token, user: out.user, expires_at: out.expires_at, server: ACCOUNT_URL });
-        res.writeHead(200, { 'content-type': 'text/html' }).end(page('You are signed in', 'You can close this tab and go back to Weft.'));
+        res.writeHead(200, { 'content-type': 'text/html' }).end(page('You are signed in', 'You can close this tab and go back to Mitochondria.'));
         focusApp();
         finish(null, out.user);
       } catch (e) {
-        res.writeHead(502, { 'content-type': 'text/html' }).end(page('Sign-in failed', 'Weft could not reach the account server. Try again.'));
+        res.writeHead(502, { 'content-type': 'text/html' }).end(page('Sign-in failed', 'Mitochondria could not reach the account server. Try again.'));
         finish(e instanceof Error ? e : new Error(String(e)));
       }
     });

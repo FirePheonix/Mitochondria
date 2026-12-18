@@ -29,14 +29,14 @@ declare module "*.svg" {
   export default src;
 }
 
-interface WeftMemorySegment { label: string; mb: number; kind: string; over?: boolean }
-interface WeftMemoryBar {
-  segments(device: unknown, jobs: unknown[]): WeftMemorySegment[] & { over?: boolean };
-  renderMemoryBar(el: HTMLElement, segs: WeftMemorySegment[], opts?: { device?: unknown }): void;
+interface MitoMemorySegment { label: string; mb: number; kind: string; over?: boolean }
+interface MitoMemoryBar {
+  segments(device: unknown, jobs: unknown[]): MitoMemorySegment[] & { over?: boolean };
+  renderMemoryBar(el: HTMLElement, segs: MitoMemorySegment[], opts?: { device?: unknown }): void;
   jobLine(job: unknown): string;
   jobLabel(job: unknown): string;
-  summary(device: unknown, segs: WeftMemorySegment[]): string;
+  summary(device: unknown, segs: MitoMemorySegment[]): string;
   fmt(mb: number): string;
 }
 // eslint-disable-next-line no-var
-declare var WeftMemoryBar: WeftMemoryBar | undefined;
+declare var MitoMemoryBar: MitoMemoryBar | undefined;

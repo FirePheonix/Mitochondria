@@ -1,4 +1,4 @@
-// Weft Loom: every agent on every device, as it works.
+// Mitochondria Loom: every agent on every device, as it works.
 //
 //   import { mountLoom } from "./loom.js";
 //   const unmount = mountLoom(rootElement, io);
@@ -260,7 +260,7 @@ export function mountLoom(root, io) {
     if (!jobs.length) {
       treeEl.replaceChildren(h("div", { class: "lm-empty" },
         h("b", { text: S.err ? "Can't reach the coordinator" : "No agents yet" }),
-        h("span", { text: S.err ?? "Start one with `weft agent claude \"…\"` or New job, and it shows up here." })));
+        h("span", { text: S.err ?? "Start one with `mito agent claude \"…\"` or New job, and it shows up here." })));
       return;
     }
     const flat = flattenTree(buildTree(jobs));
@@ -448,7 +448,7 @@ export function mountLoom(root, io) {
 
   function updateTerminal(p, j) {
     const t = p.t;
-    const mount = j?.spec?.pty && (io.mountTerminal ?? globalThis.weftMountTerminal);
+    const mount = j?.spec?.pty && (io.mountTerminal ?? globalThis.mitoMountTerminal);
     if (mount) {
       if (p.mounted !== "pty") {
         p.killTerm?.();

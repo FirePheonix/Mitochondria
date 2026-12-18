@@ -1,4 +1,4 @@
-// One transport for every shell: Electron exposes window.weft.invoke, Tauri
+// One transport for every shell: Electron exposes window.mito.invoke, Tauri
 // exposes window.__TAURI__.core.invoke. A mock (for design work without a
 // backend) is used with ?mock in the URL or VITE_MOCK=1 at build time.
 
@@ -6,7 +6,7 @@ type Invoke = (cmd: string, args?: object) => Promise<unknown>;
 
 declare global {
   interface Window {
-    weft?: { invoke: Invoke };
+    mito?: { invoke: Invoke };
     __TAURI__?: { core: { invoke: Invoke } };
   }
 }
@@ -27,9 +27,9 @@ export const invoke = async <T = unknown>(cmd: string, args?: object): Promise<T
     mockInvoke ??= import("./mock").then((m) => m.mockInvoke);
     return (await (await mockInvoke)(cmd, args)) as T;
   }
-  if (window.weft) return (await window.weft.invoke(cmd, args)) as T;
+  if (window.mito) return (await window.mito.invoke(cmd, args)) as T;
   if (window.__TAURI__) return (await window.__TAURI__.core.invoke(cmd, args)) as T;
-  throw new Error("Weft is not available here. Open this page in the Weft app.");
+  throw new Error("Mitochondria is not available here. Open this page in the Mitochondria app.");
 };
 
 export const errorText = (e: unknown): string => {

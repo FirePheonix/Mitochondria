@@ -1,6 +1,6 @@
-appId: dev.weft.desktop
-productName: Weft
-copyright: Weft
+appId: dev.mito.desktop
+productName: Mitochondria
+copyright: Mitochondria
 directories:
   output: dist
   buildResources: ../src-tauri/icons
@@ -14,11 +14,11 @@ asar: true
 extraResources:
   - from: ../../target/release
     to: .
-    filter: [weftd, weftd.exe, weft, weft.exe]
+    filter: [mitod, mitod.exe, mito, mito.exe]
   - from: ../src-tauri/icons/32x32.png
     to: icon.png
 # Stable names for the release page and the website's download links.
-artifactName: Weft-${version}-${os}-${arch}.${ext}
+artifactName: Mitochondria-${version}-${os}-${arch}.${ext}
 win:
   icon: ../src-tauri/icons/icon.ico
   target: [nsis]
@@ -34,5 +34,5 @@ mac:
 linux:
   icon: ../src-tauri/icons
   category: Development
-  maintainer: Weft contributors
+  maintainer: Mitochondria contributors
   target: [AppImage, deb]

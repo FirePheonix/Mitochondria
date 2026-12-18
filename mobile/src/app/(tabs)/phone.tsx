@@ -2,16 +2,16 @@ import * as SecureStore from "expo-secure-store";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
-import { WeftWorker, type BoxState, type WorkerStatus } from "../../../modules/weft-worker";
+import { MitoWorker, type BoxState, type WorkerStatus } from "../../../modules/mito-worker";
 import { useStore } from "../../store";
 import { dur, gb, mono, useTheme } from "../../theme";
 import { StorageCard } from "../../storage-card";
 import { Button, Dot, KV, MemoryBar } from "../../ui";
 
-const SETTINGS = "weft-share-settings";
+const SETTINGS = "mito-share-settings";
 const BATTERY_STEPS = [20, 30, 50] as const;
 
-// Memory Weft may use on this phone, in MB; 0 is no limit.
+// Memory Mitochondria may use on this phone, in MB; 0 is no limit.
 const MEM_STEPS: [string, number][] = [["512 MB", 512], ["1 GB", 1024], ["2 GB", 2048], ["3 GB", 3072], ["No limit", 0]];
 
 /** shareMemMb: undefined until the owner picks one here (then the worker keeps what it saved). */
@@ -21,13 +21,13 @@ export default function ThisPhone() {
   const t = useTheme();
   const { session, devices, jobs, signOut } = useStore();
   const [settings, setSettings] = useState<Settings>({ minBattery: 30, onlyCharging: false, remoteShare: true });
-  const [enabled, setEnabled] = useState(() => WeftWorker?.isEnabled() ?? false);
-  const [status, setStatus] = useState<WorkerStatus | null>(() => WeftWorker?.status() ?? null);
+  const [enabled, setEnabled] = useState(() => MitoWorker?.isEnabled() ?? false);
+  const [status, setStatus] = useState<WorkerStatus | null>(() => MitoWorker?.status() ?? null);
   const [checks, setChecks] = useState({ notifications: true, battery: true });
   const [showLog, setShowLog] = useState(false);
   const [log, setLog] = useState<string[]>([]);
   const [now, setNow] = useState(() => Date.now());
-  const [box, setBox] = useState<BoxState | null>(() => WeftWorker?.boxState() ?? null);
+  const [box, setBox] = useState<BoxState | null>(() => MitoWorker?.boxState() ?? null);
   const [boxMb, setBoxMb] = useState<number | null>(null);
 
   useEffect(() => {
@@ -46,13 +46,13 @@ export default function ThisPhone() {
   }, []);
 
   const poll = useCallback(() => {
-    if (!WeftWorker) return;
+    if (!MitoWorker) return;
     setNow(Date.now());
-    setEnabled(WeftWorker.isEnabled());
-    setStatus(WeftWorker.status());
-    setBox(WeftWorker.boxState());
-    setChecks({ notifications: WeftWorker.notificationsAllowed(), battery: WeftWorker.batteryUnrestricted() });
-    if (showLog) setLog(WeftWorker.logs().slice(-80));
+    setEnabled(MitoWorker.isEnabled());
+    setStatus(MitoWorker.status());
+    setBox(MitoWorker.boxState());
+    setChecks({ notifications: MitoWorker.notificationsAllowed(), battery: MitoWorker.batteryUnrestricted() });
+    if (showLog) setLog(MitoWorker.logs().slice(-80));
   }, [showLog]);
 
   // Only poll the native module while this tab is on screen.
@@ -68,22 +68,22 @@ export default function ThisPhone() {
   useEffect(() => {
     if (!boxInstalled) return;
     let live = true;
-    WeftWorker?.boxSizeMb().then((mb) => live && setBoxMb(mb)).catch(() => {});
+    MitoWorker?.boxSizeMb().then((mb) => live && setBoxMb(mb)).catch(() => {});
     return () => { live = false; };
   }, [boxInstalled]);
 
-  const name = WeftWorker?.deviceName() ?? "This phone";
+  const name = MitoWorker?.deviceName() ?? "This phone";
   const start = (s: Settings) => {
-    if (!WeftWorker || !session?.workerToken) return;
-    WeftWorker.start(session.url, session.workerToken, name, s.minBattery, s.onlyCharging, s.shareMemMb ?? -1, s.remoteShare);
+    if (!MitoWorker || !session?.workerToken) return;
+    MitoWorker.start(session.url, session.workerToken, name, s.minBattery, s.onlyCharging, s.shareMemMb ?? -1, s.remoteShare);
   };
   const toggle = (on: boolean) => {
-    if (!WeftWorker) return;
+    if (!MitoWorker) return;
     if (on) {
-      if (!WeftWorker.notificationsAllowed()) WeftWorker.requestNotifications();
+      if (!MitoWorker.notificationsAllowed()) MitoWorker.requestNotifications();
       start(settings);
     } else {
-      WeftWorker.stop();
+      MitoWorker.stop();
     }
     setEnabled(on);
     setTimeout(poll, 300);
@@ -102,16 +102,16 @@ export default function ThisPhone() {
   const card = { backgroundColor: t.panel, borderColor: t.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, padding: 16 } as const;
   const label = { color: t.muted, fontSize: 12, fontWeight: "600" as const, marginBottom: 8 };
 
-  if (!WeftWorker || !WeftWorker.isSupported()) {
+  if (!MitoWorker || !MitoWorker.isSupported()) {
     return (
-      <Centered title="Sharing isn't available in this build" text="This copy of the app has no worker inside it. Install the APK from the latest Weft release to share this phone." />
+      <Centered title="Sharing isn't available in this build" text="This copy of the app has no worker inside it. Install the APK from the latest Mitochondria release to share this phone." />
     );
   }
   if (!session?.workerToken) {
     return (
       <Centered
         title="Pair again to share this phone"
-        text="This phone joined with a controller-only code, so it can run and watch jobs but not take any. On your computer, open Add a device, choose “Weft app (laptop or phone)”, and pair with that code."
+        text="This phone joined with a controller-only code, so it can run and watch jobs but not take any. On your computer, open Add a device, choose “Mitochondria app (laptop or phone)”, and pair with that code."
         action={<Button title="Pair again" kind="primary" onPress={async () => { await signOut(); router.replace("/pair"); }} />}
       />
     );
@@ -177,9 +177,9 @@ export default function ThisPhone() {
       </View>
 
       <View style={card}>
-        <Text style={label}>Memory for Weft</Text>
+        <Text style={label}>Memory for Mitochondria</Text>
         <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19, marginBottom: 10 }}>
-          Most memory Weft&apos;s jobs may use together. Lowering it never stops a job that is already running.
+          Most memory Mitochondria&apos;s jobs may use together. Lowering it never stops a job that is already running.
         </Text>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           {MEM_STEPS.map(([title, mb]) => (
@@ -210,10 +210,10 @@ export default function ThisPhone() {
         <View style={[card, { gap: 12 }]}>
           <Text style={[label, { marginBottom: 0 }]}>Keep it running</Text>
           {!checks.battery ? (
-            <Fix text="Android may pause Weft to save battery. Let it run in the background." action="Allow" onPress={() => WeftWorker?.requestBatteryUnrestricted()} />
+            <Fix text="Android may pause Mitochondria to save battery. Let it run in the background." action="Allow" onPress={() => MitoWorker?.requestBatteryUnrestricted()} />
           ) : null}
           {!checks.notifications ? (
-            <Fix text="Allow notifications so you can see when this phone is sharing." action="Allow" onPress={() => WeftWorker?.requestNotifications()} />
+            <Fix text="Allow notifications so you can see when this phone is sharing." action="Allow" onPress={() => MitoWorker?.requestNotifications()} />
           ) : null}
         </View>
       ) : null}
@@ -236,7 +236,7 @@ export default function ThisPhone() {
                   ? `Downloading ${Math.round(box.bytesDone / 1048576)}${box.bytesTotal ? ` of ${Math.round(box.bytesTotal / 1048576)}` : ""} MB`
                   : box.phase === "verifying" ? "Checking the download" : `Unpacking · ${box.files} files`}
               </Text>
-              <Button title="Cancel" onPress={() => WeftWorker?.boxCancel()} />
+              <Button title="Cancel" onPress={() => MitoWorker?.boxCancel()} />
             </View>
           ) : box.phase === "removing" ? (
             <Text style={{ color: t.text, marginTop: 12 }}>Removing…</Text>
@@ -244,9 +244,9 @@ export default function ThisPhone() {
             <View style={{ marginTop: 12, gap: 8 }}>
               {box.error ? <Text style={{ color: t.red, fontSize: 13 }}>{box.error}</Text> : null}
               {box.installed ? (
-                <Button kind="danger" title="Remove the Linux box" onPress={() => { WeftWorker?.boxRemove(); setBoxMb(null); }} />
+                <Button kind="danger" title="Remove the Linux box" onPress={() => { MitoWorker?.boxRemove(); setBoxMb(null); }} />
               ) : (
-                <Button kind="primary" title={box.error ? "Try again" : "Install the Linux box"} onPress={() => WeftWorker?.boxInstall()} />
+                <Button kind="primary" title={box.error ? "Try again" : "Install the Linux box"} onPress={() => MitoWorker?.boxInstall()} />
               )}
             </View>
           )}
@@ -256,7 +256,7 @@ export default function ThisPhone() {
       <StorageCard card={card} label={label} />
 
       <View style={card}>
-        <Pressable onPress={() => { setShowLog(!showLog); if (!showLog) setLog(WeftWorker?.logs().slice(-80) ?? []); }}>
+        <Pressable onPress={() => { setShowLog(!showLog); if (!showLog) setLog(MitoWorker?.logs().slice(-80) ?? []); }}>
           <Text style={{ color: t.accent, fontWeight: "600" }}>{showLog ? "Hide worker log" : "Show worker log"}</Text>
         </Pressable>
         {showLog ? (

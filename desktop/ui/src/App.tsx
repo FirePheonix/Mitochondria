@@ -30,7 +30,7 @@ export function App() {
 
 function Root() {
   const { ready, app } = useStore();
-  if (!ready || !app) return <div className="flex h-full items-center justify-center text-faint">Starting Weft</div>;
+  if (!ready || !app) return <div className="flex h-full items-center justify-center text-faint">Starting Mitochondria</div>;
   if (!app.mode) return <Onboarding />;
   return <Shell />;
 }

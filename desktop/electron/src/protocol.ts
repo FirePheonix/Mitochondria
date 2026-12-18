@@ -9,7 +9,7 @@ export const CSP =
   "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 export const SCHEME = 'app';
-export const HOST = 'weft';
+export const HOST = 'mito';
 export const ENTRY = `${SCHEME}://${HOST}/`;
 
 /** Must run before `app.whenReady()`. */

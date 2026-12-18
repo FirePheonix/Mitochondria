@@ -23,7 +23,7 @@ const TABS = [
     label: "Terminals",
     Icon: Terminal,
     title: "A real terminal for any agent.",
-    body: "Run Codex, Claude or any interactive tool in a real PTY. Watch it, type into it and resize it from any device, or attach from your shell with weft attach.",
+    body: "Run Codex, Claude or any interactive tool in a real PTY. Watch it, type into it and resize it from any device, or attach from your shell with mito attach.",
   },
   {
     key: "mem",

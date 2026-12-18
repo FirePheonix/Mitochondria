@@ -1,7 +1,7 @@
 import { Arrow } from "./icons";
 
-/* Agents Mitochondria runs. "built in" ones Mitochondria knows by name (weft agent claude …,
-   sessions and summaries); any other CLI runs as a command (weft run). Marks
+/* Agents Mitochondria runs. "built in" ones Mitochondria knows by name (mito agent claude …,
+   sessions and summaries); any other CLI runs as a command (mito run). Marks
    from @lobehub/icons-static-svg (MIT); single-colour ones are drawn as a
    mask so they follow the theme. */
 
@@ -17,7 +17,7 @@ const AGENTS: Agent[] = [
   { name: "Cursor CLI", by: "Anysphere", line: "cursor-agent, away from your editor's RAM", kind: "any cli", logo: "cursor", mono: true },
 ];
 
-const TAG: Record<Kind, string> = { "built in": "built in", "any cli": "weft run", soon: "soon" };
+const TAG: Record<Kind, string> = { "built in": "built in", "any cli": "mito run", soon: "soon" };
 
 function Logo({ a }: { a: Agent }) {
   const url = `/agents/${a.logo}.svg`;
@@ -42,13 +42,13 @@ function Card({ a }: { a: Agent }) {
 }
 
 const LINES: [string, string][] = [
-  ["cmd", 'weft agent claude "Fix the flaky login test"'],
+  ["cmd", 'mito agent claude "Fix the flaky login test"'],
   ["out", "placed on desktop · 20.6 GB free after placing"],
-  ["cmd", 'weft agent codex -d macbook "Write the release notes"'],
+  ["cmd", 'mito agent codex -d macbook "Write the release notes"'],
   ["out", "placed on macbook · streaming"],
-  ["cmd", 'weft agent gemini -d pixel-8 --linux-box "Triage new issues"'],
+  ["cmd", 'mito agent gemini -d pixel-8 --linux-box "Triage new issues"'],
   ["out", "placed on pixel-8 · in its Linux box"],
-  ["cmd", "weft run --pty -d desktop -- cursor-agent"],
+  ["cmd", "mito run --pty -d desktop -- cursor-agent"],
   ["out", "terminal open on desktop · type to talk to it"],
 ];
 

@@ -7,7 +7,7 @@ import "./styles.css";
 
 // Electron hides the native title bar: leave room for the window controls
 // (right on Windows and Linux, traffic lights on the left on macOS).
-if (window.weft) {
+if (window.mito) {
   const mac = /Mac/i.test(navigator.userAgent);
   const root = document.documentElement;
   root.dataset.platform = mac ? "mac" : "other";

@@ -6,7 +6,7 @@ const { segments, jobLine, summary } = createRequire(import.meta.url)("./memory-
 
 const device = (over = {}) => ({
   info: { platform: "android", reserve_mb: 1000 },
-  resources: { mem_total_mb: 7300, mem_available_mb: 3000, weft_mem_mb: 38, share: {}, ...over },
+  resources: { mem_total_mb: 7300, mem_available_mb: 3000, mito_mem_mb: 38, share: {}, ...over },
 });
 const job = (id, mem, extra = {}) => ({ id, spec: { kind: { type: "agent", agent: "claude" }, resources: { mem_mb: 600 }, limits: {}, ...extra.spec }, mem_now_mb: mem, ...extra });
 
@@ -19,7 +19,7 @@ test("segments add up to total memory", () => {
   }
   const s = segments(device(), jobs);
   assert.deepEqual(s.filter((x) => x.kind === "job").map((x) => x.label), ["proto README", "claude"]);
-  assert.equal(s.find((x) => x.kind === "weft").mb, 38);
+  assert.equal(s.find((x) => x.kind === "mito").mb, 38);
   assert.equal(s.find((x) => x.kind === "reserve").label, "kept for phone");
   assert.equal(s.over, false);
 });
@@ -38,7 +38,7 @@ test("job line shows now, peak and limit", () => {
 });
 
 test("odd reports never overflow or go negative", () => {
-  const s = segments({ info: {}, resources: { mem_total_mb: 1000, mem_available_mb: 5000, weft_mem_mb: 4000 } }, [job("j", 9000)]);
+  const s = segments({ info: {}, resources: { mem_total_mb: 1000, mem_available_mb: 5000, mito_mem_mb: 4000 } }, [job("j", 9000)]);
   assert.ok(s.reduce((a, x) => a + x.mb, 0) <= 1000.001);
   assert.ok(s.every((x) => x.mb >= 0));
   assert.deepEqual(segments({}, []).map((x) => x.mb), [0, 0, 0, 0]);

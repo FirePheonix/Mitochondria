@@ -5,17 +5,17 @@ each one landed, for anyone tracing a behaviour back to the audit.
 
 ## CLI and MCP
 
-- `weft logs` and `weft logs -f` read every page of output, fill gaps left by
+- `mito logs` and `mito logs -f` read every page of output, fill gaps left by
   `lagged` events from the stored log, and reopen a dropped event stream with
   backoff (`client.rs`: `logs_from`, `follow`).
-- Ctrl-C in `weft run` and `weft agent` cancels the remote job.
+- Ctrl-C in `mito run` and `mito agent` cancels the remote job.
 - MCP: each request runs in its own task; `notifications/cancelled` aborts the
   request, and cancels a job it submitted but never reported; waits are capped
   at an hour; invalid UTF-8 is read lossily; batches and non-objects get
   -32600.
 - Addresses: `https://host` keeps port 443, the scheme is case-insensitive,
   bare IPv6 is bracketed (`normalize_url`).
-- `weft pair` with a worker code refuses instead of overwriting the saved
+- `mito pair` with a worker code refuses instead of overwriting the saved
   login.
 - Ids, names and query values are percent-encoded (`enc`).
 

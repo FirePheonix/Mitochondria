@@ -1,10 +1,10 @@
-# Boot a local Weft network on one Windows machine: a coordinator plus
+# Boot a local Mitochondria network on one Windows machine: a coordinator plus
 # simulated devices (a workstation, a laptop, two Android phones) and the
 # real machine. Stop with scripts\local-cluster.ps1 -Stop.
 param(
     [int]$Port = 7070,
-    [string]$Token = $(if ($env:WEFT_TOKEN) { $env:WEFT_TOKEN } else { "local-dev-token-change-me" }),
-    [string]$State = ".weft/local",
+    [string]$Token = $(if ($env:MITO_TOKEN) { $env:MITO_TOKEN } else { "local-dev-token-change-me" }),
+    [string]$State = ".mito/local",
     [switch]$Release,
     [switch]$Stop
 )
@@ -34,12 +34,12 @@ function Start-Bg($exe, $argList, $log) {
     return $p.Id
 }
 
-$pids += Start-Bg "$bin/weft-coordinator.exe" @("--listen", "0.0.0.0:$Port", "--data-dir", "$State/coordinator", "--token", $Token, "--orphan-grace-secs", "15") "$State/logs/coordinator"
+$pids += Start-Bg "$bin/mito-coordinator.exe" @("--listen", "0.0.0.0:$Port", "--data-dir", "$State/coordinator", "--token", $Token, "--orphan-grace-secs", "15") "$State/logs/coordinator"
 Start-Sleep -Seconds 1
 
 function Start-Worker($name, $extra) {
     $a = @("--coordinator", "127.0.0.1:$Port", "--token", $Token, "--name", $name, "--data-dir", "$State/workers/$name") + $extra
-    return Start-Bg "$bin/weft-worker.exe" $a "$State/logs/$name"
+    return Start-Bg "$bin/mito-worker.exe" $a "$State/logs/$name"
 }
 
 $pids += Start-Worker $env:COMPUTERNAME.ToLower() @()
@@ -51,10 +51,10 @@ $pids | Set-Content $pidFile
 
 @"
 
-  Weft local network is up.
+  Mitochondria local network is up.
   Dashboard  http://localhost:$Port/#token=$Token
-  CLI        cargo run -q -p weft -- login --url localhost:$Port --token $Token
-             cargo run -q -p weft -- status
+  CLI        cargo run -q -p mito -- login --url localhost:$Port --token $Token
+             cargo run -q -p mito -- status
   Logs       $State/logs/
   Stop       scripts\local-cluster.ps1 -Stop
 

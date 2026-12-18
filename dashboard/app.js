@@ -1,4 +1,4 @@
-// Weft dashboard: devices, jobs, live output. No build step, no framework;
+// Mitochondria dashboard: devices, jobs, live output. No build step, no framework;
 // served by the coordinator. Talks to /api/* with the bearer token and keeps
 // itself current from the /api/events WebSocket.
 
@@ -7,7 +7,7 @@ const $ = (s, r = document) => r.querySelector(s);
 // Theme before first render: saved choice, else the system's. (Lives here, not
 // inline in index.html, so the page can run under script-src 'self'.)
 (function () {
-  const t = localStorage.getItem("weft-theme");
+  const t = localStorage.getItem("mito-theme");
   const dark = t === "dark" || (t !== "light" && matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.dataset.theme = dark ? "dark" : "light";
 })();
@@ -275,7 +275,7 @@ function renderJobs() {
     .filter((j) => matches(`${jobTitle(j)} ${jobBadge(j)} ${deviceName(j.device_id)} ${j.state} ${j.id}`));
   if (!S.jobs.size) {
     return `<div class="empty"><div><div class="ic-big">${icon("terminal")}</div><h3>No jobs yet</h3>
-      <p>Run a command or a coding agent and Weft places it on the device with the most room.</p>
+      <p>Run a command or a coding agent and Mitochondria places it on the device with the most room.</p>
       <button class="btn primary small" data-action="new">${icon("plus")} New job</button></div></div>`;
   }
   const groups = [
@@ -316,7 +316,7 @@ function jobRow(j) {
 }
 
 // ---------- memory: where it goes, and who may change it ----------
-const MB = window.WeftMemoryBar;
+const MB = window.MitoMemoryBar;
 function memorySection(d) {
   if (!MB || !d.online) return "";
   const jobs = d.running_jobs.map((id) => S.jobs.get(id)).filter(Boolean);
@@ -329,7 +329,7 @@ function memorySection(d) {
   const v = cur ?? max;
   const slider = d.info.remote_share === false
     ? `<div class="mb-note">This device doesn't allow changes from other devices.</div>`
-    : `<div class="d-label" style="margin-top:14px"><span>Memory for Weft</span><span id="mb-val">${cur == null ? "No limit" : gb(cur)} of ${gb(max)}</span></div>
+    : `<div class="d-label" style="margin-top:14px"><span>Memory for Mitochondria</span><span id="mb-val">${cur == null ? "No limit" : gb(cur)} of ${gb(max)}</span></div>
        <input type="range" id="mb-slider" data-remote-mem="${esc(d.info.device_id)}" min="512" max="${max}" step="256" value="${v}" style="width:100%">
        <div class="mb-note">Running work is never stopped by lowering this; new work waits.</div>`;
   return `<div class="d-sec"><div class="d-label"><span>Where memory goes</span><span></span></div>
@@ -466,10 +466,10 @@ function changesSection(j) {
     const e = S.changes.get(j.id);
     if (!e) { loadChanges(j.id); body = `<span class="sys">Loading…</span>`; }
     else if (e.error) body = `<span class="err">${esc(e.error)}</span>`;
-    else if (c.too_large || e.base64) body = esc(e.stat) + `<span class="sys">${c.too_large ? "The patch was too large to keep." : "Binary patch: use weft diff."}</span>`;
+    else if (c.too_large || e.base64) body = esc(e.stat) + `<span class="sys">${c.too_large ? "The patch was too large to keep." : "Binary patch: use mito diff."}</span>`;
     else body = diffHtml(e.patch);
   }
-  const apply = c.files && !c.too_large ? `<div class="d-label" style="margin-top:8px"><span class="mono">weft apply ${esc(j.id)}</span></div>` : "";
+  const apply = c.files && !c.too_large ? `<div class="d-label" style="margin-top:8px"><span class="mono">mito apply ${esc(j.id)}</span></div>` : "";
   return `<div class="d-sec"><div class="d-label"><span>Changes</span><span>${esc(changeSummary(c))}</span></div><pre class="term diff">${body}</pre>${apply}</div>`;
 }
 
@@ -480,7 +480,7 @@ function diffHtml(patch) {
       : l.startsWith("@@") ? "hunk" : l.startsWith("+") ? "add" : l.startsWith("-") ? "del" : "";
     return cls ? `<span class="${cls}">${esc(l)}</span>` : esc(l);
   });
-  return shown.join("\n") + (lines.length > 3000 ? `\n<span class="sys">… ${lines.length - 3000} more lines (weft diff)</span>` : "");
+  return shown.join("\n") + (lines.length > 3000 ? `\n<span class="sys">… ${lines.length - 3000} more lines (mito diff)</span>` : "");
 }
 
 async function loadChanges(id) {
@@ -611,7 +611,7 @@ function newJobDialog(deviceId) {
   const agents = [...new Set(online.flatMap((d) => d.info.agents.map((a) => a.kind)))].sort();
   let mode = agents.length ? "agent" : "shell";
   const draw = () => {
-    openDialog(`<h2>New job</h2><p class="lede">Weft places it on the device with the most free memory, unless you pick one.</p>
+    openDialog(`<h2>New job</h2><p class="lede">Mitochondria places it on the device with the most free memory, unless you pick one.</p>
       <div class="seg"><button data-mode="agent" class="${mode === "agent" ? "on" : ""}">Coding agent</button><button data-mode="shell" class="${mode === "shell" ? "on" : ""}">Command</button></div>
       <form id="job-form">
       ${mode === "agent" ? `
@@ -658,15 +658,15 @@ async function pairDialog(role = "worker") {
     const { code, expires_ms } = await api("/api/pair/code", { method: "POST", body: JSON.stringify({ role }) });
     const host = location.host;
     if (role === "client") {
-      openDialog(`<h2>Pair a phone or controller</h2><p class="lede">Enter this one-time code in the Weft phone app, or run <code>weft pair --url http://${esc(host)} ${esc(code)}</code>. It can submit and watch jobs but cannot add or manage devices. It works for ten minutes, until ${new Date(expires_ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</p>
+      openDialog(`<h2>Pair a phone or controller</h2><p class="lede">Enter this one-time code in the Mitochondria phone app, or run <code>mito pair --url http://${esc(host)} ${esc(code)}</code>. It can submit and watch jobs but cannot add or manage devices. It works for ten minutes, until ${new Date(expires_ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</p>
         <div class="code-big">${esc(code.slice(0, 3))} ${esc(code.slice(3))}</div>
         <div class="actions"><button class="btn" data-action="pair">Add a device instead</button><button class="btn primary" data-action="dismiss">Done</button></div>`);
       return;
     }
     openDialog(`<h2>Add a device</h2><p class="lede">Run a worker on the new device with this one-time code. It works for ten minutes, until ${new Date(expires_ms).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}.</p>
       <div class="code-big">${esc(code.slice(0, 3))} ${esc(code.slice(3))}</div>
-      <div class="field"><label>Laptop or desktop (Linux, macOS, Windows)</label><code class="codeline">weft-worker --coordinator ${esc(host)} --pair ${esc(code)}</code></div>
-      <div class="field"><label>Android phone, in Termux</label><code class="codeline">termux-wake-lock; ./weft-worker --coordinator ${esc(host)} --pair ${esc(code)} --min-battery 30</code></div>
+      <div class="field"><label>Laptop or desktop (Linux, macOS, Windows)</label><code class="codeline">mito-worker --coordinator ${esc(host)} --pair ${esc(code)}</code></div>
+      <div class="field"><label>Android phone, in Termux</label><code class="codeline">termux-wake-lock; ./mito-worker --coordinator ${esc(host)} --pair ${esc(code)} --min-battery 30</code></div>
       <p class="hint">Controlling jobs from a phone instead? <button class="ghost-btn" data-action="pair-client">Get a controller code</button></p>
       <p class="hint">On the same Wi-Fi you can leave out <code>--coordinator</code>: the worker finds this coordinator by itself. Across networks, use its Tailscale address.</p>
       <div class="actions"><button class="btn primary" data-action="dismiss">Done</button></div>`);
@@ -681,12 +681,12 @@ function loginView(msg) {
   $("#login").onsubmit = (e) => {
     e.preventDefault();
     const t = new FormData(e.target).get("token").trim();
-    if (t) { localStorage.setItem("weft-token", t); boot(); }
+    if (t) { localStorage.setItem("mito-token", t); boot(); }
   };
 }
 
 function logout(msg) {
-  localStorage.removeItem("weft-token");
+  localStorage.removeItem("mito-token");
   S.token = null;
   ws?.close();
   loginView(msg);
@@ -784,7 +784,7 @@ function paintTheme() { $("#theme-btn").innerHTML = icon(document.documentElemen
 $("#theme-btn").onclick = () => {
   const next = document.documentElement.dataset.theme === "dark" ? "light" : "dark";
   document.documentElement.dataset.theme = next;
-  localStorage.setItem("weft-theme", next);
+  localStorage.setItem("mito-theme", next);
   paintTheme();
 };
 paintTheme();
@@ -842,14 +842,14 @@ async function refresh() {
 async function boot() {
   const hash = new URLSearchParams(location.hash.slice(1));
   const fromHash = hash.get("token");
-  if (fromHash) localStorage.setItem("weft-token", fromHash);
+  if (fromHash) localStorage.setItem("mito-token", fromHash);
   const v = hash.get("view");
   if (v) { S.view = "jobs"; S.filter = v === "jobs" ? "all" : v; }
   if (hash.get("job")) { S.view = "jobs"; S.sel = { kind: "job", id: hash.get("job") }; }
   if (hash.get("device")) S.sel = { kind: "device", id: hash.get("device") };
   hash.delete("token");
   history.replaceState(null, "", hash.toString() ? "#" + hash : location.pathname);
-  S.token = localStorage.getItem("weft-token");
+  S.token = localStorage.getItem("mito-token");
   if (!S.token) return loginView();
   if (S.sel?.kind === "job") loadLogs(S.sel.id);
   try {

@@ -1,12 +1,12 @@
 # Ideas and user problems (December 2026)
 
 What people who run coding agents and jobs across their own machines complain
-about, and what Weft could do about each. Items already on
+about, and what Mitochondria could do about each. Items already on
 [roadmap.md](roadmap.md) are marked *(roadmap)*. Sources are at the end.
 
 ## What users struggle with
 
-| Problem people report | What Weft has today | Gap |
+| Problem people report | What Mitochondria has today | Gap |
 |---|---|---|
 | Two or three Claude Code sessions on a 16 GB laptop run it out of memory; CPU and I/O also bottleneck. | Worst-fit placement by memory across devices. | None for placement. CPU-heavy agents (builds, tests) could also ask for `cpu`. |
 | Parallel agents in one checkout overwrite each other's files; worktrees only move the conflict to merge time. | Every job gets a fresh clone. | **The agent's changes stay on the remote device.** Nothing brings the diff back, and the workspace is deleted after 24 h. |
@@ -20,16 +20,16 @@ about, and what Weft could do about each. Items already on
 ## Feature list
 
 ### 1. Bring the work back (highest value)
-- ~~**`weft diff <job>` and `weft apply <job>`**~~ (done): when a job ran in a git
+- ~~**`mito diff <job>` and `mito apply <job>`**~~ (done): when a job ran in a git
   workspace, the worker captures the change at the end (commits made since the
   clone, plus uncommitted and new files) as a patch. The coordinator stores it
   and the CLI prints or applies it locally. MCP returns a short stat so an
   orchestrating agent can decide what to merge.
-- **Push to a branch**: `--push-branch weft/<job>` pushes the agent's commit
+- **Push to a branch**: `--push-branch mito/<job>` pushes the agent's commit
   to the remote, ready for a pull request.
-- **Run from your local checkout**: `weft agent claude "…" --here` bundles the
+- **Run from your local checkout**: `mito agent claude "…" --here` bundles the
   current repo (including unpushed commits) instead of requiring a public URL.
-- **Download files**: `weft files <job> [path]` for build artifacts *(roadmap: result files)*.
+- **Download files**: `mito files <job> [path]` for build artifacts *(roadmap: result files)*.
 
 ### 2. Agents that run unattended safely
 - **Permission presets**: `--allow edits|all` mapped to each agent's flags
@@ -38,17 +38,17 @@ about, and what Weft could do about each. Items already on
 - ~~**"Changed nothing" warning**~~ (done): an agent job in a git workspace that exits 0
   with an empty diff is flagged, catching silent permission denials.
 - **Follow-up prompts in the same workspace** *(roadmap: agent sessions)*:
-  `weft agent --continue <job> "now add tests"`.
-- **Fan-out**: `weft agent claude "…" --repo … --times 3` runs the same task on
+  `mito agent --continue <job> "now add tests"`.
+- **Fan-out**: `mito agent claude "…" --repo … --times 3` runs the same task on
   three devices and shows the three diffs side by side, best-of-N style.
 
 ### 3. Reliability of the CLI and MCP server (bugs from the audit, all fixed)
-- `weft logs` and `weft logs -f` read only the first 1,000 chunks.
-- Ctrl-C in `weft run` leaves the remote job running.
-- A dropped event stream ends `weft run` with exit 2 instead of reconnecting.
-- MCP handles one request at a time, so a 120 s `weft_run` blocks `weft_cancel`.
+- `mito logs` and `mito logs -f` read only the first 1,000 chunks.
+- Ctrl-C in `mito run` leaves the remote job running.
+- A dropped event stream ends `mito run` with exit 2 instead of reconnecting.
+- MCP handles one request at a time, so a 120 s `mito_run` blocks `mito_cancel`.
 - Addresses: `https://host` gets `:7070`, IPv6 is not bracketed.
-- `weft pair` with a worker code overwrites the saved client login.
+- `mito pair` with a worker code overwrites the saved client login.
 - Ids go into URLs unencoded.
 
 ### 4. Placement and capacity

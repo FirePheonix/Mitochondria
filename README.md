@@ -1,8 +1,8 @@
-# Weft
+# Mitochondria
 
-Weft turns the devices you own (Linux and Windows desktops, MacBooks, Android phones) into one execution network for your coding agents and commands. Each device runs a small Rust worker. A coordinator places each job on the device with the most free memory, streams its output back, and moves it to another device if its machine disappears.
+Mitochondria turns the devices you own (Linux and Windows desktops, MacBooks, Android phones) into one execution network for your coding agents and commands. Each device runs a small Rust worker. A coordinator places each job on the device with the most free memory, streams its output back, and moves it to another device if its machine disappears.
 
-It does **not** pool RAM across machines; no system can make 16 GB here and 8 GB there into one 24 GB address space. Every job is an independent process on exactly one device. What Weft does is spread those processes so that no single machine gets squeezed while others sit idle. Five Claude Code sessions on one laptop would swap; spread across the laptop, the desktop and a phone, each gets real memory.
+It does **not** pool RAM across machines; no system can make 16 GB here and 8 GB there into one 24 GB address space. Every job is an independent process on exactly one device. What Mitochondria does is spread those processes so that no single machine gets squeezed while others sit idle. Five Claude Code sessions on one laptop would swap; spread across the laptop, the desktop and a phone, each gets real memory.
 
 ```
                 ┌──────────────── coordinator (Rust · Tokio · axum · SQLite) ────────────────┐
@@ -17,10 +17,10 @@ It does **not** pool RAM across machines; no system can make 16 GB here and 8 GB
 
 | Crate / dir | What it is |
 |---|---|
-| `crates/weft-proto` | The shared protocol: device info, telemetry, job specs, worker/coordinator messages, agent table |
-| `crates/weft-coordinator` | Registry, scheduler, job lifecycle, SQLite store, HTTP API, event stream, worker endpoint, LAN beacon, dashboard |
-| `crates/weft-worker` | The per-device agent: telemetry, platform backends, executor, reconnecting session, `stress` workload |
-| `crates/weft-cli` | `weft`: run jobs, spawn agents, follow logs, and `weft mcp` (MCP server for agents) |
+| `crates/mito-proto` | The shared protocol: device info, telemetry, job specs, worker/coordinator messages, agent table |
+| `crates/mito-coordinator` | Registry, scheduler, job lifecycle, SQLite store, HTTP API, event stream, worker endpoint, LAN beacon, dashboard |
+| `crates/mito-worker` | The per-device agent: telemetry, platform backends, executor, reconnecting session, `stress` workload |
+| `crates/mito-cli` | `mito`: run jobs, spawn agents, follow logs, and `mito mcp` (MCP server for agents) |
 | `dashboard/` | Web dashboard served by the coordinator (no build step) |
 | `mobile/` | React Native / Expo app |
 | `packaging/` | systemd, launchd, Windows Scheduled Task, Termux installer |
@@ -32,11 +32,11 @@ Get the newest build from [Releases](https://github.com/FirePheonix/agent-distib
 
 | Device | File |
 |---|---|
-| Windows | Desktop app: `Weft-*-win-x64.exe` |
-| macOS (Apple Silicon) | Desktop app: `Weft-*-mac-arm64.dmg` |
-| Linux | Desktop app: `Weft-*-linux-x86_64.AppImage` or `.deb` |
-| Android | App: [`weft-android.apk`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-android.apk) · Termux: [`weft-android-arm64.tar.gz`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-android-arm64.tar.gz) |
-| Command line | [`weft-linux-x86_64.tar.gz`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-linux-x86_64.tar.gz), [`weft-windows-x86_64.zip`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-windows-x86_64.zip), [`weft-macos-arm64.tar.gz`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-macos-arm64.tar.gz) |
+| Windows | Desktop app: `Mitochondria-*-win-x64.exe` |
+| macOS (Apple Silicon) | Desktop app: `Mitochondria-*-mac-arm64.dmg` |
+| Linux | Desktop app: `Mitochondria-*-linux-x86_64.AppImage` or `.deb` |
+| Android | App: [`mito-android.apk`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/mito-android.apk) · Termux: [`mito-android-arm64.tar.gz`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/mito-android-arm64.tar.gz) |
+| Command line | [`mito-linux-x86_64.tar.gz`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/mito-linux-x86_64.tar.gz), [`mito-windows-x86_64.zip`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/mito-windows-x86_64.zip), [`mito-macos-arm64.tar.gz`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/mito-macos-arm64.tar.gz) |
 
 In the desktop app, one computer chooses **Start a network here** and the others choose **Join a network** with a code from **Add a device**. The installers aren't code-signed yet, so Windows SmartScreen and macOS Gatekeeper will warn the first time you open them.
 
@@ -46,16 +46,16 @@ To publish a release, push a tag: `git tag v0.2.0 && git push origin v0.2.0`. A 
 
 ```sh
 cargo build --release
-./target/release/weft-coordinator            # prints the dashboard URL, admin token and a pairing code
-./target/release/weft-worker --pair 123456   # on the same LAN it finds the coordinator by itself
+./target/release/mito-coordinator            # prints the dashboard URL, admin token and a pairing code
+./target/release/mito-worker --pair 123456   # on the same LAN it finds the coordinator by itself
 ```
 
 Or boot a whole simulated network: the real machine plus a 32 GB workstation, an 8 GB laptop, a Pixel and a low-battery phone, each a separate worker process with its own limits:
 
 ```sh
 scripts/local-cluster.sh                      # Windows: scripts\local-cluster.ps1
-cargo run -q -p weft -- login --url localhost:7070 --token local-dev-token-change-me
-cargo run -q -p weft -- status
+cargo run -q -p mito -- login --url localhost:7070 --token local-dev-token-change-me
+cargo run -q -p mito -- status
 ```
 
 ```
@@ -70,30 +70,30 @@ sim-old-phone    paused   android      4         3.0G/3.0G        1.5G     0 14%
 ...
 ```
 
-Open the dashboard at `http://localhost:7070/`, then paste the admin token, which `weft-coordinator --print-admin-token` prints. The coordinator no longer writes the token to its log.
+Open the dashboard at `http://localhost:7070/`, then paste the admin token, which `mito-coordinator --print-admin-token` prints. The coordinator no longer writes the token to its log.
 
 ## Running work
 
 ```sh
-weft run "cargo test --release"                       # shell command, placed automatically
-weft run --mem 4096 --timeout 1800 -- make -j8        # reserve 4 GB, kill after 30 min
-weft run --platform android "uname -a"                # only on a phone
-weft run --repo https://github.com/you/app.git --max-mem 2048 "npm ci && npm test"
+mito run "cargo test --release"                       # shell command, placed automatically
+mito run --mem 4096 --timeout 1800 -- make -j8        # reserve 4 GB, kill after 30 min
+mito run --platform android "uname -a"                # only on a phone
+mito run --repo https://github.com/you/app.git --max-mem 2048 "npm ci && npm test"
 
-weft agent claude "fix the flaky test in src/net.rs" --repo https://github.com/you/app.git
-weft agent codex "add a --json flag to the CLI" --device desktop --detach
-weft jobs
-weft logs <id> -f
-weft cancel <id>
-weft drain laptop          # finish running jobs, take no new ones
-weft pair-code             # code for a new device or the phone app
+mito agent claude "fix the flaky test in src/net.rs" --repo https://github.com/you/app.git
+mito agent codex "add a --json flag to the CLI" --device desktop --detach
+mito jobs
+mito logs <id> -f
+mito cancel <id>
+mito drain laptop          # finish running jobs, take no new ones
+mito pair-code             # code for a new device or the phone app
 ```
 
-Every job gets a fresh workspace directory (or a fresh clone of `--repo`), its own environment variables (`WEFT_JOB_ID`, `WEFT_WORKSPACE`), and runs as an independent process tree that is killed as a unit on cancel, timeout or memory limit.
+Every job gets a fresh workspace directory (or a fresh clone of `--repo`), its own environment variables (`MITO_JOB_ID`, `MITO_WORKSPACE`), and runs as an independent process tree that is killed as a unit on cancel, timeout or memory limit.
 
 ### Coding agents
 
-Workers detect `claude`, `codex`, `opencode`, `gemini` and `aider` on their PATH and advertise them. The scheduler only places an agent job on a device that has that agent. Each agent runs non-interactively with its own conventions (`claude -p`, `codex exec`, `opencode run`, and so on; see `crates/weft-proto/src/agents.rs`). Any other CLI works too: register it with `weft-worker --agent mytool=/path/to/mytool`.
+Workers detect `claude`, `codex`, `opencode`, `gemini` and `aider` on their PATH and advertise them. The scheduler only places an agent job on a device that has that agent. Each agent runs non-interactively with its own conventions (`claude -p`, `codex exec`, `opencode run`, and so on; see `crates/mito-proto/src/agents.rs`). Any other CLI works too: register it with `mito-worker --agent mytool=/path/to/mytool`.
 
 Agents use the device's own login and config. To keep a stray environment variable from overriding an agent's login, pass `--unset-env NAME`.
 
@@ -102,39 +102,39 @@ Agents use the device's own login and config. To keep a stray environment variab
 When a job runs in a cloned repository (`--repo`), the worker records what it changed: edits, new and deleted files, and anything the agent committed, as one patch against the commit it was cloned from. Files the repository's `.gitignore` excludes are left out. The job's log ends with a line like `changes: 3 files changed, +40 -7`.
 
 ```sh
-weft diff <id>            # the patch
-weft diff <id> --stat     # just the files
-weft apply <id>           # apply it to the repository you're in (3-way merge if it doesn't apply cleanly)
-weft apply <id> --check   # would it apply?
+mito diff <id>            # the patch
+mito diff <id> --stat     # just the files
+mito apply <id>           # apply it to the repository you're in (3-way merge if it doesn't apply cleanly)
+mito apply <id> --check   # would it apply?
 ```
 
-The dashboard shows the same diff on the job's page, and agents get it through the `weft_diff` MCP tool. An agent job that exits 0 having changed nothing gets a note in its log, because a headless agent denied permission to edit usually still reports success. The worker computes the diff with its own private git repository outside the workspace, so a job can't make git run commands on the host through its `.git/config`. Patches over 4 MB are summarised but not kept.
+The dashboard shows the same diff on the job's page, and agents get it through the `mito_diff` MCP tool. An agent job that exits 0 having changed nothing gets a note in its log, because a headless agent denied permission to edit usually still reports success. The worker computes the diff with its own private git repository outside the workspace, so a job can't make git run commands on the host through its `.git/config`. Patches over 4 MB are summarised but not kept.
 
 ### From inside an agent (MCP)
 
 ```sh
-claude mcp add weft -- weft mcp
+claude mcp add mito -- mito mcp
 ```
 
-This gives Claude Code (or any MCP client) these tools: `weft_devices` (free memory, battery and installed agents per device), `weft_run`, `weft_spawn_agent`, `weft_job`, `weft_jobs`, `weft_diff` (what a job changed) and `weft_cancel`, plus the scheduling tools below. An agent can then fan work out across your machines and collect the results.
+This gives Claude Code (or any MCP client) these tools: `mito_devices` (free memory, battery and installed agents per device), `mito_run`, `mito_spawn_agent`, `mito_job`, `mito_jobs`, `mito_diff` (what a job changed) and `mito_cancel`, plus the scheduling tools below. An agent can then fan work out across your machines and collect the results.
 
 ### Scheduled jobs
 
 The coordinator can start a job for you later, once or on a repeat. Schedules are stored in its database, so they survive restarts, and a restart never replays a backlog of missed runs.
 
 ```sh
-weft schedule add --cron "0 2 * * *" --device desktop -- cargo test     # nightly
-weft schedule agent --every 6h --device laptop --repo https://github.com/me/app claude "triage new issues"
-weft schedule add --in 20m -- ./check-deploy.sh                          # once, soon
-weft schedule add --at 2026-12-17T09:00 --tz Asia/Kolkata -- ./report.sh
-weft schedule list
-weft schedule pause|resume|run-now|rm <id>
-weft schedule runs <id>                                                  # started / skipped / missed
+mito schedule add --cron "0 2 * * *" --device desktop -- cargo test     # nightly
+mito schedule agent --every 6h --device laptop --repo https://github.com/me/app claude "triage new issues"
+mito schedule add --in 20m -- ./check-deploy.sh                          # once, soon
+mito schedule add --at 2026-12-17T09:00 --tz Asia/Kolkata -- ./report.sh
+mito schedule list
+mito schedule pause|resume|run-now|rm <id>
+mito schedule runs <id>                                                  # started / skipped / missed
 ```
 
 Useful flags: `--if-unavailable skip|wait|catch-up` (default `wait` up to `--wait-limit`, 1 hour for repeats), `--if-running skip|queue|allow` (default `skip`), `--only-when-charging`, `--min-battery 50`, `--jitter 300`. Cron uses the coordinator's time zone unless you pass `--tz`; a time that does not exist when clocks spring forward runs at the next valid minute, and one that happens twice runs once. Scheduled agent jobs get a 30 minute time limit unless you set `--timeout`.
 
-Agents can schedule too, through MCP: `weft_schedule`, `weft_schedules`, `weft_unschedule`, `weft_schedule_pause`, `weft_schedule_resume`. The coordinator limits them: 20 active schedules per token, repeats no faster than every 5 minutes, repeats expire after 30 days (resume renews), and a scheduled agent can nest schedules 3 deep. Clients manage their own schedules and see everyone's; admins manage all. API: `/api/schedules` (see `docs/scheduling.md`).
+Agents can schedule too, through MCP: `mito_schedule`, `mito_schedules`, `mito_unschedule`, `mito_schedule_pause`, `mito_schedule_resume`. The coordinator limits them: 20 active schedules per token, repeats no faster than every 5 minutes, repeats expire after 30 days (resume renews), and a scheduled agent can nest schedules 3 deep. Clients manage their own schedules and see everyone's; admins manage all. API: `/api/schedules` (see `docs/scheduling.md`).
 
 ## How placement works
 
@@ -158,26 +158,26 @@ The job goes to the device with the **most headroom left after placing it** (wor
 
 ## Adding devices
 
-**Same Wi-Fi.** The coordinator broadcasts a UDP beacon on port 47070, so `weft-worker --pair <code>` finds it with no address.
+**Same Wi-Fi.** The coordinator broadcasts a UDP beacon on port 47070, so `mito-worker --pair <code>` finds it with no address.
 
-**Different networks.** Install [Tailscale](https://tailscale.com) on each device and use the coordinator's Tailscale address: `weft-worker --coordinator 100.101.102.103:7070 --pair <code>`. WireGuard then encrypts all traffic between devices.
+**Different networks.** Install [Tailscale](https://tailscale.com) on each device and use the coordinator's Tailscale address: `mito-worker --coordinator 100.101.102.103:7070 --pair <code>`. WireGuard then encrypts all traffic between devices.
 
-**Android phone, app.** Install [`weft-android.apk`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-android.apk). In the desktop app choose **Add a device → Weft app (laptop or phone)**, enter the address and code in the phone app, then open **This phone** and turn on **Share this phone**. The worker runs inside the app as a foreground service ("Sharing this phone" notification) and stops taking new jobs below the battery level you pick.
+**Android phone, app.** Install [`mito-android.apk`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/mito-android.apk). In the desktop app choose **Add a device → Mitochondria app (laptop or phone)**, enter the address and code in the phone app, then open **This phone** and turn on **Share this phone**. The worker runs inside the app as a foreground service ("Sharing this phone" notification) and stops taking new jobs below the battery level you pick.
 
-**Linux box (phone app).** Under **This phone**, **Install the Linux box** downloads Ubuntu 24.04 (about 30 MB, checked against a pinned hash) and unpacks it inside the app, so jobs can use `apt`, `npm`, `python` and `git` on the phone with no Termux. Submit one with `weft run --linux-box "npm test"` (or `linux_box: true` through MCP); only phones with a box are considered. It runs through proot, so expect it to be slower than native. Remove it from the same card. See [docs/linux-box.md](docs/linux-box.md).
+**Linux box (phone app).** Under **This phone**, **Install the Linux box** downloads Ubuntu 24.04 (about 30 MB, checked against a pinned hash) and unpacks it inside the app, so jobs can use `apt`, `npm`, `python` and `git` on the phone with no Termux. Submit one with `mito run --linux-box "npm test"` (or `linux_box: true` through MCP); only phones with a box are considered. It runs through proot, so expect it to be slower than native. Remove it from the same card. See [docs/linux-box.md](docs/linux-box.md).
 
 **Android phone, Termux.** Install Termux (and optionally Termux:API and Termux:Boot) from F-Droid. In the desktop app, open **Add a device**, choose **Android phone**, and paste the command it shows into Termux. It looks like this:
 
 ```sh
-pkg install -y curl && curl -fsSL https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-android-arm64.tar.gz | tar xz \
-  && cd weft-android-arm64 && bash packaging/termux/install.sh --binary ./weft-worker --coordinator 192.168.1.20:7070 --pair 123456
+pkg install -y curl && curl -fsSL https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/mito-android-arm64.tar.gz | tar xz \
+  && cd mito-android-arm64 && bash packaging/termux/install.sh --binary ./mito-worker --coordinator 192.168.1.20:7070 --pair 123456
 ```
 
-Leave out `--binary ./weft-worker` to build the worker on the phone from a checkout of this repo instead.
+Leave out `--binary ./mito-worker` to build the worker on the phone from a checkout of this repo instead.
 
 The installer pairs the worker. It also starts the worker under `termux-wake-lock` and registers it with Termux:Boot. Termux holds a foreground-service notification while it runs, and the worker updates it ("Running 2 jobs"). The worker stops taking new work below `--min-battery` unless charging (the worker default is 20%; the Termux installer sets 30%); `--only-charging` is stricter. Phones reserve a third of their RAM for Android itself. Also set Termux's battery usage to *Unrestricted*, or Android may still kill it.
 
-**Background service.** Use `packaging/systemd/weft-worker.service` on Linux, `packaging/launchd/dev.weft.worker.plist` on macOS, and `packaging/windows/install-worker.ps1` on Windows.
+**Background service.** Use `packaging/systemd/mito-worker.service` on Linux, `packaging/launchd/dev.mito.worker.plist` on macOS, and `packaging/windows/install-worker.ps1` on Windows.
 
 ## Phone app
 
@@ -192,9 +192,9 @@ The app pairs with a 6-digit code and stores the token in the OS keystore. It sh
 The coordinator keeps an hour of 10-second (and a day of 1-minute) history per device, computes job statistics, serves Prometheus metrics and can send alerts to ntfy, Discord, Slack or any webhook.
 
 ```sh
-weft stats --window 24h          # success rate, p50/p95, failures
-weft history laptop              # CPU / memory sparklines
-weft alerts add-webhook https://ntfy.sh/my-topic --kind ntfy
+mito stats --window 24h          # success rate, p50/p95, failures
+mito history laptop              # CPU / memory sparklines
+mito alerts add-webhook https://ntfy.sh/my-topic --kind ntfy
 curl -H "Authorization: Bearer $TOKEN" http://coordinator:7070/api/metrics
 ```
 
@@ -212,7 +212,7 @@ See [docs/monitoring.md](docs/monitoring.md).
 
 ```sh
 cargo test --workspace          # 36 tests: unit, a real multi-worker cluster, and the HTTP API
-cargo test -p weft-worker --test cluster -- --ignored   # also runs the real Claude Code CLI as a job
+cargo test -p mito-worker --test cluster -- --ignored   # also runs the real Claude Code CLI as a job
 cd mobile && npx tsc --noEmit
 ```
 

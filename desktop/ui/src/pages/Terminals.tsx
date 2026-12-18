@@ -103,7 +103,7 @@ function Launcher({ onDone, footer }: { onDone?: () => void; footer?: (start: Re
           <Input value={path} onChange={(e) => setPath(e.target.value)} placeholder={dv?.info.platform === "windows" ? "D:\\projects\\app" : "~/projects/app"} spellCheck={false} />
         </Field>
       </div>
-      {missing && <p className="text-xs text-warn">{agentName(p.agent!)} was not found on {dv!.info.name}. Weft will try "{p.agent}" from its PATH.</p>}
+      {missing && <p className="text-xs text-warn">{agentName(p.agent!)} was not found on {dv!.info.name}. Mitochondria will try "{p.agent}" from its PATH.</p>}
       {footer ? footer(startBtn) : <div className="flex justify-end">{startBtn}</div>}
     </div>
   );
@@ -178,25 +178,25 @@ function Waiting({ job, dv }: { job: Job; dv: Device | undefined }) {
   const reserve = dv?.info.reserve_mb ?? 0;
   const why = job.pending_reason
     || r?.not_accepting_reason
-    || (r && reserve && r.mem_available_mb - (job.spec.resources?.mem_mb ?? 0) < reserve ? `${dv!.info.name} has ${gb(r.mem_available_mb)} free and Weft keeps ${gb(reserve)} free there` : null)
+    || (r && reserve && r.mem_available_mb - (job.spec.resources?.mem_mb ?? 0) < reserve ? `${dv!.info.name} has ${gb(r.mem_available_mb)} free and Mitochondria keeps ${gb(reserve)} free there` : null)
     || (dv && !dv.online ? `${dv.info.name} is offline` : "finding a device with room");
   return (
     <div className="flex h-full flex-col justify-center gap-1.5 px-6 font-mono text-[13px] text-[#a3a29b]">
       <div><span className="text-[#e0ae42]">●</span> Waiting to start{dv ? ` on ${dv.info.name}` : ""}</div>
       <div className="text-[#6d6c67]">  ⎿  {why}</div>
-      <div className="mt-3 font-sans text-xs text-[#6d6c67]">It starts by itself once there is room. Free some memory there, or lower what Weft keeps free in <a href="#/settings" className="text-[#d6d5d0] underline underline-offset-2">Settings</a>.</div>
+      <div className="mt-3 font-sans text-xs text-[#6d6c67]">It starts by itself once there is room. Free some memory there, or lower what Mitochondria keeps free in <a href="#/settings" className="text-[#d6d5d0] underline underline-offset-2">Settings</a>.</div>
     </div>
   );
 }
 
 // ----- the page ---------------------------------------------------------------------------
 
-const CLOSED = "weft.terminals.closed";
+const CLOSED = "mito.terminals.closed";
 
 export function Terminals({ route }: { route: Route }) {
   const { jobs, app } = useStore();
-  const [view, setViewState] = useState<"tabs" | "grid">(() => (localStorage.getItem("weft.terminals.view") === "grid" ? "grid" : "tabs"));
-  const setView = (v: "tabs" | "grid") => { localStorage.setItem("weft.terminals.view", v); setViewState(v); };
+  const [view, setViewState] = useState<"tabs" | "grid">(() => (localStorage.getItem("mito.terminals.view") === "grid" ? "grid" : "tabs"));
+  const setView = (v: "tabs" | "grid") => { localStorage.setItem("mito.terminals.view", v); setViewState(v); };
   const [closed, setClosed] = useState<Set<string>>(() => { try { return new Set(JSON.parse(localStorage.getItem(CLOSED) ?? "[]")); } catch { return new Set(); } });
   const [launch, setLaunch] = useState(false);
 

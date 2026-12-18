@@ -2,6 +2,11 @@ export const REPO = "https://github.com/FirePheonix/agent-distib-compute";
 export const RELEASES = `${REPO}/releases/latest`;
 export const DL = `${RELEASES}/download`;
 export const VERSION = "0.1.4";
+/* v0.1.4 went out under the old name, Weft. Releases after it are named
+   Mitochondria-<version>-* (apps) and mito-* (command line), so bumping
+   VERSION past 0.1.4 switches the links over on its own. */
+const APP = VERSION === "0.1.4" ? "Weft" : "Mitochondria";
+const CLI = VERSION === "0.1.4" ? "weft" : "mito";
 /** Your Buy Me a Coffee page: replace with buymeacoffee.com/<your handle>. */
 export const COFFEE = "https://buymeacoffee.com/";
 
@@ -13,30 +18,30 @@ export const DOWNLOADS: Record<
 > = {
   windows: {
     label: "Windows",
-    file: `Weft-${VERSION}-win-x64.exe`,
-    href: `${DL}/Weft-${VERSION}-win-x64.exe`,
+    file: `${APP}-${VERSION}-win-x64.exe`,
+    href: `${DL}/${APP}-${VERSION}-win-x64.exe`,
     note: "Installer · Windows 10 and 11",
-    cli: { file: "weft-windows-x86_64.zip", href: `${DL}/weft-windows-x86_64.zip` },
+    cli: { file: `${CLI}-windows-x86_64.zip`, href: `${DL}/${CLI}-windows-x86_64.zip` },
   },
   mac: {
     label: "macOS",
-    file: `Weft-${VERSION}-mac-arm64.dmg`,
-    href: `${DL}/Weft-${VERSION}-mac-arm64.dmg`,
+    file: `${APP}-${VERSION}-mac-arm64.dmg`,
+    href: `${DL}/${APP}-${VERSION}-mac-arm64.dmg`,
     note: "Apple Silicon",
-    cli: { file: "weft-macos-arm64.tar.gz", href: `${DL}/weft-macos-arm64.tar.gz` },
+    cli: { file: `${CLI}-macos-arm64.tar.gz`, href: `${DL}/${CLI}-macos-arm64.tar.gz` },
   },
   linux: {
     label: "Linux",
-    file: `Weft-${VERSION}-linux-x86_64.AppImage`,
-    href: `${DL}/Weft-${VERSION}-linux-x86_64.AppImage`,
+    file: `${APP}-${VERSION}-linux-x86_64.AppImage`,
+    href: `${DL}/${APP}-${VERSION}-linux-x86_64.AppImage`,
     note: "AppImage and .deb · x86_64",
-    cli: { file: "weft-linux-x86_64.tar.gz", href: `${DL}/weft-linux-x86_64.tar.gz` },
+    cli: { file: `${CLI}-linux-x86_64.tar.gz`, href: `${DL}/${CLI}-linux-x86_64.tar.gz` },
   },
   android: {
     label: "Android",
-    file: "weft-android.apk",
-    href: `${DL}/weft-android.apk`,
+    file: `${CLI}-android.apk`,
+    href: `${DL}/${CLI}-android.apk`,
     note: "App, or the Termux worker",
-    cli: { file: "weft-android-arm64.tar.gz", href: `${DL}/weft-android-arm64.tar.gz` },
+    cli: { file: `${CLI}-android-arm64.tar.gz`, href: `${DL}/${CLI}-android-arm64.tar.gz` },
   },
 };

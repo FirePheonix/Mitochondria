@@ -174,7 +174,7 @@ function DetailsTab({ job }: { job: Job }) {
         [job.spec.kind.type === "agent" ? "Prompt" : "Runs", <span className="font-mono">{jobWhat(job)}</span>],
         ["Waiting", job.pending_reason],
         ["Error", job.error && <span className="text-bad">{job.error}</span>],
-        ["Memory", job.mem_now_mb != null && globalThis.WeftMemoryBar ? globalThis.WeftMemoryBar.jobLine(job) : `${gb(job.spec.resources?.mem_mb ?? 0)} reserved${job.peak_mem_mb ? `, peak ${gb(job.peak_mem_mb)}` : ""}`],
+        ["Memory", job.mem_now_mb != null && globalThis.MitoMemoryBar ? globalThis.MitoMemoryBar.jobLine(job) : `${gb(job.spec.resources?.mem_mb ?? 0)} reserved${job.peak_mem_mb ? `, peak ${gb(job.peak_mem_mb)}` : ""}`],
         ["Created", time(job.created_ms)],
         ["Ran for", job.started_ms ? dur((job.finished_ms || Date.now()) - job.started_ms) : "-"],
         ["Exit code", job.exit_code != null ? String(job.exit_code) : null],

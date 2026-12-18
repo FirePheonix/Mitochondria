@@ -32,7 +32,7 @@ function createWindow(): BrowserWindow {
     minWidth: 960,
     minHeight: 640,
     show: false,
-    title: 'Weft',
+    title: 'Mitochondria',
     backgroundColor: nativeTheme.shouldUseDarkColors ? '#0a0a0a' : '#ffffff',
     titleBarStyle: 'hidden',
     ...(process.platform === 'darwin' ? {} : { titleBarOverlay: overlay() }),
@@ -49,7 +49,7 @@ function createWindow(): BrowserWindow {
   w.webContents.setWindowOpenHandler(() => ({ action: 'deny' }));
   w.webContents.on('will-navigate', (e) => e.preventDefault());
   w.webContents.on('will-attach-webview', (e) => e.preventDefault());
-  // Closing the window keeps Weft (and its daemon) running from the tray.
+  // Closing the window keeps Mitochondria (and its daemon) running from the tray.
   w.on('close', (e) => {
     if (hasTray && !quitting) {
       e.preventDefault();
@@ -122,12 +122,12 @@ if (!SMOKE && !app.requestSingleInstanceLock()) {
 function smoke(w: BrowserWindow): void {
   const script = `(async () => {
     const out = {};
-    out.state = await window.weft.invoke('state');
-    out.autostart = await window.weft.invoke('autostart_get');
-    out.api = await window.weft.invoke('api', { method: 'GET', path: '/api/jobs' });
-    try { await window.weft.invoke('open_url', { url: 'https://example.com' }); out.badUrl = 'allowed'; } catch (e) { out.badUrl = 'rejected: ' + e; }
-    try { await window.weft.invoke('rm_rf'); } catch (e) { out.badCmd = 'rejected: ' + e; }
-    out.keys = Object.keys(window.weft);
+    out.state = await window.mito.invoke('state');
+    out.autostart = await window.mito.invoke('autostart_get');
+    out.api = await window.mito.invoke('api', { method: 'GET', path: '/api/jobs' });
+    try { await window.mito.invoke('open_url', { url: 'https://example.com' }); out.badUrl = 'allowed'; } catch (e) { out.badUrl = 'rejected: ' + e; }
+    try { await window.mito.invoke('rm_rf'); } catch (e) { out.badCmd = 'rejected: ' + e; }
+    out.keys = Object.keys(window.mito);
     out.node = typeof require + '/' + typeof process;
     return out;
   })()`;

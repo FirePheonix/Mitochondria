@@ -1,21 +1,21 @@
 // Where a device's memory goes, as a list of segments and a stacked bar.
 // Plain JS with no dependencies: the desktop app and the web dashboard load it
-// with a <script> tag (it sets `WeftMemoryBar`), and `node --test` requires it.
+// with a <script> tag (it sets `MitoMemoryBar`), and `node --test` requires it.
 //
 // segments(device, jobs) -> [{ label, mb, kind, over, ... }] where kind is
-//   "other"   everything on the device that is not Weft
-//   "weft"    the Weft worker itself
+//   "other"   everything on the device that is not Mitochondria
+//   "mito"    the Mitochondria worker itself
 //   "job"     one running job
-//   "free"    memory Weft may still use
+//   "free"    memory Mitochondria may still use
 //   "reserve" kept for the device (its own reserve, and anything the owner
 //             did not share)
 // The `mb` values add up to the device's total memory. Every segment has
-// `over: true` when Weft's jobs together use more than the owner shares; the
+// `over: true` when Mitochondria's jobs together use more than the owner shares; the
 // array itself carries the same flag as `.over`.
 (function (root, factory) {
   const api = factory();
   if (typeof module === "object" && module.exports) module.exports = api;
-  else root.WeftMemoryBar = api;
+  else root.MitoMemoryBar = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   const num = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
 
@@ -53,11 +53,11 @@
       limit_mb: j.spec && j.spec.limits && Number.isFinite(j.spec.limits.max_mem_mb) ? j.spec.limits.max_mem_mb : null,
       reserved_mb: j.spec && j.spec.resources ? num(j.spec.resources.mem_mb) : 0,
     }));
-    const weftMb = Math.min(num(r.weft_mem_mb), total);
+    const mitoMb = Math.min(num(r.mito_mem_mb), total);
     const jobsMb = jobSegs.reduce((a, s) => a + s.mb, 0);
-    const used = weftMb + jobsMb;
+    const used = mitoMb + jobsMb;
 
-    // Others take what is neither free nor Weft's. If the numbers disagree
+    // Others take what is neither free nor Mitochondria's. If the numbers disagree
     // (they come from different moments), trim so the bar never overflows.
     let other = Math.max(0, total - num(r.mem_available_mb) - used);
     other = Math.min(other, Math.max(0, total - used));
@@ -66,8 +66,8 @@
     const kept = Math.max(0, remaining - free);
     const over = share != null && used > share;
 
-    const out = [{ label: "Other apps", mb: other, kind: "other" }, { label: "Weft", mb: weftMb, kind: "weft" }, ...jobSegs]
-      .concat([{ label: "free for Weft", mb: free, kind: "free" }, { label: keptLabel(device), mb: kept, kind: "reserve" }]);
+    const out = [{ label: "Other apps", mb: other, kind: "other" }, { label: "Mitochondria", mb: mitoMb, kind: "mito" }, ...jobSegs]
+      .concat([{ label: "free for Mitochondria", mb: free, kind: "free" }, { label: keptLabel(device), mb: kept, kind: "reserve" }]);
     // Jobs above the total (clock skew between reports) are scaled down so the sum stays the total.
     const sum = out.reduce((a, s) => a + s.mb, 0);
     if (sum > total && sum > 0) for (const s of out) s.mb = (s.mb * total) / sum;
@@ -92,9 +92,9 @@
   function summary(device, segs) {
     const by = (k) => segs.filter((s) => s.kind === k).reduce((a, s) => a + s.mb, 0);
     const share = device && device.resources && device.resources.share && device.resources.share.mem_mb;
-    if (segs.over) return `Weft is using ${fmt(by("weft") + by("job"))}, over the ${fmt(share)} limit. Running work carries on; new work waits.`;
-    if (share != null) return `Weft may use up to ${fmt(share)} here; ${fmt(by("free"))} is free for it.`;
-    return `${fmt(by("free"))} is free for Weft.`;
+    if (segs.over) return `Mitochondria is using ${fmt(by("mito") + by("job"))}, over the ${fmt(share)} limit. Running work carries on; new work waits.`;
+    if (share != null) return `Mitochondria may use up to ${fmt(share)} here; ${fmt(by("free"))} is free for it.`;
+    return `${fmt(by("free"))} is free for Mitochondria.`;
   }
 
   // Draw the bar and a legend into `el` (any element); safe to call again.

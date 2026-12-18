@@ -74,9 +74,9 @@ function DeviceTab() {
       </Card>
       <Card title="How much to share" hint="Changes reach the network within a few seconds.">
         <ShareSlider label="Memory" icon={<MemoryStick size={14} />} min={512} max={Math.max(1024, m.mem_total_mb)} step={256} value={s.mem_mb} fmt={gb} of={gb(m.mem_total_mb)} disabled={!w}
-          hint="Jobs together never use more than this. Weft also keeps some free for you." onCommit={(v) => save({ mem_mb: v })} />
+          hint="Jobs together never use more than this. Mitochondria also keeps some free for you." onCommit={(v) => save({ mem_mb: v })} />
         <ShareSlider label="CPU cores" icon={<Cpu size={14} />} min={1} max={Math.max(1, m.cpu_cores)} step={1} value={s.cpus} fmt={(v) => `${v} core${v === 1 ? "" : "s"}`} of={`${m.cpu_cores} cores`} disabled={!w}
-          hint="How many cores Weft's jobs may reserve at once." onCommit={(v) => save({ cpus: v })} />
+          hint="How many cores Mitochondria's jobs may reserve at once." onCommit={(v) => save({ cpus: v })} />
         <ShareSlider label="Disk" icon={<HardDrive size={14} />} min={1024} max={Math.max(2048, Math.min(m.disk_total_mb, 512 * 1024))} step={1024} value={s.disk_mb} fmt={gb} of={gb(m.disk_total_mb)} disabled={!w}
           hint="Space for job workspaces. Old ones are cleaned up after a day." onCommit={(v) => save({ disk_mb: v })} />
       </Card>
@@ -89,8 +89,8 @@ function DeviceTab() {
       {me?.resources.battery && <Card title="Battery"><p className="text-muted">{Math.round(me.resources.battery.percent)}%{me.resources.battery.charging ? ", charging" : ""}. {me.resources.accepting ? "This device takes new work." : me.resources.not_accepting_reason}</p></Card>}
       {app.is_admin && w?.device_id && <Card title="Storage"><StorageCard deviceId={w.device_id} auto /></Card>}
       <Card>
-        <Row title="Start Weft when I sign in" hint="Shares in the background from the tray.">
-          <Switch label="Start Weft when I sign in" on={autostart} onChange={(v) => appApi.autostartSet(v).then(setAutostart).catch(fail)} />
+        <Row title="Start Mitochondria when I sign in" hint="Shares in the background from the tray.">
+          <Switch label="Start Mitochondria when I sign in" on={autostart} onChange={(v) => appApi.autostartSet(v).then(setAutostart).catch(fail)} />
         </Row>
       </Card>
     </>
@@ -100,7 +100,7 @@ function DeviceTab() {
 // ----- network ------------------------------------------------------------------------------
 
 const ADD_KINDS = [
-  { id: "app", label: "Weft app", sub: "laptop or phone", icon: <Laptop size={14} />, body: { role: "client", with_worker: true } },
+  { id: "app", label: "Mitochondria app", sub: "laptop or phone", icon: <Laptop size={14} />, body: { role: "client", with_worker: true } },
   { id: "worker", label: "Command-line worker", icon: <Terminal size={14} />, body: { role: "worker" } },
   { id: "phone", label: "Android with Termux", icon: <Smartphone size={14} />, body: { role: "worker" } },
   { id: "controller", label: "Controller only", icon: <Bot size={14} />, body: { role: "client" } },
@@ -130,15 +130,15 @@ function NetworkTab() {
   void device; void myDeviceId;
 
   const how: Record<Kind, ReactNode> = {
-    app: <><p className="text-muted">On the other computer, open Weft and choose Join a network. On an Android phone, install the <button type="button" className="underline" onClick={() => open(`${REPO}/releases/latest`)}>Weft app</button>. Then enter:</p>
+    app: <><p className="text-muted">On the other computer, open Mitochondria and choose Join a network. On an Android phone, install the <button type="button" className="underline" onClick={() => open(`${REPO}/releases/latest`)}>Mitochondria app</button>. Then enter:</p>
       <Kv rows={[["Address", <span className="font-mono">{addr}</span>], ["Code", <span className="font-mono">{c?.code}</span>]]} />
       <p className="text-xs text-faint">It shares its CPU and memory (on a phone, once you turn on Share this phone) and can run jobs. It can't add or remove devices.</p></>,
     worker: <><p className="text-muted">On the new computer, unpack the <button type="button" className="underline" onClick={() => open(`${REPO}/releases/latest`)}>command-line download</button> for its system, then run:</p>
-      <Code>{`weft-worker --coordinator ${addr} --pair ${c?.code}`}</Code><p className="text-xs text-faint">On the same Wi-Fi you can leave out --coordinator.</p></>,
-    phone: <><p className="text-muted">Install Termux from F-Droid on the phone, open it, and paste this. It downloads the latest Weft for Android and pairs it:</p>
-      <Code>{`pkg install -y curl && curl -fsSL ${RELEASES}/weft-android-arm64.tar.gz | tar xz && cd weft-android-arm64 && bash packaging/termux/install.sh --binary ./weft-worker --coordinator ${addr} --pair ${c?.code}`}</Code>
+      <Code>{`mito-worker --coordinator ${addr} --pair ${c?.code}`}</Code><p className="text-xs text-faint">On the same Wi-Fi you can leave out --coordinator.</p></>,
+    phone: <><p className="text-muted">Install Termux from F-Droid on the phone, open it, and paste this. It downloads the latest Mitochondria for Android and pairs it:</p>
+      <Code>{`pkg install -y curl && curl -fsSL ${RELEASES}/mito-android-arm64.tar.gz | tar xz && cd mito-android-arm64 && bash packaging/termux/install.sh --binary ./mito-worker --coordinator ${addr} --pair ${c?.code}`}</Code>
       <p className="text-xs text-faint">Click the command to copy it. Afterwards set Termux's battery use to Unrestricted. Below 30% and not charging, the phone takes no new work.</p></>,
-    controller: <><p className="text-muted">For the Weft phone app, or the command line on another machine:</p><Code>{`weft pair --url http://${addr} ${c?.code}`}</Code>
+    controller: <><p className="text-muted">For the Mitochondria phone app, or the command line on another machine:</p><Code>{`mito pair --url http://${addr} ${c?.code}`}</Code>
       <p className="text-xs text-faint">A controller runs and watches jobs but lends no compute.</p></>,
   };
 
@@ -172,7 +172,7 @@ function NetworkTab() {
           )}
           <ul className="mt-5 space-y-1.5 border-t border-line pt-4 text-xs text-muted">
             <li>The new device must reach <span className="font-mono">{addr}</span>: the same Wi-Fi, or a Tailscale address.</li>
-            <li>If Windows asks whether Weft may use the network, allow it on private networks.</li>
+            <li>If Windows asks whether Mitochondria may use the network, allow it on private networks.</li>
             <li>New devices show up under Devices within a few seconds.</li>
           </ul>
         </Card>
@@ -234,7 +234,7 @@ function AccountTab() {
         </div>
         <Button className="ml-auto" onClick={signOut}><LogOut size={13} />Sign out</Button>
       </div>
-      <p className="mt-3 text-[12px] text-faint">Signed in on this computer until {new Date(acct.expires_at).toLocaleDateString()}. Weft keeps the sign-in in your system keychain.</p>
+      <p className="mt-3 text-[12px] text-faint">Signed in on this computer until {new Date(acct.expires_at).toLocaleDateString()}. Mitochondria keeps the sign-in in your system keychain.</p>
     </Card>
   );
 }

@@ -1,6 +1,6 @@
 import { useColorScheme } from "react-native";
 
-// The Weft palette: flat, quiet surfaces, thin borders, an "ink" accent (near-black on light, near-white on dark).
+// The Mitochondria palette: flat, quiet surfaces, thin borders, an "ink" accent (near-black on light, near-white on dark).
 const light = {
   bg: "#fafaf8",
   panel: "#ffffff",

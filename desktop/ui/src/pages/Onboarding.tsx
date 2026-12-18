@@ -21,7 +21,7 @@ export function Onboarding() {
     try {
       setApp(await appApi.host(null));
       navigate("settings", "network");
-      toast("Your Weft network is running. Add your other devices.");
+      toast("Your Mitochondria network is running. Add your other devices.");
       void refresh();
     } catch (e) { fail(e); setBusy(false); }
   };
@@ -40,7 +40,7 @@ export function Onboarding() {
     <div className="drag relative isolate flex h-full items-center justify-center overflow-auto g-canvas p-6">
       <DotField variant="full" className="inset-0 h-full w-full" />
       <div className="no-drag w-full max-w-[640px]">
-        <div className="mb-6 flex items-center gap-2"><Mark /><span className="text-xl font-semibold">weft</span></div>
+        <div className="mb-6 flex items-center gap-2"><Mark /><span className="text-xl font-semibold">mito</span></div>
         {step === "choose" ? (
           <>
             <h1 className="g-title text-2xl font-semibold">Your devices, working as one computer</h1>
@@ -52,7 +52,7 @@ export function Onboarding() {
               </button>
               <button type="button" onClick={() => setStep("join")} className="rounded-xl border border-line-strong g-tile p-4 text-left hover:border-ink">
                 <Wifi size={18} className="mb-3" /><h3 className="text-base font-semibold">Join a network</h3>
-                <p className="mt-1 text-muted">Weft is already running on another computer? Get a code there under Add a device and enter it here.</p>
+                <p className="mt-1 text-muted">Mitochondria is already running on another computer? Get a code there under Add a device and enter it here.</p>
               </button>
             </div>
           </>
@@ -60,7 +60,7 @@ export function Onboarding() {
           <form onSubmit={join} className="space-y-4">
             <button type="button" onClick={() => setStep("choose")} className="inline-flex items-center gap-1 text-sm text-muted hover:text-ink"><ArrowLeft size={13} />Back</button>
             <h1 className="g-title text-2xl font-semibold">Join a network</h1>
-            <p className="text-muted">On the computer running Weft, open Settings, then Network, choose Weft app (laptop or phone) under Add a device, and enter what it shows.</p>
+            <p className="text-muted">On the computer running Mitochondria, open Settings, then Network, choose Mitochondria app (laptop or phone) under Add a device, and enter what it shows.</p>
             <Field label="Address" hint="Leave empty to search this Wi-Fi."><Input value={f.address} onChange={(e) => setF({ ...f, address: e.target.value })} placeholder="192.168.1.20:7070" autoComplete="off" spellCheck={false} /></Field>
             <div className="grid grid-cols-2 gap-3">
               <Field label="Code"><Input required value={f.code} onChange={(e) => setF({ ...f, code: e.target.value })} placeholder="123 456" inputMode="numeric" autoComplete="off" className="font-mono tracking-widest" /></Field>

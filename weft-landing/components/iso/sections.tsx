@@ -57,7 +57,7 @@ export function FleetSection() {
 export function IsoBand() {
   const tiles = [
     { Art: DropoutArt, title: "Devices drop, work doesn't", text: "Close the lid and walk away. After 30 seconds without a heartbeat, the job starts again on another device. When the first one comes back, its stale copy is stopped." },
-    { Art: PatchArt, title: "The work comes home", text: "A finished job's changes stay on the device that made them until you want them. weft diff shows them on your laptop; weft apply puts them in your repo." },
+    { Art: PatchArt, title: "The work comes home", text: "A finished job's changes stay on the device that made them until you want them. mito diff shows them on your laptop; mito apply puts them in your repo." },
   ];
   return (
     <section className="rule">

@@ -48,9 +48,9 @@ export default function Pair() {
     <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.bg }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <ScrollView contentContainerStyle={{ padding: 20, gap: 18 }} keyboardShouldPersistTaps="handled">
         <View style={{ gap: 6 }}>
-          <Text style={{ color: t.text, fontSize: 24, fontWeight: "700" }}>Weft</Text>
+          <Text style={{ color: t.text, fontSize: 24, fontWeight: "700" }}>Mitochondria</Text>
           <Text style={{ color: t.muted, fontSize: 15, lineHeight: 21 }}>
-            Join your network to see every device, run jobs, and lend this phone to your network. On the computer running Weft, open “Add a device”, choose “Weft app (laptop or phone)”, and enter the address and code it shows.
+            Join your network to see every device, run jobs, and lend this phone to your network. On the computer running Mitochondria, open “Add a device”, choose “Mitochondria app (laptop or phone)”, and enter the address and code it shows.
           </Text>
         </View>
         <View>

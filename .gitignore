@@ -1,6 +1,7 @@
 ﻿/target
 /swiftdl/
 node_modules/
+/.mito/
 /.weft/
 /mobile/.expo/
 /mobile/dist/

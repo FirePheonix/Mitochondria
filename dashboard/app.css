@@ -1,4 +1,4 @@
-﻿/* Weft dashboard. Same visual language as SwiftDL: sidebar on the window
+﻿/* Mitochondria dashboard. Same visual language as SwiftDL: sidebar on the window
    background, content in an inset card, fine borders, small medium-weight
    type, quiet grey metadata, one system blue for progress, selection and
    focus. No gradients. */
@@ -204,7 +204,7 @@ kbd {
 .spin svg { animation: spin 1.2s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* memory bar: used | reserved-by-weft | free */
+/* memory bar: used | reserved-by-mito | free */
 .mem { width: 120px; height: 6px; border-radius: 3px; background: var(--track); overflow: hidden; display: flex; }
 .mem i { display: block; height: 100%; }
 .mem .used { background: color-mix(in srgb, var(--text) 28%, transparent); }
@@ -315,7 +315,7 @@ code, .mono { font-family: var(--mono); font-size: 12px; }
 .mbar-track { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--track); gap: 1px; }
 .mbar-seg { display: block; min-width: 2px; }
 .mbar-other { background: color-mix(in srgb, var(--text) 28%, transparent); }
-.mbar-weft { background: var(--violet); }
+.mbar-mito { background: var(--violet); }
 .mbar-job { background: var(--accent); border-right: 1px solid var(--panel); }
 .mbar-free { background: color-mix(in srgb, var(--green) 30%, transparent); }
 .mbar-reserve { background: repeating-linear-gradient(135deg, var(--track) 0 4px, transparent 4px 8px); }

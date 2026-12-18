@@ -74,7 +74,7 @@ test("edits_become_diffs", () => {
   assert.equal(diffs.length, 2); // Write HELLO.md, Edit README
   assert.equal(diffs[0].file, "HELLO.md");
   assert.ok(diffs[0].lines.every((l) => l.op === "+"));
-  assert.deepEqual(diffs[1].lines, [{ op: "-", text: "hello" }, { op: "+", text: "hello, Weft" }]);
+  assert.deepEqual(diffs[1].lines, [{ op: "-", text: "hello" }, { op: "+", text: "hello, Mitochondria" }]);
 });
 
 test("stderr_is_plain_lines_and_cannot_corrupt_json", () => {

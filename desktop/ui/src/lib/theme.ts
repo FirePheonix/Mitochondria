@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 
 export type ThemePref = "system" | "light" | "dark";
-const KEY = "weft.theme";
+const KEY = "mito.theme";
 
 const read = (): ThemePref => {
   try {
@@ -16,7 +16,7 @@ const apply = (pref: ThemePref) => {
   const dark = pref === "dark" || (pref === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.classList.toggle("dark", dark);
   // Electron draws the window buttons; tell it which glyph colour to use.
-  window.weft?.invoke("window_theme", { dark }).catch(() => {});
+  window.mito?.invoke("window_theme", { dark }).catch(() => {});
 };
 
 apply(read());

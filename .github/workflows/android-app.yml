@@ -1,6 +1,6 @@
 name: android app
 
-# The Weft phone app as an installable APK: the Expo app (mobile/) with the
+# The Mitochondria phone app as an installable APK: the Expo app (mobile/) with the
 # Rust worker inside it, so a phone can share its CPU and memory without
 # Termux. Runs on changes, by hand, and from the release workflow.
 #
@@ -8,19 +8,19 @@ name: android app
 # keystore (anyone can sign an "update" with the same key; fine for testing,
 # not for distribution). To sign with your own key, once:
 #
-#   keytool -genkeypair -v -keystore weft-release.jks -alias weft \
+#   keytool -genkeypair -v -keystore mito-release.jks -alias mito \
 #     -keyalg RSA -keysize 4096 -validity 10000
-#   base64 -w0 weft-release.jks | gh secret set ANDROID_KEYSTORE_BASE64
+#   base64 -w0 mito-release.jks | gh secret set ANDROID_KEYSTORE_BASE64
 #   gh secret set ANDROID_KEYSTORE_PASSWORD
-#   gh secret set ANDROID_KEY_ALIAS          # weft
+#   gh secret set ANDROID_KEY_ALIAS          # mito
 #   gh secret set ANDROID_KEY_PASSWORD
 #
-# Keep weft-release.jks backed up: losing it means users must uninstall to
+# Keep mito-release.jks backed up: losing it means users must uninstall to
 # update. The release workflow passes secrets through (secrets: inherit).
 on:
   push:
     branches: [main]
-    paths: ["mobile/**", "crates/weft-worker/**", "crates/weft-proto/**", "scripts/fetch-proot-android.sh", ".github/workflows/android-app.yml"]
+    paths: ["mobile/**", "crates/mito-worker/**", "crates/mito-proto/**", "scripts/fetch-proot-android.sh", ".github/workflows/android-app.yml"]
   workflow_dispatch:
   workflow_call:
 
@@ -50,18 +50,18 @@ jobs:
           export CARGO_TARGET_AARCH64_LINUX_ANDROID_LINKER="$BIN/aarch64-linux-android24-clang"
           export CC_aarch64_linux_android="$BIN/aarch64-linux-android24-clang"
           export AR_aarch64_linux_android="$BIN/llvm-ar"
-          cargo build --release --target aarch64-linux-android -p weft-worker
+          cargo build --release --target aarch64-linux-android -p mito-worker
           # Android only lets apps execute files from their native library
           # directory, so the worker travels as a "library".
-          dest=mobile/modules/weft-worker/android/src/main/jniLibs/arm64-v8a
+          dest=mobile/modules/mito-worker/android/src/main/jniLibs/arm64-v8a
           mkdir -p "$dest"
-          cp target/aarch64-linux-android/release/weft-worker "$dest/libweftworker.so"
+          cp target/aarch64-linux-android/release/mito-worker "$dest/libmitoworker.so"
           ls -l "$dest"
 
       - name: Fetch proot for the Linux box
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq patchelf
-          bash scripts/fetch-proot-android.sh mobile/modules/weft-worker/android/src/main/jniLibs/arm64-v8a
+          bash scripts/fetch-proot-android.sh mobile/modules/mito-worker/android/src/main/jniLibs/arm64-v8a
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -133,16 +133,16 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Collect
         run: |
-          cp mobile/android/app/build/outputs/apk/release/app-release.apk weft-android.apk
+          cp mobile/android/app/build/outputs/apk/release/app-release.apk mito-android.apk
           aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -n1)
-          "$aapt2" dump badging weft-android.apk | grep -E "^(sdkVersion|targetSdkVersion)"
-          "$aapt2" dump badging weft-android.apk | grep -q "targetSdkVersion:'28'" || { echo "the APK does not target API 28"; exit 1; }
-          ls -l weft-android.apk
+          "$aapt2" dump badging mito-android.apk | grep -E "^(sdkVersion|targetSdkVersion)"
+          "$aapt2" dump badging mito-android.apk | grep -q "targetSdkVersion:'28'" || { echo "the APK does not target API 28"; exit 1; }
+          ls -l mito-android.apk
           # The worker must be inside, uncompressed-extractable, for sharing to work.
-          unzip -l weft-android.apk | grep -E "lib(weftworker|proot|proot-loader|talloc|android-shmem)\.so" | tee libs.txt
+          unzip -l mito-android.apk | grep -E "lib(mitoworker|proot|proot-loader|talloc|android-shmem)\.so" | tee libs.txt
           [ "$(wc -l < libs.txt)" -eq 5 ] || { echo "a native library is missing from the APK"; exit 1; }
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: weft-android-apk
-          path: weft-android.apk
+          name: mito-android-apk
+          path: mito-android.apk
           if-no-files-found: error

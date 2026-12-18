@@ -168,7 +168,7 @@ export function mountTerminal(el, { jobId, io, theme, fontSize, autoFocus = true
     const feed = createFeed({
       jobId,
       getJson: io.getJson,
-      write: (c) => term.write(c.stream === "system" ? `\x1b[2m[weft] ${c.data.replace(/\r?\n/g, "\r\n")}\x1b[0m` : c.data),
+      write: (c) => term.write(c.stream === "system" ? `\x1b[2m[mito] ${c.data.replace(/\r?\n/g, "\r\n")}\x1b[0m` : c.data),
     });
     // Answers the terminal makes to old output (cursor position and the like)
     // must not reach the job: nothing is sent until the replay has been drawn.
@@ -200,7 +200,7 @@ export function mountTerminal(el, { jobId, io, theme, fontSize, autoFocus = true
       await feed.replay();
       await new Promise((resolve) => term.write("", resolve));
     } catch (e) {
-      term.write(`\r\n\x1b[2m[weft] could not load the output: ${String(e.message || e)}\x1b[0m\r\n`);
+      term.write(`\r\n\x1b[2m[mito] could not load the output: ${String(e.message || e)}\x1b[0m\r\n`);
     }
     if (disposed) return;
     sendSize();

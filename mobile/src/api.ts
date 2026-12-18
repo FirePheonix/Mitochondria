@@ -1,5 +1,5 @@
 import * as SecureStore from "expo-secure-store";
-import type { DeviceView, Job, JobSpec, LogChunk, WeftEvent } from "./types";
+import type { DeviceView, Job, JobSpec, LogChunk, MitoEvent } from "./types";
 
 export interface Session {
   url: string;
@@ -10,7 +10,7 @@ export interface Session {
   role?: "admin" | "client" | "worker";
 }
 
-const KEY = "weft-session";
+const KEY = "mito-session";
 
 export function normalizeUrl(input: string): string {
   let u = input.trim().replace(/\/+$/, "");
@@ -84,13 +84,13 @@ export async function pair(url: string, code: string): Promise<Session> {
   const r = await fetchT(`${base}/api/pair`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ code: code.replace(/\s/g, ""), client_name: "Weft phone app" }),
+    body: JSON.stringify({ code: code.replace(/\s/g, ""), client_name: "Mitochondria phone app" }),
   });
   const body = (await readJson(r)) ?? {};
   if (!r.ok) throw failure(r, body, "pairing");
-  if (typeof body.token !== "string") throw new Error("That address did not answer like a Weft coordinator.");
+  if (typeof body.token !== "string") throw new Error("That address did not answer like a Mitochondria coordinator.");
   if (body.role === "worker") {
-    throw new Error("That code is for a worker. On your computer choose Add a device, then Weft app (laptop or phone).");
+    throw new Error("That code is for a worker. On your computer choose Add a device, then Mitochondria app (laptop or phone).");
   }
   const workerToken = body.worker_token ?? (body.role === "admin" ? body.token : undefined);
   return { url: base, token: body.token, workerToken, role: body.role };
@@ -136,7 +136,7 @@ export class Api {
   pairCode = () => this.req<{ code: string; expires_ms: number }>("/api/pair/code", { method: "POST", body: "{}" });
 
   /** Live events; reconnects until `close()` is called. */
-  events(onEvent: (e: WeftEvent) => void, onStatus: (live: boolean) => void): { close: () => void } {
+  events(onEvent: (e: MitoEvent) => void, onStatus: (live: boolean) => void): { close: () => void } {
     let ws: WebSocket | null = null;
     let closed = false;
     let timer: ReturnType<typeof setTimeout> | undefined;

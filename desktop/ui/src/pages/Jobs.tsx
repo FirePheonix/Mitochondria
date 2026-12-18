@@ -13,7 +13,7 @@ import { JobPeek } from "../components/Peek";
 import { Button, Empty, GroupHeader, IconButton, Segmented, StateIcon } from "../components/ui";
 
 type Group = "state" | "device" | "agent" | "none";
-const read = <T extends string>(k: string, d: T): T => (localStorage.getItem(`weft.${k}`) as T) || d;
+const read = <T extends string>(k: string, d: T): T => (localStorage.getItem(`mito.${k}`) as T) || d;
 
 export function Jobs({ route }: { route: Route }) {
   const { jobs, app, deviceName, toast, fail, refresh } = useStore();
@@ -25,7 +25,7 @@ export function Jobs({ route }: { route: Route }) {
   const [q, setQ] = useState("");
   const [open, setOpen] = useState<Record<string, boolean>>({});
   const [sel, setSel] = useState<Set<string>>(new Set());
-  const setView = (v: "list" | "board") => { localStorage.setItem("weft.jobs.view", v); setViewState(v); };
+  const setView = (v: "list" | "board") => { localStorage.setItem("mito.jobs.view", v); setViewState(v); };
 
   useEffect(() => {
     const on = (e: KeyboardEvent) => {
@@ -81,13 +81,13 @@ export function Jobs({ route }: { route: Route }) {
               <SearchBox value={q} onChange={setQ} placeholder="Search jobs" />
               <Dropdown icon={<Filter size={12} />} label="State" value={state} onChange={setState} options={[{ id: "all", label: "All" }, ...COLUMNS.map((c) => ({ id: c.id, label: c.label }))]} />
               {agents.length > 0 && <Dropdown label="Agent" value={agent} onChange={setAgent} options={[{ id: "all", label: "All" }, ...agents.map((a) => ({ id: a, label: a }))]} />}
-              {view === "list" && <Dropdown label="Group by" value={group} onChange={(g) => { localStorage.setItem("weft.jobs.group", g); setGroup(g); }} options={[{ id: "state", label: "State" }, { id: "device", label: "Device" }, { id: "agent", label: "Agent" }, { id: "none", label: "None" }]} align="right" />}
+              {view === "list" && <Dropdown label="Group by" value={group} onChange={(g) => { localStorage.setItem("mito.jobs.group", g); setGroup(g); }} options={[{ id: "state", label: "State" }, { id: "device", label: "Device" }, { id: "agent", label: "Agent" }, { id: "none", label: "None" }]} align="right" />}
               <span className="ml-auto text-xs tabular-nums text-faint">{list.length === jobs.length ? `${jobs.length} jobs` : `${list.length} of ${jobs.length}`}</span>
             </div>
             <div className="min-h-0 flex-1 overflow-auto">
               {jobs.length === 0 ? (
                 <Empty icon={<ListChecks size={18} />} title="No jobs yet" action={<Button variant="primary" onClick={() => d.newSession()}><Plus size={13} />New session</Button>}>
-                  Run a command or an agent and Weft puts it on the device with the most room.
+                  Run a command or an agent and Mitochondria puts it on the device with the most room.
                 </Empty>
               ) : list.length === 0 ? <Empty title="Nothing matches">Try another filter or search.</Empty>
               : view === "board" ? (

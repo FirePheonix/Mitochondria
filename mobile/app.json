@@ -1,18 +1,18 @@
 {
   "expo": {
-    "name": "Weft",
-    "slug": "weft",
+    "name": "Mitochondria",
+    "slug": "mito",
     "version": "0.1.4",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "scheme": "weft",
+    "scheme": "mito",
     "userInterfaceStyle": "automatic",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "dev.weft.mobile"
+      "bundleIdentifier": "dev.mito.mobile"
     },
     "android": {
-      "package": "dev.weft.mobile",
+      "package": "dev.mito.mobile",
       "adaptiveIcon": {
         "backgroundColor": "#18181B",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -39,7 +39,7 @@
             ],
             "packagingOptions": {
               "doNotStrip": [
-                "**/libweftworker.so",
+                "**/libmitoworker.so",
                 "**/libproot*.so",
                 "**/libtalloc.so",
                 "**/libandroid-shmem.so"

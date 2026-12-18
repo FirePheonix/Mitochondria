@@ -1,4 +1,4 @@
-// Small shared building blocks in the Weft/SwiftDL style: grouped lists
+// Small shared building blocks in the Mitochondria/SwiftDL style: grouped lists
 // with sticky-looking headers, hairline rows, quiet metadata.
 import { useEffect, useState, type ReactNode } from "react";
 import { Pressable, StyleSheet, Text, View, type ViewStyle } from "react-native";
@@ -95,12 +95,12 @@ export function MemBar({ d, style }: { d: DeviceView; style?: ViewStyle }) {
   );
 }
 
-/** Where a device's memory goes: other apps, Weft, each job, what is free for Weft, what is kept back. */
+/** Where a device's memory goes: other apps, Mitochondria, each job, what is free for Mitochondria, what is kept back. */
 export function MemoryBar({ d, jobs }: { d: DeviceView; jobs: Job[] }) {
   const t = useTheme();
   const segs = segments(d, jobs);
   const total = Math.max(d.resources.mem_total_mb, 1);
-  const color: Record<SegKind, string> = { other: t.used, weft: t.violet, job: t.accent, free: t.accentSoft, reserve: t.track };
+  const color: Record<SegKind, string> = { other: t.used, mito: t.violet, job: t.accent, free: t.accentSoft, reserve: t.track };
   const live = jobs.filter((j) => typeof j.mem_now_mb === "number");
   return (
     <View style={{ gap: 8 }}>

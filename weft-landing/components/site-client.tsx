@@ -79,7 +79,7 @@ export function ThemeToggle() {
     const next: Theme = theme === "light" ? "dark" : "light";
     document.documentElement.dataset.theme = next;
     try {
-      localStorage.setItem("weft-theme", next);
+      localStorage.setItem("mito-theme", next);
     } catch {}
     themeListeners.forEach((l) => l());
   };
@@ -105,4 +105,4 @@ export function ThemeToggle() {
 }
 
 /** Runs before paint so a saved light theme never flashes dark. */
-export const themeScript = `try{var t=localStorage.getItem("weft-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}`;
+export const themeScript = `try{var t=localStorage.getItem("mito-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}`;

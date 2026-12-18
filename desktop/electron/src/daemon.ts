@@ -10,14 +10,14 @@ const exe = process.platform === 'win32' ? '.exe' : '';
 
 export type Attach = { ok: true; version: string } | { ok: false; reason: 'down' | 'mismatch'; protocol?: number };
 
-/** Locate the weftd binary: env override, packaged resources, then the cargo target dir. */
+/** Locate the mitod binary: env override, packaged resources, then the cargo target dir. */
 export function findDaemon(): string | null {
   const cands: string[] = [];
-  if (process.env.WEFT_DAEMON_BIN) cands.push(process.env.WEFT_DAEMON_BIN);
-  if (app.isPackaged) cands.push(path.join(process.resourcesPath, `weftd${exe}`));
+  if (process.env.MITO_DAEMON_BIN) cands.push(process.env.MITO_DAEMON_BIN);
+  if (app.isPackaged) cands.push(path.join(process.resourcesPath, `mitod${exe}`));
   else {
     const root = path.resolve(app.getAppPath(), '..', '..', 'target');
-    cands.push(path.join(root, 'release', `weftd${exe}`), path.join(root, 'debug', `weftd${exe}`));
+    cands.push(path.join(root, 'release', `mitod${exe}`), path.join(root, 'debug', `mitod${exe}`));
   }
   return cands.find((p) => fs.existsSync(p)) ?? null;
 }
@@ -52,13 +52,13 @@ async function waitFor(pred: () => Promise<boolean>, ms: number): Promise<boolea
 
 function spawnDaemon(): void {
   const bin = findDaemon();
-  if (!bin) throw new Error('the Weft background service (weftd) was not found next to the app');
-  const script = /\.(mjs|js)$/.test(bin); // lets tests point WEFT_DAEMON_BIN at the mock
+  if (!bin) throw new Error('the Mitochondria background service (mitod) was not found next to the app');
+  const script = /\.(mjs|js)$/.test(bin); // lets tests point MITO_DAEMON_BIN at the mock
   const child = spawn(script ? process.execPath : bin, script ? [bin, 'run'] : ['run'], {
     detached: true,
     stdio: 'ignore',
     windowsHide: true,
-    env: { ...process.env, WEFT_DATA_DIR: dataDir(), ...(script ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
+    env: { ...process.env, MITO_DATA_DIR: dataDir(), ...(script ? { ELECTRON_RUN_AS_NODE: '1' } : {}) },
   });
   child.on('error', () => {});
   child.unref(); // the daemon outlives the window and the app
@@ -95,15 +95,15 @@ export async function ensureDaemon(): Promise<boolean> {
   try {
     r = await attachOrSpawn();
   } catch (e) {
-    dialog.showErrorBox('Weft', e instanceof Error ? e.message : String(e));
+    dialog.showErrorBox('Mitochondria', e instanceof Error ? e.message : String(e));
     return false;
   }
   if (r.ok) return true;
   if (r.reason === 'mismatch') {
     const { response } = await dialog.showMessageBox({
       type: 'warning',
-      title: 'Weft',
-      message: 'An older Weft background service is running.',
+      title: 'Mitochondria',
+      message: 'An older Mitochondria background service is running.',
       detail: `It speaks protocol ${r.protocol}, this app needs protocol ${PROTOCOL}. Restarting it stops any work it is sharing right now.`,
       buttons: ['Restart service', 'Quit'],
       defaultId: 0,
@@ -113,11 +113,11 @@ export async function ensureDaemon(): Promise<boolean> {
     try {
       r = await restartDaemon();
     } catch (e) {
-      dialog.showErrorBox('Weft', e instanceof Error ? e.message : String(e));
+      dialog.showErrorBox('Mitochondria', e instanceof Error ? e.message : String(e));
       return false;
     }
     if (r.ok) return true;
   }
-  dialog.showErrorBox('Weft', 'The Weft background service did not start. Try again, or run "weftd run" from a terminal to see why.');
+  dialog.showErrorBox('Mitochondria', 'The Mitochondria background service did not start. Try again, or run "mitod run" from a terminal to see why.');
   return false;
 }

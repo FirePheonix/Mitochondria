@@ -44,7 +44,7 @@ export function Home() {
       <>
         <PageHeader crumbs={["Home"]} />
         <div className="flex-1 overflow-auto"><Empty icon={<Cpu size={18} />} title="This computer only shares" action={<Button onClick={() => navigate("settings", "device")}>This device</Button>}>
-          It joined with a worker-only code, so it lends its CPU and memory but can't see jobs or other devices. To control the network from here, join again with a Weft app code.
+          It joined with a worker-only code, so it lends its CPU and memory but can't see jobs or other devices. To control the network from here, join again with a Mitochondria app code.
         </Empty></div>
       </>
     );
@@ -66,7 +66,7 @@ export function Home() {
         <div className="mx-auto max-w-[860px] space-y-7 px-6 py-8">
           <div>
             <h1 className="g-title text-2xl font-semibold">{greeting()}</h1>
-            <p className="mt-1 text-muted">Run a command or hand a task to an agent. Weft puts it on whichever device has the most room.</p>
+            <p className="mt-1 text-muted">Run a command or hand a task to an agent. Mitochondria puts it on whichever device has the most room.</p>
           </div>
 
           <div className="grid grid-cols-4 gap-3">

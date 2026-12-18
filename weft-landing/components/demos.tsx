@@ -183,18 +183,18 @@ export function TermClip() {
 export function PatchClip() {
   const [r, t] = useClip(12, 650);
   return (
-    <Clip r={r} label="weft diff shows what an agent changed, weft apply brings it into your repo.">
+    <Clip r={r} label="mito diff shows what an agent changed, mito apply brings it into your repo.">
       <Mini title="~/app">
         <div className="space-y-1 font-mono text-[11px]">
           <p className="text-hi">
-            <span className="text-faint">$ </span>weft diff 7f3a --stat
+            <span className="text-faint">$ </span>mito diff 7f3a --stat
           </p>
           {t >= 1 && <p className="rise text-mut"> src/net.rs     | 31 +++++++---</p>}
           {t >= 2 && <p className="rise text-mut"> tests/retry.rs | 16 ++++++++</p>}
           {t >= 3 && <p className="rise text-mut"> 2 files changed, +40 −7</p>}
           {t >= 5 && (
             <p className="rise pt-1 text-hi">
-              <span className="text-faint">$ </span>weft apply 7f3a
+              <span className="text-faint">$ </span>mito apply 7f3a
             </p>
           )}
           {t >= 6 && <p className="rise text-hi">✓ applied cleanly</p>}
@@ -326,14 +326,14 @@ export function JoinClip() {
   );
 }
 
-const TOOLS = ["weft_devices", "weft_spawn_agent", "weft_run", "weft_jobs", "weft_diff", "weft_cancel"];
+const TOOLS = ["mito_devices", "mito_spawn_agent", "mito_run", "mito_jobs", "mito_diff", "mito_cancel"];
 export function McpClip() {
   const [r, t] = useClip(14, 450);
   return (
     <Clip r={r} label="Adding Mitochondria to Claude Code as an MCP server; its tools appear.">
       <Mini title="terminal · laptop">
         <p className="font-mono text-[11px] text-hi">
-          <span className="text-faint">$ </span>claude mcp add weft -- weft mcp
+          <span className="text-faint">$ </span>claude mcp add mito -- mito mcp
         </p>
         <div className="mt-3 flex flex-wrap gap-1.5">
           {TOOLS.slice(0, Math.max(0, t - 1)).map((n) => (

@@ -82,7 +82,7 @@ export interface Device {
     accepting: boolean;
     not_accepting_reason?: string | null;
     share?: Share;
-    weft_mem_mb?: number;
+    mito_mem_mb?: number;
   };
   online: boolean;
   draining: boolean;

@@ -10,7 +10,7 @@ export function MemoryBar({ device, jobs, withNote = true }: { device: Device; j
   const key = JSON.stringify([device.resources, device.online, mine.map((j) => [j.id, j.mem_now_mb, j.spec.resources])]);
   useEffect(() => {
     const el = ref.current;
-    const mb = globalThis.WeftMemoryBar;
+    const mb = globalThis.MitoMemoryBar;
     if (!el || !mb) return;
     if (!device.online) { el.textContent = ""; return; }
     mb.renderMemoryBar(el, mb.segments(device, mine), withNote ? { device } : undefined);
@@ -20,7 +20,7 @@ export function MemoryBar({ device, jobs, withNote = true }: { device: Device; j
 }
 
 export function memJobLines(device: Device, jobs: Job[]) {
-  const mb = globalThis.WeftMemoryBar;
+  const mb = globalThis.MitoMemoryBar;
   if (!mb) return [];
   return jobs
     .filter((j) => j.device_id === device.info.device_id && !isDone(j) && j.mem_now_mb != null)

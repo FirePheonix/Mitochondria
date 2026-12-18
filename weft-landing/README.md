@@ -1,6 +1,6 @@
 # weft-landing
 
-The Weft website and account server, in one Next.js app:
+The Mitochondria website and account server, in one Next.js app:
 
 - `/`: the landing page
 - `/login`, `/account`: Google sign-in for the web
@@ -22,7 +22,7 @@ npm run dev                  # http://localhost:3000
 1. In Google Cloud console, open APIs & Services, then Credentials, and create an OAuth client ID of type **Web application**.
 2. Add the redirect URIs `http://localhost:3000/api/auth/google/callback` and `https://YOUR-DOMAIN/api/auth/google/callback`.
 3. Put the client ID and secret in `GOOGLE_CLIENT_ID` and `GOOGLE_CLIENT_SECRET`, and a random `AUTH_SECRET` (the command is in `.env.example`).
-4. Deploy (for example on Vercel), set the same three variables there, and point the desktop app at the site with `WEFT_ACCOUNT_URL=https://YOUR-DOMAIN`, or change `ACCOUNT_URL` in `desktop/electron/src/account.ts`.
+4. Deploy (for example on Vercel), set the same three variables there, and point the desktop app at the site with `MITO_ACCOUNT_URL=https://YOUR-DOMAIN`, or change `ACCOUNT_URL` in `desktop/electron/src/account.ts`.
 
 Until the variables are set, `/login` says which ones are missing.
 

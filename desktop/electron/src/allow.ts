@@ -1,4 +1,4 @@
-/** Open only pages of Weft's own repository (downloads, docs). Port of the Tauri `allowed_url`. */
+/** Open only pages of Mitochondria's own repository (downloads, docs). Port of the Tauri `allowed_url`. */
 export const REPO = 'https://github.com/FirePheonix/agent-distib-compute';
 
 export function allowedUrl(url: string): boolean {

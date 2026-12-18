@@ -3,7 +3,7 @@
 // this folder. Keep the two in step; shared/memory-bar.test.mjs covers the rules.
 import type { DeviceView, Job } from "./types";
 
-export type SegKind = "other" | "weft" | "job" | "free" | "reserve";
+export type SegKind = "other" | "mito" | "job" | "free" | "reserve";
 export interface Seg { label: string; mb: number; kind: SegKind; over: boolean }
 export interface Segs { items: Seg[]; over: boolean }
 
@@ -22,8 +22,8 @@ export function segments(d: DeviceView, jobs: Job[]): Segs {
   const usable = Math.max(0, Math.min(total - reserve, share ?? Infinity));
   const running = jobs.filter((j) => typeof j.mem_now_mb === "number");
   const jobItems: Seg[] = running.map((j) => ({ label: jobLabel(j), mb: num(j.mem_now_mb), kind: "job", over: false }));
-  const weft = Math.min(num(r.weft_mem_mb), total);
-  const used = weft + jobItems.reduce((a, s) => a + s.mb, 0);
+  const mito = Math.min(num(r.mito_mem_mb), total);
+  const used = mito + jobItems.reduce((a, s) => a + s.mb, 0);
   const other = Math.min(Math.max(0, total - num(r.mem_available_mb) - used), Math.max(0, total - used));
   const remaining = Math.max(0, total - used - other);
   const free = Math.max(0, Math.min(usable - used, remaining));
@@ -31,9 +31,9 @@ export function segments(d: DeviceView, jobs: Job[]): Segs {
   const over = share !== null && used > share;
   const items: Seg[] = [
     { label: "Other apps", mb: other, kind: "other", over },
-    { label: "Weft", mb: weft, kind: "weft", over },
+    { label: "Mitochondria", mb: mito, kind: "mito", over },
     ...jobItems,
-    { label: "free for Weft", mb: free, kind: "free", over },
+    { label: "free for Mitochondria", mb: free, kind: "free", over },
     { label: d.info.platform === "android" ? "kept for phone" : "kept for this device", mb: kept, kind: "reserve", over },
   ];
   const sum = items.reduce((a, s) => a + s.mb, 0);
@@ -59,7 +59,7 @@ export function jobLine(j: Job): string {
 export function summary(d: DeviceView, segs: Segs): string {
   const by = (k: SegKind) => segs.items.filter((s) => s.kind === k).reduce((a, s) => a + s.mb, 0);
   const share = d.resources.share?.mem_mb;
-  if (segs.over) return `Weft is using ${fmt(by("weft") + by("job"))}, over the ${fmt(share ?? 0)} limit. Running work carries on; new work waits.`;
-  if (typeof share === "number") return `Weft may use up to ${fmt(share)} here; ${fmt(by("free"))} is free for it.`;
-  return `${fmt(by("free"))} is free for Weft.`;
+  if (segs.over) return `Mitochondria is using ${fmt(by("mito") + by("job"))}, over the ${fmt(share ?? 0)} limit. Running work carries on; new work waits.`;
+  if (typeof share === "number") return `Mitochondria may use up to ${fmt(share)} here; ${fmt(by("free"))} is free for it.`;
+  return `${fmt(by("free"))} is free for Mitochondria.`;
 }

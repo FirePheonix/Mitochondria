@@ -20,7 +20,7 @@ const DEVICES = [
 const AGENTS = [
   {
     id: "a1",
-    task: "README for weft-proto",
+    task: "README for mito-proto",
     device: "desktop",
     spawn: 3,
     start: 5,
@@ -30,7 +30,7 @@ const AGENTS = [
   },
   {
     id: "a2",
-    task: "README for weft-worker",
+    task: "README for mito-worker",
     device: "desktop",
     spawn: 4,
     start: 6,
@@ -40,31 +40,31 @@ const AGENTS = [
   },
   {
     id: "a3",
-    task: "README for weft-cli",
+    task: "README for mito-cli",
     device: "pixel",
     spawn: 5,
     start: 8,
     end: 32,
     diff: "+142 −0",
-    steps: ["Read src/main.rs", "Bash weft --help", "Read src/mcp.rs", "Write README.md", "Edit README.md"],
+    steps: ["Read src/main.rs", "Bash mito --help", "Read src/mcp.rs", "Write README.md", "Edit README.md"],
   },
 ] as const;
 
 const LOG: { at: number; kind: "user" | "tool" | "out" | "ok" | "text"; text: string }[] = [
   { at: 1, kind: "user", text: "Write a README for each crate. Use the other machines." },
-  { at: 2, kind: "tool", text: "weft_devices" },
+  { at: 2, kind: "tool", text: "mito_devices" },
   { at: 2, kind: "out", text: "3 online · 33.3G free · all three have claude" },
-  { at: 3, kind: "tool", text: 'weft_spawn_agent claude "README for weft-proto"' },
+  { at: 3, kind: "tool", text: 'mito_spawn_agent claude "README for mito-proto"' },
   { at: 3, kind: "out", text: "placed on desktop · most room after placing" },
-  { at: 4, kind: "tool", text: 'weft_spawn_agent claude "README for weft-worker"' },
+  { at: 4, kind: "tool", text: 'mito_spawn_agent claude "README for mito-worker"' },
   { at: 4, kind: "out", text: "placed on desktop" },
-  { at: 5, kind: "tool", text: 'weft_spawn_agent claude "README for weft-cli"' },
+  { at: 5, kind: "tool", text: 'mito_spawn_agent claude "README for mito-cli"' },
   { at: 5, kind: "out", text: "placed on pixel-8 · linux box" },
   { at: 9, kind: "text", text: "Three agents are running. I'll wait for them." },
-  { at: 24, kind: "ok", text: "weft-proto finished · 1 file +184" },
-  { at: 28, kind: "ok", text: "weft-worker finished · 1 file +231" },
-  { at: 32, kind: "ok", text: "weft-cli finished · 1 file +142" },
-  { at: 34, kind: "tool", text: "weft_diff × 3  →  git apply" },
+  { at: 24, kind: "ok", text: "mito-proto finished · 1 file +184" },
+  { at: 28, kind: "ok", text: "mito-worker finished · 1 file +231" },
+  { at: 32, kind: "ok", text: "mito-cli finished · 1 file +142" },
+  { at: 34, kind: "tool", text: "mito_diff × 3  →  git apply" },
   { at: 36, kind: "text", text: "Done. Three READMEs, written on two other machines. Nothing ran here but me." },
 ];
 

@@ -1,6 +1,6 @@
 # Security model
 
-Weft runs other people's commands on your devices, so the whole design rests
+Mitochondria runs other people's commands on your devices, so the whole design rests
 on one question: who may make a device run something?
 
 ## Trust boundaries
@@ -32,7 +32,7 @@ the most attacked surface.
 | Devices | A device id belongs to the token that first registered it. Another token can't take it over (an admin can forget the device to reset it). |
 | API | Tokens go in `Authorization: Bearer`. A `?token=` is accepted only on the event WebSocket, which browsers can't give headers. |
 | Workers | Discovery (UDP beacons) is used only to pair for the first time. After that the worker is pinned to its coordinator's address. If two coordinators answer, it refuses to guess. |
-| Jobs | Job ids are checked before they touch the filesystem. Jobs don't inherit the worker's `WEFT_*` settings. Git URLs and revisions can't become options, and unsafe transports are off. |
+| Jobs | Job ids are checked before they touch the filesystem. Jobs don't inherit the worker's `MITO_*` settings. Git URLs and revisions can't become options, and unsafe transports are off. |
 | Linux box | The download is pinned by SHA-256. Unpacking never follows a symlink out of the filesystem. |
 | UIs | Every remote string is escaped. The desktop app and dashboard run under a strict Content-Security-Policy, because the desktop UI can act with the admin token. |
 | Output | Each job's stored output is capped, so a worker can't fill the coordinator's disk. |

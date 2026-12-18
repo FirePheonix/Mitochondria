@@ -11,7 +11,7 @@ export interface Route {
   full: boolean;
 }
 
-// Hash routes work the same from app://weft/, Tauri and a plain file server.
+// Hash routes work the same from app://mito/, Tauri and a plain file server.
 const parse = (): Route => {
   const parts = window.location.hash.replace(/^#\/?/, "").split("?")[0].split("/").filter(Boolean).map(decodeURIComponent);
   const page = (PAGES as string[]).includes(parts[0]) ? (parts[0] as Page) : "home";

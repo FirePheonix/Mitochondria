@@ -2,7 +2,7 @@
 
 A phone is a poor build machine, but it is a fine place to run `npm`, `python`,
 `git`, `vite` and most things an agent reaches for, if it has a real Linux
-userland. The **Linux box** gives the Weft app one: an Ubuntu filesystem that
+userland. The **Linux box** gives the Mitochondria app one: an Ubuntu filesystem that
 jobs run inside, with no root and no Termux.
 
 Status: experimental. Android only.
@@ -10,8 +10,8 @@ Status: experimental. Android only.
 ## How it works
 
 ```
-Weft app (Android)
- ├─ libweftworker.so      the worker, a native executable (already shipped)
+Mitochondria app (Android)
+ ├─ libmitoworker.so      the worker, a native executable (already shipped)
  ├─ libproot.so           proot: runs programs "inside" a directory
  ├─ libproot-loader.so    proot's loader (so it never execs from app data)
  ├─ libtalloc.so, libandroid-shmem.so   proot's two libraries
@@ -50,7 +50,7 @@ Weft app (Android)
 
 1. `BackendKind::LinuxBox` in the protocol; the scheduler only places such jobs
    on devices that list it.
-2. `weft-worker`: the proot command line, `box install` (verify and unpack the
+2. `mito-worker`: the proot command line, `box install` (verify and unpack the
    downloaded archive), `box status`, `box remove`, and the backend itself.
 3. The Android module: download with progress, start the worker with the box
    flags, report size and state.
@@ -59,7 +59,7 @@ Weft app (Android)
 
 ## Deleting
 
-The filesystem is the biggest thing Weft puts on a phone (about 100 MB, more
+The filesystem is the biggest thing Mitochondria puts on a phone (about 100 MB, more
 once toolchains are installed). It is removed only when the owner says so, from
 the **This phone** tab, which shows its size. Job workspaces inside it follow
 the normal rule: removed 24 hours after the job ends, or oldest first when the

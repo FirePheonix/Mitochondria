@@ -33,7 +33,7 @@ export const app = {
 export type AccountUser = { sub: string; email: string; name: string; picture?: string };
 export type Account = { user: AccountUser; expires_at: number; server: string } | null;
 
-/** The Weft account: sign-in happens in the system browser (see docs/accounts-and-sign-in.md). */
+/** The Mitochondria account: sign-in happens in the system browser (see docs/accounts-and-sign-in.md). */
 export const account = {
   get: () => invoke<Account>("account_get"),
   signIn: () => invoke<AccountUser>("account_sign_in"),

@@ -3,7 +3,7 @@
 Status: plan. Builds on token revocation and device binding (see security.md),
 and lands after them because it changes the coordinator's core job state.
 
-Weft starts as "my laptop and my phone". It should stay calm at twenty devices,
+Mitochondria starts as "my laptop and my phone". It should stay calm at twenty devices,
 thousands of jobs and months of uptime. This covers what an owner needs to keep
 it that way, and what the coordinator must do by itself.
 

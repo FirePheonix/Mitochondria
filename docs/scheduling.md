@@ -4,7 +4,7 @@ Status: built (build order steps 1 to 3: core, missed runs and conditions, agent
 
 ## What it is
 
-A **schedule** is a saved job that Weft starts for you later, once or on a repeat:
+A **schedule** is a saved job that Mitochondria starts for you later, once or on a repeat:
 
 - "Every night at 2 am, run the test suite on the desktop."
 - "Every weekday at 9, have Claude on my laptop summarise yesterday's commits."
@@ -72,9 +72,9 @@ A per-schedule `if_still_running` choice: `skip` (default), `queue` (start when 
 
 ## Agents scheduling agents
 
-This is the part that makes Weft more than cron.
+This is the part that makes Mitochondria more than cron.
 
-- **MCP tools**: `weft_schedule`, `weft_schedules`, `weft_unschedule`, `weft_schedule_pause`/`resume`. An agent on any device can create a schedule for any device it is allowed to reach: "tell the laptop's Claude to review open PRs at 9 tomorrow".
+- **MCP tools**: `mito_schedule`, `mito_schedules`, `mito_unschedule`, `mito_schedule_pause`/`resume`. An agent on any device can create a schedule for any device it is allowed to reach: "tell the laptop's Claude to review open PRs at 9 tomorrow".
 - **Self follow-up**: a one-shot `at` schedule with the same agent, device and repo, and a prompt that says what to continue. Result of the earlier run (job id and summary) is passed in as context.
 - **Guard rails**:
   - agent-created schedules are labelled with who made them and from which job;
@@ -83,7 +83,7 @@ This is the part that makes Weft more than cron.
   - an `expires` date for any repeating schedule an agent creates (default 30 days), after which it asks to be renewed.
 - **Phone as controller**: the phone app lists schedules, pauses them from the lock screen and creates new ones. Phone as target works the same as any worker: Termux worker, `catch_up` policy, battery conditions.
 
-"Claude that is currently running on my laptop" is not something Weft can reach into. What it can do is start a *new* agent run on the laptop with a prompt, in a chosen repo, which is what `JobKind::Agent` already is. Interactive terminals and follow-up prompts in the same workspace (roadmap: agent sessions) would later let a schedule *continue* an earlier session rather than start fresh.
+"Claude that is currently running on my laptop" is not something Mitochondria can reach into. What it can do is start a *new* agent run on the laptop with a prompt, in a chosen repo, which is what `JobKind::Agent` already is. Interactive terminals and follow-up prompts in the same workspace (roadmap: agent sessions) would later let a schedule *continue* an earlier session rather than start fresh.
 
 ## Data model
 
@@ -120,9 +120,9 @@ schedule_runs(
 
 - **API**: `GET/POST /api/schedules`, `GET/PATCH/DELETE /api/schedules/{id}`, `POST .../pause`, `.../resume`, `.../run-now`, `GET .../runs`.
 - **CLI**:
-  - `weft schedule add --cron "0 2 * * *" --device desktop -- cargo test`
-  - `weft schedule agent --every 6h --device laptop --repo ~/code/app claude "triage new issues"`
-  - `weft schedule list | pause | resume | run-now | rm`
+  - `mito schedule add --cron "0 2 * * *" --device desktop -- cargo test`
+  - `mito schedule agent --every 6h --device laptop --repo ~/code/app claude "triage new issues"`
+  - `mito schedule list | pause | resume | run-now | rm`
 - **MCP**: the five tools above.
 - **Dashboard**: a Schedules view (next run, last result, target device, owner), a "Schedule this" button on any finished job, and a small calendar-style preview of the next five run times when editing.
 - **Phone app**: list, pause/resume, "run now".

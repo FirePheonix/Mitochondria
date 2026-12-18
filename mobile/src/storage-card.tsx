@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Text, View, type ViewStyle } from "react-native";
-import { WeftWorker, type StorageScan } from "../modules/weft-worker";
+import { MitoWorker, type StorageScan } from "../modules/mito-worker";
 import { useTheme } from "./theme";
 import { Button } from "./ui";
 
@@ -31,7 +31,7 @@ export function storageRows(scan: StorageScan): Row[] {
   return rows;
 }
 
-/** What Weft keeps on this phone, with a Clear button per row. */
+/** What Mitochondria keeps on this phone, with a Clear button per row. */
 export function StorageCard({ card, label }: { card: ViewStyle; label: object }) {
   const t = useTheme();
   const [rows, setRows] = useState<Row[] | null>(null);
@@ -39,7 +39,7 @@ export function StorageCard({ card, label }: { card: ViewStyle; label: object })
   const [note, setNote] = useState<string | null>(null);
 
   const refresh = useCallback(() => {
-    WeftWorker?.cleanPreview().then((s) => setRows(storageRows(s))).catch(() => setRows([]));
+    MitoWorker?.cleanPreview().then((s) => setRows(storageRows(s))).catch(() => setRows([]));
   }, []);
   useEffect(refresh, [refresh]);
 
@@ -51,7 +51,7 @@ export function StorageCard({ card, label }: { card: ViewStyle; label: object })
         style: "destructive",
         onPress: () => {
           setBusy(true);
-          WeftWorker?.clean(kinds)
+          MitoWorker?.clean(kinds)
             .then((s) => {
               let freed = s.appCacheFreedMb;
               try {
@@ -69,7 +69,7 @@ export function StorageCard({ card, label }: { card: ViewStyle; label: object })
     ]);
   };
 
-  if (!WeftWorker) return null;
+  if (!MitoWorker) return null;
   const clearable = (rows ?? []).filter((r) => !r.inUse && r.mb > 0);
   const total = clearable.reduce((n, r) => n + r.mb, 0);
 
