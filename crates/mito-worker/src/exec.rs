@@ -23,6 +23,8 @@ pub struct ExecCtx {
     pub agents: HashMap<String, PathBuf>,
     pub allow_path_workspaces: bool,
     pub linux_box: Option<crate::linuxbox::BoxConfig>,
+    /// Set for agent jobs the coordinator gave a token: they run as cells.
+    pub cell: Option<crate::cell::Cell>,
 }
 
 #[derive(Clone)]
@@ -669,7 +671,7 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("mito-badid-{}", uuid::Uuid::new_v4()));
         let (out, _rx) = mpsc::unbounded_channel();
         let (_tx, procs) = watch::channel(Arc::new(ProcSnapshot::default()));
-        let ctx = ExecCtx { data_dir: dir.clone(), out, procs, agents: HashMap::new(), allow_path_workspaces: false, linux_box: None };
+        let ctx = ExecCtx { data_dir: dir.clone(), out, procs, agents: HashMap::new(), allow_path_workspaces: false, linux_box: None, cell: None };
         let (_c, ctl) = mpsc::unbounded_channel();
         let o = run("../x".into(), 1, JobSpec::shell("true"), ctx, ctl).await;
         assert!(matches!(o.reason, ExitReason::SpawnFailed { ref message } if message.contains("invalid job id")));

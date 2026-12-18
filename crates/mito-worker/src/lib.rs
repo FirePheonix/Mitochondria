@@ -829,7 +829,7 @@ impl Worker {
                 let resources = self.resources();
                 Some(self.telemetry(resources))
             }
-            CoordMsg::StartJob { job_id, attempt, spec } => {
+            CoordMsg::StartJob { job_id, attempt, spec, access } => {
                 if let Some(reason) = self.refuse(&job_id, &spec) {
                     return Some(WorkerMsg::JobRejected { job_id, reason });
                 }
@@ -848,6 +848,16 @@ impl Worker {
                     agents: self.agent_paths.clone(),
                     allow_path_workspaces: self.cfg.allow_path_workspaces,
                     linux_box: self.cfg.linux_box.clone(),
+                    cell: access.zip(self.coordinator.clone()).map(|(token, addr)| cell::Cell {
+                        // Inside the Linux box, 127.0.0.1 is still this device.
+                        url: format!("http://{addr}"),
+                        token,
+                        job_id: job_id.clone(),
+                        run: spec.group.clone(),
+                        parent: spec.parent.clone(),
+                        device: self.info.name.clone(),
+                        mito: self.mito.clone().filter(|_| spec.backend == BackendKind::Process),
+                    }),
                 };
                 let out = self.out_tx.clone();
                 tokio::spawn(async move {
