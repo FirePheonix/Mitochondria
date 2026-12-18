@@ -4,11 +4,9 @@ import { ThemeToggle } from "./site-client";
 import { LoomDemo } from "./loom-demo";
 import { ProductTour } from "./walkthrough";
 import { OsDownload } from "./os-download";
-import { DotField } from "./dot-field";
-import { AgentChip } from "./agent-mark";
 import { MARKS } from "./platform-marks";
 import { TerminalsShowcase } from "./terminals";
-import { AgentSlot } from "./agent-slot";
+import { AgentChip } from "./agent-mark";
 import {
   BatteryClip,
   CleanClip,
@@ -103,10 +101,6 @@ export function Hero() {
   return (
     <>
       <section className="relative isolate z-10 px-5 pt-14 pb-20 text-center sm:px-8 sm:pt-16 sm:pb-24">
-        {/* Background only is clipped, so the download menu can hang below. */}
-        <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden" aria-hidden>
-          <DotField className="inset-x-0 top-0 h-full" />
-        </div>
         <div className="avail mx-auto">
           <span className="text-mut">available on</span>
           {platforms.map(({ k, label }, i) => {
@@ -119,16 +113,13 @@ export function Hero() {
             );
           })}
         </div>
-        <h1 className="h-hero mx-auto mt-9 max-w-[1100px]">
-          <span className="grad">Your laptop has work to do.</span>
-          <br />
-          <span className="grad-dim">Let your other machines</span>
-          <br className="hidden sm:block" /> <span className="grad-dim">handle</span> <AgentSlot />
+        <h1 className="h-hero mx-auto mt-9 max-w-[1200px] lg:whitespace-nowrap">
+          <span className="grad">Your RAM is getting wasted on you.</span>
         </h1>
-        <p className="hero-sub mx-auto mt-8 max-w-[900px]">
-          Start <AgentChip agent="claude" /> on your desktop, <AgentChip agent="codex" /> on the spare laptop and{" "}
-          <AgentChip agent="opencode" /> on your phone. Watch every terminal and type into it from one window, while the
-          laptop in front of you stays fast.
+        <p className="hero-sub mx-auto mt-7 max-w-[1120px]">
+          Your laptop has work to do. Let your other machines handle the <AgentChip agent="claude" />,{" "}
+          <AgentChip agent="codex" />, <AgentChip agent="gemini" /> or <AgentChip agent="opencode" /> agents.
+          <br className="hidden sm:block" /> Each one runs where there&apos;s room, and its terminal streams back to you.
         </p>
 
         <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
