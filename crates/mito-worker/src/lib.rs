@@ -233,6 +233,11 @@ struct Worker {
     disk_used_mb: Arc<AtomicU64>,
     sweeping: Arc<AtomicBool>,
     last_sweep: Option<Instant>,
+    /// The coordinator this worker talks to, as `host:port`: what an agent
+    /// job's own `mito` connects to.
+    coordinator: Option<String>,
+    /// The `mito` command on this device, found once.
+    mito: Option<PathBuf>,
 }
 
 enum SessionEnd {
@@ -411,6 +416,8 @@ async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Contr
         disk_used_mb: Arc::new(AtomicU64::new(0)),
         sweeping: Arc::new(AtomicBool::new(false)),
         last_sweep: None,
+        coordinator: None,
+        mito: cell::find_mito(),
     };
     platform::notify_status(0);
     w.housekeeping();
@@ -425,6 +432,7 @@ async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Contr
 impl Worker {
     async fn connect_loop(&mut self, addr: &str, ctl: &mut mpsc::UnboundedReceiver<Control>) -> Result<()> {
         let url = net::worker_url(addr);
+        self.coordinator = Some(net::base_addr(addr));
         let mut backoff = Duration::from_millis(500);
         loop {
             if self.shutting_down && self.jobs.is_empty() {
