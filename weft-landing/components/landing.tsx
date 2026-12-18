@@ -418,7 +418,7 @@ export function Developers() {
           <div className="win-bar">
             <Logo className="size-3.5 opacity-75" /> mito
           </div>
-          <pre className="overflow-x-auto px-5 py-4 font-mono text-[12.5px] leading-[1.75]">
+          <pre className="overflow-x-auto px-5 py-4 font-mono text-[12.5px] leading-[1.75] max-sm:px-4 max-sm:text-[12px] max-sm:break-words max-sm:whitespace-pre-wrap">
             {CMDS.map(([c, n]) => (
               <span key={c} className="block [&:not(:first-child)]:mt-2">
                 <span className="block text-faint"># {n}</span>
