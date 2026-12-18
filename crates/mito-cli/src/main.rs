@@ -232,6 +232,11 @@ enum Cmd {
     },
     /// Serve the Model Context Protocol on stdio for agents.
     Mcp,
+    /// Runs: each orchestrator session and the jobs it started.
+    Runs {
+        #[arg(long)]
+        json: bool,
+    },
     /// The agents in a run, on every device.
     Peers {
         /// The run (default: this cell's, else the most recent).
@@ -496,6 +501,30 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
         Cmd::Schedule { cmd } => schedule::dispatch(c, cmd).await,
         Cmd::Mcp => {
             mcp::serve(c.clone()).await?;
+            Ok(0)
+        }
+        Cmd::Runs { json } => {
+            let runs: Vec<mito_proto::RunView> = c.get("/api/runs").await?;
+            if json {
+                println!("{}", serde_json::to_string_pretty(&runs)?);
+            } else if runs.is_empty() {
+                println!("No runs yet. They start when an agent uses mito (mito mcp install).");
+            } else {
+                for r in &runs {
+                    let who = r.agent.clone().unwrap_or_else(|| "orchestrator".into());
+                    let state = if r.alive { "running" } else { "stopped" };
+                    let mail = if r.unread > 0 { format!(" · {} unread", r.unread) } else { String::new() };
+                    println!(
+                        "{}  {who} on {} ({state}) · {} running, {} queued, {} done, {} failed{mail}",
+                        r.id,
+                        r.device.as_deref().unwrap_or("?"),
+                        r.running,
+                        r.queued,
+                        r.succeeded,
+                        r.failed
+                    );
+                }
+            }
             Ok(0)
         }
         Cmd::Peers { run } => {
