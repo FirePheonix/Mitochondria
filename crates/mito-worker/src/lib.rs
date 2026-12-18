@@ -1168,6 +1168,16 @@ mod tests {
     }
 
     #[test]
+    fn fallbacks_are_saved_one_per_line() {
+        let dir = std::env::temp_dir().join(format!("mito-fallbacks-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        assert!(load_fallbacks(&dir).is_empty());
+        std::fs::write(dir.join(FALLBACKS_FILE), "10.0.0.9:7070\n\n desk:7070 \n").unwrap();
+        assert_eq!(load_fallbacks(&dir), vec!["10.0.0.9:7070".to_string(), "desk:7070".to_string()]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn outbox_drops_oldest_output_never_results() {
         let mut o = Outbox { q: VecDeque::new(), output_bytes: 0 };
         let out = |n: usize| WorkerMsg::JobOutput {
