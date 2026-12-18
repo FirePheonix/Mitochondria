@@ -110,7 +110,8 @@ export function Sidebar({ route }: { route: Route }) {
   const fleet = [...devices].sort((x, y) => Number(y.online) - Number(x.online) || x.info.name.localeCompare(y.info.name)).slice(0, 5);
   const netName = app.mode === "host" ? `${app.name}'s network` : stripScheme(app.url) || "Network";
   const dark = document.documentElement.classList.contains("dark");
-  const health = store.netError ? "red" : app.worker && app.worker.state !== "connected" ? "orange" : "green";
+  const onStandby = !!store.cluster?.serving_as_standby;
+  const health = store.netError ? "red" : onStandby || (app.worker && app.worker.state !== "connected") ? "orange" : "green";
 
   return (
     <aside className="relative isolate flex h-full w-[256px] shrink-0 flex-col border-r border-line g-sidebar">
@@ -131,8 +132,9 @@ export function Sidebar({ route }: { route: Route }) {
               <div className="px-2.5 py-2">
                 <div className="flex items-center gap-1.5 text-sm font-medium">
                   <Dot tone={health} />
-                  {store.netError ? "Can't reach the coordinator" : app.mode === "host" ? "Hosting" : "Joined"}
+                  {store.netError ? "Can't reach the coordinator" : onStandby ? "Running on the standby" : app.mode === "host" ? "Hosting" : "Joined"}
                 </div>
+                {onStandby && !store.netError && <p className="mt-1 text-xs text-muted">The main machine is away. Work carries on here, and goes back when it returns.</p>}
                 <div className="mt-0.5 break-all font-mono text-xs text-faint">{app.mode === "host" ? app.lan_address || "this computer" : stripScheme(app.url)}</div>
               </div>
               <hr className="my-1 border-line" />
