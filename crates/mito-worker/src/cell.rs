@@ -253,4 +253,24 @@ mod tests {
         assert_eq!(cell(true).adjust(s.clone(), Path::new("/d")).kind, s.kind);
     }
 
+    #[test]
+    fn files_hold_the_token_and_env_wires_opencode_and_gemini() {
+        let dir = std::env::temp_dir().join(format!("mito-cell-{}", std::process::id()));
+        let c = cell(true);
+        assert!(c.prepare(&dir, "claude").unwrap().is_empty());
+        let profile: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("mito.json")).unwrap()).unwrap();
+        assert_eq!(profile["token"], "secret");
+        assert_eq!(profile["group"], "mcp-laptop-1");
+        let mcp: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("claude-mcp.json")).unwrap()).unwrap();
+        assert_eq!(mcp["mcpServers"]["mito"]["args"][0], "mcp");
+        let env = c.prepare(&dir, "opencode").unwrap();
+        assert!(env[0].0 == "OPENCODE_CONFIG_CONTENT" && env[0].1.contains("\"local\"") && !env[0].1.contains("secret"));
+        let env = c.prepare(&dir, "gemini").unwrap();
+        assert_eq!(env[0].0, "GEMINI_CLI_SYSTEM_DEFAULTS_PATH");
+        std::fs::remove_dir_all(&dir).unwrap();
+        let vars: std::collections::HashMap<_, _> = c.env().into_iter().collect();
+        assert_eq!(vars["MITO_URL"], "http://10.0.0.2:7070");
+        assert_eq!(vars["MITO_GROUP"], "mcp-laptop-1");
+        assert!(vars["PATH"].starts_with(&*PathBuf::from("/opt/mito").to_string_lossy()));
+    }
 }
