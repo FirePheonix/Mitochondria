@@ -193,6 +193,7 @@ mod tests {
             activity: None,
             agent_session: None,
             summary: None,
+            restarts: 0,
         }
     }
 

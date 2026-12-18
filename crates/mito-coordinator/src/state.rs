@@ -459,6 +459,7 @@ impl Coordinator {
             activity: None,
             agent_session: None,
             summary: None,
+            restarts: 0,
             mem_now_mb: None,
         };
         self.db().save_job(&job)?;

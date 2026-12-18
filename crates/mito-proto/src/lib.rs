@@ -339,7 +339,18 @@ pub struct JobSpec {
     /// The agent session to resume. Set by the coordinator, not by clients.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub resume_session: Option<String>,
+    /// How many times to run the job again when it fails (exits non-zero or
+    /// cannot start). Separate from `max_retries`, which covers a lost device.
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub restart_on_fail: u32,
 }
+
+fn is_zero_u32(v: &u32) -> bool {
+    *v == 0
+}
+
+/// Most times a failing job is run again.
+pub const MAX_RESTART_ON_FAIL: u32 = 5;
 
 /// The size of a job's terminal, in character cells.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -375,6 +386,7 @@ impl JobSpec {
             pty: None,
             continues: None,
             resume_session: None,
+            restart_on_fail: 0,
         }
     }
 
@@ -493,6 +505,9 @@ pub struct Job {
     /// How an agent job ended, in the agent's words.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub summary: Option<JobSummary>,
+    /// Times it was run again after failing (see `JobSpec::restart_on_fail`).
+    #[serde(default, skip_serializing_if = "is_zero_u32")]
+    pub restarts: u32,
 }
 
 /// What an agent job came to: its final message and the size of its work.

@@ -211,6 +211,7 @@ mod tests {
                 pty: None,
                 continues: None,
                 resume_session: None,
+                restart_on_fail: 0,
             },
             state,
             device_id: Some("d1".into()),
@@ -227,6 +228,7 @@ mod tests {
             activity: None,
             agent_session: None,
             summary: None,
+            restarts: 0,
         }
     }
 

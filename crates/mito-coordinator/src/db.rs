@@ -332,6 +332,7 @@ mod tests {
             activity: None,
             agent_session: None,
             summary: None,
+            restarts: 0,
         };
         db.save_job(&job).unwrap();
         let mut done = job.clone();
