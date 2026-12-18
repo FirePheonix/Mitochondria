@@ -270,6 +270,28 @@ fn load_fallbacks(data_dir: &Path) -> Vec<String> {
         .unwrap_or_default()
 }
 
+/// The addresses to try, in order: the main one, then the fallbacks.
+fn addresses(main: &str, fallbacks: &[String]) -> Vec<String> {
+    let mut v = vec![main.to_string()];
+    for f in fallbacks {
+        if !v.iter().any(|a| net::base_addr(a) == net::base_addr(f)) {
+            v.push(f.clone());
+        }
+    }
+    v
+}
+
+/// Which of `len` addresses to try after address `at`: after a session
+/// (`connected`), the main one again; after a failure, the next one. Also
+/// whether every address has now failed in a row (time to back off).
+fn next_address(at: usize, len: usize, connected: bool) -> (usize, bool) {
+    if connected || len <= 1 {
+        return (0, !connected);
+    }
+    let next = (at + 1) % len;
+    (next, next == 0)
+}
+
 enum SessionEnd {
     Lost,
     Offline(Duration),
@@ -464,24 +486,42 @@ async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Contr
 
 impl Worker {
     async fn connect_loop(&mut self, addr: &str, ctl: &mut mpsc::UnboundedReceiver<Control>) -> Result<()> {
-        let url = net::worker_url(addr);
-        self.coordinator = Some(net::base_addr(addr));
         let mut backoff = Duration::from_millis(500);
+        let mut at = 0;
         loop {
             if self.shutting_down && self.jobs.is_empty() {
                 return Ok(());
             }
+            // The main address first, then where the standby serves if it took over.
+            let addrs = addresses(addr, &self.fallbacks);
+            let here = addrs[at.min(addrs.len() - 1)].clone();
+            let url = net::worker_url(&here);
+            self.coordinator = Some(net::base_addr(&here));
+            self.status.send_if_modified(|s| {
+                let changed = s.coordinator.as_deref() != Some(here.as_str());
+                s.coordinator = Some(here.clone());
+                changed
+            });
             self.set_state("connecting");
-            let end = match tokio_tungstenite::connect_async(url.as_str()).await {
+            let (end, connected) = match tokio_tungstenite::connect_async(url.as_str()).await {
                 Ok((ws, _)) => {
                     backoff = Duration::from_millis(500);
-                    self.session(ws, ctl).await?
+                    if at > 0 {
+                        info!(%here, "the main coordinator is away; connected to the standby");
+                    }
+                    (self.session(ws, ctl).await?, true)
                 }
                 Err(e) => {
-                    warn!(error = %e, %url, "cannot reach the coordinator; retrying in {:?}", backoff);
-                    SessionEnd::Lost
+                    warn!(error = %e, %url, "cannot reach the coordinator");
+                    (SessionEnd::Lost, false)
                 }
             };
+            let (next, whole_round_failed) = next_address(at, addrs.len(), connected);
+            at = next;
+            if matches!(end, SessionEnd::Lost) && !connected && !whole_round_failed {
+                // Try the next address straight away.
+                continue;
+            }
             let pause = match end {
                 SessionEnd::Shutdown => {
                     self.stop_all();
