@@ -7,8 +7,6 @@ export const VERSION = "0.1.4";
    VERSION past 0.1.4 switches the links over on its own. */
 const APP = VERSION === "0.1.4" ? "Weft" : "Mitochondria";
 const CLI = VERSION === "0.1.4" ? "weft" : "mito";
-/** Your Buy Me a Coffee page: replace with buymeacoffee.com/<your handle>. */
-export const COFFEE = "https://buymeacoffee.com/";
 
 export type OsKey = "windows" | "mac" | "linux" | "android";
 

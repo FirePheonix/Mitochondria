@@ -143,14 +143,6 @@ export const Android = (p: P) => (
   </svg>
 );
 
-export const Coffee = (p: P) => (
-  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden {...p}>
-    <path d="M4 9h13v5a5 5 0 0 1-5 5H9a5 5 0 0 1-5-5V9Z" />
-    <path d="M17 11h1.5a2.5 2.5 0 0 1 0 5H17" />
-    <path d="M8 3.5c-.6.8-.6 1.7 0 2.5M11.5 3.5c-.6.8-.6 1.7 0 2.5" />
-  </svg>
-);
-
 export function Logo({ className = "" }: { className?: string }) {
   // Mitochondria's mark: four rounded slabs, the faces of one cell.
   return (

@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Arrow, Check, Coffee, Download, Github, Logo } from "./icons";
+import { Arrow, Check, Download, Github, Logo } from "./icons";
 import { ThemeToggle } from "./site-client";
 import { LoomDemo } from "./loom-demo";
 import { ProductTour } from "./walkthrough";
@@ -22,7 +22,7 @@ import {
   StreamClip,
   TermClip,
 } from "./demos";
-import { COFFEE, DOWNLOADS, RELEASES, REPO, VERSION } from "@/lib/site";
+import { DOWNLOADS, RELEASES, REPO, VERSION } from "@/lib/site";
 
 /* ---------------- shared bits ---------------- */
 
@@ -136,11 +136,8 @@ export function Hero() {
           <AgentChip agent="gemini" /> or <AgentChip agent="opencode" /> agents.
         </p>
 
-        <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
+        <div className="mt-10">
           <OsDownload />
-          <a className="coffee-btn" href={COFFEE} target="_blank" rel="noreferrer">
-            <Coffee className="size-5" /> Buy me a coffee
-          </a>
         </div>
         <p className="mt-6 text-[14px] text-mut">Runs on the devices you already own. Your code never leaves them.</p>
       </section>
