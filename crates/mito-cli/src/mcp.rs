@@ -123,6 +123,7 @@ fn tools() -> Value {
         "linux_box": { "type": "boolean", "description": "Run inside a phone's Linux box (Ubuntu with apt, npm, git…). Only devices with \"linux_box\": true can; shell commands only." },
         "mem_mb": { "type": "integer", "description": "Memory to reserve on the device (MB)." },
         "timeout_secs": { "type": "integer" },
+        "restart_on_fail": { "type": "integer", "description": "Run it again (up to 5 times, preferring another device) if it fails." },
         "wait_secs": { "type": "integer", "description": "How long to wait for the result (default 120, 0 = return immediately)." }
     });
     let with = |extra: Value| {
@@ -427,6 +428,9 @@ fn apply_placement(spec: &mut JobSpec, args: &Value) -> Result<()> {
     }
     if let Some(t) = n(args, "timeout_secs") {
         spec.limits.timeout_secs = Some(t);
+    }
+    if let Some(r) = n(args, "restart_on_fail") {
+        spec.restart_on_fail = u32::try_from(r).unwrap_or(u32::MAX);
     }
     Ok(())
 }
