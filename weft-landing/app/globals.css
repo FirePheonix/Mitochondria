@@ -1,0 +1,529 @@
+@import "tailwindcss";
+@import "lenis/dist/lenis.css";
+
+/* Weft. Dark, quiet and precise: a near-black page, thin guide lines framing
+   the content, two-tone headings, and live mockups of the product sitting on
+   textured backdrops. Light theme via [data-theme="light"] on <html>. */
+
+:root {
+  --bg: #0a0a0b;
+  --bg-2: #0e0e10;
+  --panel: #111113;
+  --panel-2: #17171a;
+  --fg: #c9c9ce;
+  --hi: #f2f2f3;
+  --mut: #8b8b93;
+  --faint: #55555c;
+  --line: rgb(255 255 255 / 0.08);
+  --line-2: rgb(255 255 255 / 0.14);
+  --chip: rgb(255 255 255 / 0.06);
+  --chip-2: rgb(255 255 255 / 0.1);
+  --primary-bg: #f2f2f3;
+  --primary-fg: #0a0a0b;
+  --grad: linear-gradient(180deg, #ffffff 0%, #d4d4d8 55%, #8e8e96 100%);
+  --grad-dim: linear-gradient(180deg, #6e6e76 0%, #55555c 55%, #3e3e44 100%);
+  --win-shadow: 0 0 0 1px rgb(255 255 255 / 0.1), 0 30px 80px -20px rgb(0 0 0 / 0.8), 0 12px 24px -12px rgb(0 0 0 / 0.6);
+  color-scheme: dark;
+}
+
+[data-theme="light"] {
+  --bg: #fafaf8;
+  --bg-2: #f3f2ee;
+  --panel: #ffffff;
+  --panel-2: #f7f7f8;
+  --fg: #3b3b41;
+  --hi: #0a0a0b;
+  --mut: #6c6e78;
+  --faint: #a3a4ad;
+  --line: rgb(10 10 11 / 0.09);
+  --line-2: rgb(10 10 11 / 0.15);
+  --chip: rgb(10 10 11 / 0.045);
+  --chip-2: rgb(10 10 11 / 0.075);
+  --primary-bg: #0a0a0b;
+  --primary-fg: #fafafa;
+  --grad: linear-gradient(180deg, #0a0a0b 0%, #2e2f35 55%, #5d5f68 100%);
+  --grad-dim: linear-gradient(180deg, #8e9099 0%, #a7a9b1 55%, #c3c4ca 100%);
+  --win-shadow: 0 0 0 1px rgb(10 10 11 / 0.09), 0 30px 70px -24px rgb(20 20 30 / 0.22), 0 10px 22px -12px rgb(20 20 30 / 0.12);
+  color-scheme: light;
+}
+
+@theme inline {
+  --color-bg: var(--bg);
+  --color-bg-2: var(--bg-2);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-fg: var(--fg);
+  --color-hi: var(--hi);
+  --color-mut: var(--mut);
+  --color-faint: var(--faint);
+  --color-line: var(--line);
+  --color-line-2: var(--line-2);
+  --color-chip: var(--chip);
+  --color-chip-2: var(--chip-2);
+  --font-sans: var(--font-sans-face);
+  --font-mono: var(--font-geist-mono);
+}
+
+html {
+  background: var(--bg);
+}
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--fg);
+  font: 400 15px/1.6 var(--font-sans-face), ui-sans-serif, system-ui, sans-serif;
+  /* -4% across the page, like the desktop app; monospace keeps its own. */
+  letter-spacing: -0.04em;
+  font-optical-sizing: auto;
+  -webkit-font-smoothing: antialiased;
+  transition: background-color 0.3s ease;
+}
+code, pre, kbd, .font-mono, .label, .chip, .tag {
+  letter-spacing: 0;
+}
+::selection {
+  background: rgb(127 127 127 / 0.28);
+}
+:focus-visible {
+  outline: 2px solid var(--hi);
+  outline-offset: 2px;
+  border-radius: 6px;
+}
+
+@layer components {
+  /* The frame: a centred column with thin vertical guide lines. */
+  .frame {
+    position: relative;
+    max-width: 1200px;
+    margin: 0 auto;
+    border-inline: 1px solid var(--line);
+  }
+  .rule {
+    border-top: 1px solid var(--line);
+  }
+  .pad {
+    @apply px-5 sm:px-12;
+  }
+
+  .label {
+    font: 400 13px/1 var(--font-geist-mono);
+    color: var(--mut);
+  }
+  .h-hero,
+  .h-sec {
+    background-image: var(--grad);
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    font-weight: 500;
+    text-wrap: balance;
+  }
+  .h-hero {
+    font-size: clamp(2.6rem, 6vw, 4.6rem);
+    line-height: 1.02;
+    letter-spacing: -0.05em;
+  }
+  .h-sec {
+    font-size: clamp(1.9rem, 3.8vw, 3rem);
+    line-height: 1.08;
+    letter-spacing: -0.045em;
+  }
+  .h-hero .dim,
+  .h-sec .dim {
+    background-image: var(--grad-dim);
+    -webkit-background-clip: text;
+    background-clip: text;
+  }
+  .lede {
+    color: var(--mut);
+    font-size: 17px;
+    line-height: 1.6;
+    text-wrap: pretty;
+  }
+
+  .btn {
+    @apply inline-flex items-center justify-center gap-2 whitespace-nowrap font-medium transition;
+    height: 40px;
+    padding: 0 16px;
+    border-radius: 9px;
+    font-size: 14px;
+    color: var(--hi);
+    background: var(--chip);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .btn:hover {
+    background: var(--chip-2);
+    box-shadow: inset 0 0 0 1px var(--line-2);
+  }
+  .btn.primary {
+    background: var(--primary-bg);
+    color: var(--primary-fg);
+    box-shadow: none;
+  }
+  .btn.primary:hover {
+    opacity: 0.9;
+  }
+  .btn.lg {
+    height: 46px;
+    padding: 0 20px;
+    font-size: 15px;
+    border-radius: 10px;
+  }
+  .btn.sm {
+    height: 32px;
+    padding: 0 12px;
+    font-size: 13px;
+    border-radius: 8px;
+  }
+
+  /* Stage: where the product mockups sit. A field of soft colour that drifts
+     slowly, under film grain. Each variant has its own four colours; light
+     mode keeps them airy, dark mode lets them glow faintly through. */
+  .stage {
+    --s1: #ffc8a8;
+    --s2: #a8dcc8;
+    --s3: #fbe7a0;
+    --s4: #a9cdf5;
+    --stage-alpha: 0.85;
+    position: relative;
+    overflow: hidden;
+    isolation: isolate;
+    background: var(--bg-2);
+  }
+  .stage.silver {
+    --s1: #ffb79a;
+    --s2: #ffd6a0;
+    --s3: #f5a8b8;
+    --s4: #b9d8ff;
+  }
+  .stage.blue {
+    --s1: #9cc9ff;
+    --s2: #9de3dc;
+    --s3: #c3ccff;
+    --s4: #ffe3b0;
+  }
+  /* The colour field, larger than the stage so drifting never shows an edge. */
+  .stage::before {
+    content: "";
+    position: absolute;
+    inset: -35%;
+    z-index: -2;
+    pointer-events: none;
+    opacity: var(--stage-alpha);
+    background:
+      radial-gradient(28% 34% at 22% 30%, var(--s1), transparent 70%),
+      radial-gradient(30% 36% at 78% 26%, var(--s2), transparent 70%),
+      radial-gradient(34% 30% at 70% 76%, var(--s3), transparent 70%),
+      radial-gradient(30% 34% at 26% 78%, var(--s4), transparent 70%);
+    filter: blur(40px) saturate(1.1);
+    animation: stage-drift 28s ease-in-out infinite alternate;
+    will-change: transform;
+  }
+  /* Grain and a hairline at the top edge. */
+  .stage::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: 0.35;
+    mix-blend-mode: multiply;
+    box-shadow: inset 0 1px 0 var(--line);
+    background: url("data:image/svg+xml;utf8,<svg xmlns='http://www.w3.org/2000/svg' width='240' height='240'><filter id='g'><feTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2' stitchTiles='stitch'/><feColorMatrix values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 .55 -.1'/></filter><rect width='100%' height='100%' filter='url(%23g)'/></svg>");
+  }
+  :root:not([data-theme="light"]) .stage {
+    --stage-alpha: 0.32;
+    background: #0b0b0c;
+  }
+  :root:not([data-theme="light"]) .stage::after {
+    mix-blend-mode: screen;
+    opacity: 0.18;
+    filter: invert(1);
+  }
+
+  /* Feature rows: cells split by thin lines, a live demo flush on top. */
+  .cells {
+    display: grid;
+  }
+  .cells > * {
+    padding: 28px 20px;
+  }
+  .cells h3 {
+    margin: 0;
+    font-size: 15px;
+    font-weight: 500;
+    color: var(--hi);
+  }
+  .cells p {
+    margin: 8px 0 0;
+    font-size: 14px;
+    color: var(--mut);
+  }
+  .demo {
+    position: relative;
+    overflow: hidden;
+    aspect-ratio: 4 / 3;
+    margin: -28px -20px 22px;
+    background: var(--bg);
+    border-bottom: 1px solid var(--line);
+  }
+
+  /* Windows: mockups of the product. */
+  .win {
+    overflow: hidden;
+    border-radius: 12px;
+    /* Frosted: the stage's colour shows faintly through. */
+    background: color-mix(in srgb, var(--panel) 74%, transparent);
+    backdrop-filter: blur(24px) saturate(1.3);
+    -webkit-backdrop-filter: blur(24px) saturate(1.3);
+    color: var(--hi);
+    font-size: 13px;
+    box-shadow: var(--win-shadow);
+  }
+  .win-bar {
+    @apply flex items-center gap-2;
+    height: 38px;
+    padding: 0 14px;
+    border-bottom: 1px solid var(--line);
+    color: var(--mut);
+    font-size: 12px;
+  }
+  .chip {
+    @apply inline-flex h-6 items-center gap-1.5 rounded-md px-2 font-mono text-[11px];
+    color: var(--mut);
+    background: var(--chip);
+    box-shadow: inset 0 0 0 1px var(--line);
+  }
+  .tag {
+    @apply inline-flex h-5 items-center rounded-[5px] px-[7px] font-mono text-[11.5px];
+    background: var(--chip-2);
+    color: var(--hi);
+  }
+
+  /* Hero: where it runs, and agents named inline. */
+  .avail {
+    @apply inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 rounded-full px-4 py-1.5 text-[13.5px];
+    color: var(--hi);
+    background: var(--chip);
+    box-shadow: inset 0 0 0 1px var(--line);
+    backdrop-filter: blur(8px);
+  }
+  .agent-chip {
+    @apply mx-0.5 inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 align-middle text-[15.5px] font-medium;
+    line-height: 1.5;
+    color: var(--hi);
+    background: var(--chip-2);
+  }
+  /* A faint wash of the stage colours behind the hero. */
+  .wash {
+    position: absolute;
+    inset: -20% -10% 10%;
+    z-index: -2;
+    pointer-events: none;
+    opacity: 0.5;
+    background:
+      radial-gradient(30% 40% at 18% 20%, #ffd2b8, transparent 70%),
+      radial-gradient(28% 36% at 84% 18%, #bfe0ff, transparent 70%),
+      radial-gradient(30% 30% at 60% 70%, #d8f2e2, transparent 70%);
+    filter: blur(30px);
+    animation: stage-drift 32s ease-in-out infinite alternate;
+  }
+  :root:not([data-theme="light"]) .wash {
+    opacity: 0.12;
+  }
+  .dot-field {
+    z-index: -1;
+    animation: field-in 0.9s ease both;
+  }
+
+  /* Sign-in and account pages */
+  .auth-card {
+    border-radius: 16px;
+    padding: 28px;
+    background: color-mix(in srgb, var(--panel) 88%, transparent);
+    box-shadow: var(--win-shadow);
+    backdrop-filter: blur(12px);
+  }
+  .auth-title {
+    margin: 0;
+    font-size: 24px;
+    line-height: 1.2;
+    font-weight: 600;
+    color: var(--hi);
+    text-wrap: balance;
+  }
+  .auth-sub {
+    margin: 10px 0 0;
+    font-size: 14px;
+    color: var(--mut);
+    text-wrap: pretty;
+  }
+  .auth-error {
+    margin: 16px 0 0;
+    border-radius: 9px;
+    padding: 9px 12px;
+    font-size: 13.5px;
+    color: #f0a7a2;
+    background: rgb(224 96 90 / 0.12);
+  }
+  [data-theme="light"] .auth-error {
+    color: #b0352f;
+  }
+
+  /* FAQ */
+  .faq {
+    border-top: 1px solid var(--line);
+  }
+  .faq summary {
+    @apply flex cursor-pointer list-none items-center justify-between gap-6 py-5 text-[15px] font-medium;
+    color: var(--hi);
+  }
+  .faq summary::-webkit-details-marker {
+    display: none;
+  }
+  .faq summary::after {
+    content: "+";
+    font: 300 20px/1 var(--font-geist-mono);
+    color: var(--mut);
+    transition: transform 0.3s ease;
+  }
+  .faq[open] summary::after {
+    transform: rotate(45deg);
+  }
+  .faq p {
+    margin: -6px 0 20px;
+    max-width: 60ch;
+    color: var(--mut);
+    font-size: 14.5px;
+  }
+}
+
+@media (min-width: 640px) {
+  .cells > * {
+    padding: 32px 48px;
+  }
+  .demo {
+    margin: -32px -48px 22px;
+  }
+}
+@media (min-width: 768px) {
+  .cells.c3 {
+    grid-template-columns: repeat(3, 1fr);
+  }
+  .cells.c3 > * + * {
+    border-left: 1px solid var(--line);
+  }
+  .cells.c4 {
+    grid-template-columns: repeat(4, 1fr);
+  }
+  .cells.c4 > * + * {
+    border-left: 1px solid var(--line);
+  }
+  .cells.c4 > * {
+    padding: 28px 24px;
+  }
+}
+@media (max-width: 767px) {
+  .cells > * + * {
+    border-top: 1px solid var(--line);
+  }
+}
+
+/* Header gets its border once you scroll. */
+.site-header {
+  position: sticky;
+  top: 0;
+  z-index: 50;
+  background: color-mix(in srgb, var(--bg) 78%, transparent);
+  backdrop-filter: blur(14px) saturate(1.4);
+  -webkit-backdrop-filter: blur(14px) saturate(1.4);
+  border-bottom: 1px solid transparent;
+  transition: border-color 0.2s;
+}
+.site-header.scrolled {
+  border-bottom-color: var(--line);
+}
+
+/* Reveal on scroll */
+.reveal {
+  opacity: 0;
+  transform: translateY(14px);
+  transition:
+    opacity 0.8s ease,
+    transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.reveal.in {
+  opacity: 1;
+  transform: none;
+}
+
+@keyframes pulse-dot {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.25;
+  }
+}
+.pulse {
+  animation: pulse-dot 1.4s ease-in-out infinite;
+}
+@keyframes stage-drift {
+  0% {
+    transform: translate3d(-4%, -3%, 0) rotate(0deg) scale(1);
+  }
+  50% {
+    transform: translate3d(3%, 2%, 0) rotate(8deg) scale(1.08);
+  }
+  100% {
+    transform: translate3d(-2%, 4%, 0) rotate(-6deg) scale(1.02);
+  }
+}
+@keyframes field-in {
+  from {
+    opacity: 0;
+  }
+}
+@keyframes caret {
+  50% {
+    opacity: 0;
+  }
+}
+.caret {
+  animation: caret 1s steps(1) infinite;
+}
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.rise {
+  animation: rise 0.35s ease-out both;
+}
+@keyframes fill {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+  }
+}

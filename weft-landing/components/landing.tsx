@@ -1,0 +1,613 @@
+import type { ReactNode } from "react";
+import { Android, Apple, Arrow, Check, Download, Github, Linux, Logo, Windows } from "./icons";
+import { ThemeToggle } from "./site-client";
+import { LoomDemo } from "./loom-demo";
+import { ProductTour } from "./walkthrough";
+import { OsDownload } from "./os-download";
+import { DotField } from "./dot-field";
+import { AgentChip } from "./agent-mark";
+import { TerminalsShowcase } from "./terminals";
+import {
+  BatteryClip,
+  CleanClip,
+  HostClip,
+  JobsClip,
+  JoinClip,
+  McpClip,
+  MoveClip,
+  PatchClip,
+  PlaceClip,
+  ShareClip,
+  StreamClip,
+  TermClip,
+} from "./demos";
+import { DOWNLOADS, RELEASES, REPO, VERSION } from "@/lib/site";
+
+/* ---------------- shared bits ---------------- */
+
+function SecHead({ label, children, lede }: { label: string; children: ReactNode; lede?: ReactNode }) {
+  return (
+    <div className="pad reveal py-16 sm:py-20">
+      <div className="label">{label}</div>
+      <h2 className="h-sec mt-5 max-w-3xl">{children}</h2>
+      {lede && <p className="lede mt-5 max-w-xl">{lede}</p>}
+    </div>
+  );
+}
+
+function Cell({ clip, title, children }: { clip?: ReactNode; title: string; children: ReactNode }) {
+  return (
+    <div className="reveal">
+      {clip}
+      <h3>{title}</h3>
+      <p>{children}</p>
+    </div>
+  );
+}
+
+/* ---------------- header ---------------- */
+
+export function Header() {
+  const nav = [
+    ["#how", "How it works"],
+    ["#product", "Product"],
+    ["#terminals", "Terminals"],
+    ["#phone", "Phones"],
+    ["#developers", "Developers"],
+    ["#faq", "FAQ"],
+  ];
+  return (
+    <header className="site-header">
+      <nav className="mx-auto flex h-16 max-w-[1200px] items-center gap-8 px-5 sm:px-8">
+        <a href="#" className="flex items-center gap-2 text-hi" aria-label="Weft, back to top">
+          <Logo className="size-[22px]" />
+          <span className="text-[15px] font-semibold tracking-tight">Weft</span>
+        </a>
+        <ul className="hidden items-center gap-6 text-[13.5px] text-mut md:flex">
+          {nav.map(([h, l]) => (
+            <li key={h}>
+              <a href={h} className="transition-colors hover:text-hi">
+                {l}
+              </a>
+            </li>
+          ))}
+        </ul>
+        <div className="ml-auto flex items-center gap-2">
+          <ThemeToggle />
+          <a href={REPO} className="btn sm hidden sm:inline-flex" target="_blank" rel="noreferrer">
+            <Github className="size-4" /> GitHub
+          </a>
+          <a href="/login" className="btn sm hidden sm:inline-flex">
+            Sign in
+          </a>
+          <a href="#download" className="btn sm primary">
+            Download
+          </a>
+        </div>
+      </nav>
+    </header>
+  );
+}
+
+/* ---------------- hero ---------------- */
+
+export function Hero() {
+  const platforms = [
+    { Icon: Windows, label: "windows" },
+    { Icon: Apple, label: "macos" },
+    { Icon: Linux, label: "linux" },
+    { Icon: Android, label: "android" },
+  ];
+  return (
+    <>
+      <section className="relative isolate overflow-hidden px-5 pt-16 pb-16 text-center sm:px-8 sm:pt-24">
+        <div className="wash" aria-hidden />
+        <DotField className="inset-x-0 top-0 h-full" />
+        <div className="avail mx-auto">
+          <span className="text-mut">available on</span>
+          {platforms.map(({ Icon, label }, i) => (
+            <span key={label} className="flex items-center gap-1.5">
+              {i > 0 && <span className="mr-1.5 text-faint">·</span>}
+              <Icon className="size-3.5" /> {label}
+            </span>
+          ))}
+        </div>
+        <h1 className="h-hero mx-auto mt-9 max-w-5xl">
+          Your agents have
+          <br />
+          <span className="dim">a network now.</span>
+        </h1>
+        <p className="lede mx-auto mt-7 max-w-[640px] leading-[2]!">
+          Run <AgentChip agent="claude" />, <AgentChip agent="codex" />, <AgentChip agent="gemini" /> or{" "}
+          <AgentChip agent="opencode" /> across your laptop, desktop and Android phone, as if they were one machine. Each job
+          lands where there&apos;s room, streams back live, and moves if a device drops off.
+        </p>
+
+        <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
+          <OsDownload />
+          <a className="btn lg" href={REPO} target="_blank" rel="noreferrer">
+            <Github className="size-4" /> Star on GitHub
+          </a>
+        </div>
+        <p className="mt-5 text-[13px] text-faint">Your code and your jobs stay on your own devices.</p>
+      </section>
+
+      <div className="stage silver rule px-4 pt-14 pb-14 sm:px-14 sm:pt-20 sm:pb-20">
+        <LoomDemo />
+      </div>
+    </>
+  );
+}
+
+/* ---------------- how it works ---------------- */
+
+const STEPS_AGENTS = [
+  ["01", "pairs", "Every device joins with a 6-digit code and reports its memory, CPU, battery and installed agents."],
+  ["02", "plans", "Claude Code on your laptop asks Weft what's free, then hands out the work."],
+  ["03", "places", "Each agent lands on the device with the most room after placing it, never one that's squeezed."],
+  ["04", "streams", "Transcripts and output stream back live. Open any agent's terminal and type into it."],
+  ["05", "returns", "Each agent worked on its own copy. You get one patch per agent and apply it where you are."],
+];
+
+function Timeline({ steps, title }: { steps: string[][]; title: string }) {
+  return (
+    <div className="win reveal mx-auto max-w-[620px]">
+      <div className="win-bar">
+        <Logo className="size-3.5 opacity-75" />
+        {title}
+      </div>
+      <div className="px-5 py-2">
+        {steps.map(([n, tag, sub], i) => (
+          <div key={n} className={`grid grid-cols-[54px_1fr] gap-4 py-3.5 ${i ? "border-t border-line" : ""}`}>
+            <span className="font-mono text-[12px] leading-[1.6] text-faint">{n}</span>
+            <div>
+              <span className={`tag ${i > 2 ? "bg-chip! text-mut!" : ""}`}>{tag}</span>
+              <p className="mt-1 text-[12.5px] text-mut">{sub}</p>
+            </div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+export function How() {
+  return (
+    <section id="how" className="rule scroll-mt-16">
+      <SecHead
+        label="how it works"
+        lede="Your orchestrator stays on your laptop. Its sub-agents run wherever there's room, and their work comes back to you."
+      >
+        From one laptop to every device.
+        <br />
+        <span className="dim">Five steps, one network.</span>
+      </SecHead>
+
+      <div className="stage rule px-5 py-14 sm:px-12 sm:py-20">
+        <Timeline steps={STEPS_AGENTS} title="How Weft runs your agents" />
+      </div>
+
+      <div className="cells c3 rule">
+        <Cell clip={<PlaceClip />} title="Most room wins">
+          Weft places each job where the most headroom is left after placing it, so no machine gets squeezed.
+        </Cell>
+        <Cell clip={<StreamClip />} title="Live, from anywhere">
+          Output streams back the moment it&apos;s written, to the desktop app, the web dashboard or your phone.
+        </Cell>
+        <Cell clip={<MoveClip />} title="Devices drop, work doesn't">
+          A device gone for 30 seconds has its jobs re-queued elsewhere. If it comes back, its stale copy is stopped.
+        </Cell>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- product ---------------- */
+
+export function Product() {
+  return (
+    <section id="product" className="rule scroll-mt-16">
+      <SecHead label="the product" lede="Loom shows every agent and the sub-agents it spawned, on every device, with each one's transcript as it works.">
+        See every agent.
+        <br />
+        <span className="dim">Wherever it runs.</span>
+      </SecHead>
+
+      <div className="stage blue rule px-5 py-14 sm:px-12 sm:py-20">
+        <ProductTour />
+      </div>
+
+      <div className="cells c3 rule">
+        <Cell clip={<TermClip />} title="A terminal for any agent">
+          Codex, Claude, or any interactive tool runs in a real terminal. Watch it and type into it from any device, or use weft attach.
+        </Cell>
+        <Cell clip={<PatchClip />} title="Changes come back as a patch">
+          Every job works on a fresh copy. Weft records exactly what changed, and weft apply merges it where you are.
+        </Cell>
+        <Cell clip={<JobsClip />} title="Waits with a reason">
+          A job that can&apos;t run yet says why, in plain words, and starts the moment memory frees up.
+        </Cell>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- terminals ---------------- */
+
+export function Terminals() {
+  return (
+    <section id="terminals" className="rule scroll-mt-16">
+      <SecHead
+        label="terminals"
+        lede="Pick Claude Code, Codex, Gemini, OpenCode or a shell, pick a device, and type into it from the desktop app or your phone. Agents already working anywhere sit beside them, live."
+      >
+        Every agent&apos;s terminal.
+        <br />
+        <span className="dim">On every device, in one window.</span>
+      </SecHead>
+      <div className="stage rule px-4 py-14 sm:px-10 sm:py-20">
+        <TerminalsShowcase />
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- phone ---------------- */
+
+function Toggle() {
+  return (
+    <span className="relative inline-flex h-[22px] w-[38px] rounded-full bg-[#34c77b]">
+      <span className="absolute top-[2px] left-[18px] size-[18px] rounded-full bg-white shadow-[0_1px_3px_rgb(0_0_0/.2)]" />
+    </span>
+  );
+}
+
+/* The phone app in light mode: the way people actually see it, white and quiet. */
+function PhoneMock() {
+  const card = "rounded-[18px] bg-white p-3.5 shadow-[0_1px_2px_rgb(20_20_30/.06),0_0_0_1px_rgb(20_20_30/.05)]";
+  const sub = "text-[11.5px] text-[#7b7d86]";
+  return (
+    <div className="reveal mx-auto w-[290px] rounded-[54px] bg-[linear-gradient(150deg,#e9e9ec,#c9c9ce_30%,#dcdce0_70%,#f4f4f6)] p-2.5 shadow-[0_0_0_1px_rgb(20_20_30/.08),0_50px_100px_-40px_rgb(40_40_60/.45)]">
+      <div className="h-[560px] overflow-hidden rounded-[46px] bg-[#f6f6f3] px-3.5 pt-3.5 text-[#121211]">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center px-3 text-[13px] font-semibold">
+          <span>9:41</span>
+          <span className="h-7 w-[92px] rounded-full bg-black" />
+          <span className="text-right font-mono text-[11px]">72%</span>
+        </div>
+        <div className="px-1.5 pt-6 pb-4">
+          <small className="text-[12px] text-[#7b7d86]">Weft</small>
+          <div className="text-[22px] font-semibold">This phone</div>
+        </div>
+        <div className="space-y-2">
+          <div className={card}>
+            <div className="flex items-center justify-between text-[13.5px] font-medium">
+              Share this phone <Toggle />
+            </div>
+            <p className={`mt-1 ${sub}`}>Running 1 job · stops below 30%</p>
+          </div>
+          <div className={card}>
+            <div className="flex justify-between text-[13.5px] font-medium">
+              Weft may use <span className="font-mono">2.0 GB</span>
+            </div>
+            <div className="relative mt-3 h-1.5 rounded-full bg-[#ececea]">
+              <span className="absolute inset-y-0 left-0 w-[26%] rounded-full bg-[#121211]" />
+              <span className="absolute top-1/2 left-[26%] size-[18px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-white shadow-[0_1px_4px_rgb(0_0_0/.25)]" />
+            </div>
+            <p className="mt-2 font-mono text-[10px] text-[#7b7d86]">0.6 GB in use · 7.6 GB total</p>
+          </div>
+          <div className={card}>
+            <div className="flex items-center justify-between text-[13.5px] font-medium">
+              Terminals
+              <span className="flex -space-x-1">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/agents/claudecode-color.svg" alt="" width={18} height={18} className="rounded-full bg-white ring-2 ring-white" />
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/agents/codex-color.svg" alt="" width={18} height={18} className="rounded-full bg-white ring-2 ring-white" />
+              </span>
+            </div>
+            <p className={`mt-1 ${sub}`}>Claude Code on desktop · Codex on macbook</p>
+          </div>
+          <div className={card}>
+            <div className="flex items-center justify-between text-[13.5px] font-medium">
+              Linux box <span className="rounded-md bg-[#f0f0ee] px-1.5 py-0.5 font-mono text-[10px]">Ubuntu 24.04</span>
+            </div>
+            <p className={`mt-1 ${sub}`}>apt, npm, python and git, on the phone</p>
+          </div>
+          <div className={`${card} flex items-center justify-between`}>
+            <span className="text-[13.5px] font-medium">Storage</span>
+            <span className="rounded-full bg-[#121211] px-3 py-1 text-[11px] font-medium text-white">Clear 412 MB</span>
+          </div>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+export function PhoneSection() {
+  return (
+    <section id="phone" className="rule scroll-mt-16">
+      <SecHead
+        label="android"
+        lede="Install the app, type the code, turn on Share this phone. It runs jobs in the background, and its Linux box gives them a real Ubuntu."
+      >
+        Your phone is a worker.
+        <br />
+        <span className="dim">Not just a remote.</span>
+      </SecHead>
+
+      <div className="stage rule px-5 py-14 sm:px-12 sm:py-20">
+        <PhoneMock />
+      </div>
+
+      <div className="cells c3 rule">
+        <Cell clip={<BatteryClip />} title="Battery comes first">
+          It stops taking work below the level you choose, or only runs while charging. Android keeps a third of its memory.
+        </Cell>
+        <Cell clip={<ShareClip />} title="You set what it gives">
+          Choose how much of its RAM Weft may use, from the phone or any other device. Running jobs are never cut off.
+        </Cell>
+        <Cell clip={<CleanClip />} title="Clear the cache anywhere">
+          Finished workspaces, Linux box package caches and temp files, cleared in one tap, from the phone or your laptop.
+        </Cell>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- small things ---------------- */
+
+export function SmallThings() {
+  return (
+    <section className="rule">
+      <SecHead label="the details">The small things, done right.</SecHead>
+      <div className="cells c3 rule">
+        <Cell title="Results are never dropped">A worker that loses its connection keeps going and replays its output when it&apos;s back.</Cell>
+        <Cell title="Killed as a unit">Cancel, timeout or memory limit stops the whole process tree, on Windows, Linux and Android.</Cell>
+        <Cell title="Restarts lose nothing">Jobs and history live in SQLite. Running jobs re-attach when the coordinator comes back.</Cell>
+      </div>
+      <div className="cells c3 rule">
+        <Cell title="Any agent, detected">Claude, Codex, OpenCode, Gemini and Aider are found on each device. Register any other CLI.</Cell>
+        <Cell title="Scheduled work">Cron, intervals or one-off. Only while charging, or above a battery level. Never replays a backlog.</Cell>
+        <Cell title="Alerts where you are">History, job stats, Prometheus metrics, and alerts to ntfy, Discord, Slack or any webhook.</Cell>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- developers ---------------- */
+
+const CMDS: [string, string][] = [
+  ['weft agent claude "triage new issues" --repo …', "fresh clone, patch back"],
+  ["weft run --mem 4096 --timeout 1800 -- make -j8", "reserve 4 GB, stop after 30 minutes"],
+  ['weft run --linux-box "npm test"', "only on a phone with a box"],
+  ["weft attach <id>", "type into a running agent"],
+  ["weft share pixel-8 --mem 2G", "what Weft may use there"],
+  ["weft clean pixel-8", "clear its cache"],
+];
+
+export function Developers() {
+  return (
+    <section id="developers" className="rule scroll-mt-16">
+      <SecHead label="for developers" lede="Everything the apps do, you can do from your shell, from inside an agent over MCP, or over HTTP.">
+        A CLI, an MCP server and an API.
+        <br />
+        <span className="dim">Script all of it.</span>
+      </SecHead>
+      <div className="stage silver rule px-5 py-14 sm:px-12 sm:py-20">
+        <div className="win reveal mx-auto max-w-[760px]">
+          <div className="win-bar">
+            <Logo className="size-3.5 opacity-75" /> weft
+          </div>
+          <pre className="overflow-x-auto px-5 py-4 font-mono text-[12.5px] leading-[1.75]">
+            {CMDS.map(([c, n]) => (
+              <span key={c} className="block [&:not(:first-child)]:mt-2">
+                <span className="block text-faint"># {n}</span>
+                <span className="text-faint">$ </span>
+                <span className="text-hi">{c}</span>
+              </span>
+            ))}
+          </pre>
+        </div>
+      </div>
+      <div className="cells c3 rule">
+        <Cell title="MCP for any agent">
+          weft_devices, weft_spawn_agent, weft_run, weft_jobs, weft_diff, weft_cancel and scheduling tools. One line: claude mcp add weft -- weft mcp
+        </Cell>
+        <Cell title="An honest API">REST for jobs, devices and schedules, a live event stream, and metrics at /api/metrics.</Cell>
+        <Cell title="Built in Rust">One small worker per device. Tokio, axum and SQLite on the coordinator. No runtime to install.</Cell>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- honest ---------------- */
+
+export function Honest() {
+  return (
+    <section className="rule">
+      <SecHead label="honest by design">
+        What Weft is not.
+        <br />
+        <span className="dim">So you know what you&apos;re getting.</span>
+      </SecHead>
+      <div className="cells c3 rule">
+        <Cell title="Not pooled RAM">
+          Nothing turns 16 GB here and 8 GB there into one 24 GB machine. Every job is one process on one device. Weft spreads
+          many of them.
+        </Cell>
+        <Cell title="Not a cloud">
+          Your coordinator runs on one of your machines. Agents use each device&apos;s own login. Your code stays on your
+          devices.
+        </Cell>
+        <Cell title="Not free compute">
+          Devices still use power and battery. Weft uses the capacity you already have, within the limits you set.
+        </Cell>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- download ---------------- */
+
+export function DownloadSection() {
+  const items = [
+    { k: "windows" as const, Icon: Windows },
+    { k: "mac" as const, Icon: Apple },
+    { k: "linux" as const, Icon: Linux },
+    { k: "android" as const, Icon: Android },
+  ];
+  return (
+    <section id="download" className="rule scroll-mt-16">
+      <SecHead
+        label={`download · v${VERSION}`}
+        lede={
+          <>
+            One computer starts the network, the others join with a code. Installers aren&apos;t code-signed yet, so Windows
+            and macOS warn the first time.
+          </>
+        }
+      >
+        Install it on everything.
+        <br />
+        <span className="dim">Start with two.</span>
+      </SecHead>
+      <div className="cells c4 rule">
+        {items.map(({ k, Icon }) => {
+          const d = DOWNLOADS[k];
+          return (
+            <div key={k} className="reveal flex flex-col">
+              <Icon className="size-6 text-hi" />
+              <h3 className="mt-6">{d.label}</h3>
+              <p>{d.note}</p>
+              <a href={d.href} className="btn mt-6 w-full">
+                <Download className="size-4" /> {k === "android" ? "Get the app" : "Desktop app"}
+              </a>
+              {d.cli && (
+                <a href={d.cli.href} className="mt-3 truncate text-center font-mono text-[11px] text-faint transition-colors hover:text-hi">
+                  {d.cli.file}
+                </a>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- get started ---------------- */
+
+export function GetStarted() {
+  return (
+    <section id="get-started" className="rule scroll-mt-16">
+      <SecHead label="get started">
+        Put your devices to work.
+        <br />
+        <span className="dim">Three minutes, start to finish.</span>
+      </SecHead>
+      <div className="cells c3 rule">
+        <Cell clip={<HostClip />} title="1 · Start a network">
+          Open the desktop app on one computer and choose Start a network here.
+        </Cell>
+        <Cell clip={<JoinClip />} title="2 · Add your devices">
+          On every other laptop, desktop or phone, choose Join a network and type the code. Same Wi-Fi finds itself.
+        </Cell>
+        <Cell clip={<McpClip />} title="3 · Hand it to your agent">
+          One line gives Claude Code, or any MCP client, every device to work with. Or just use weft run.
+        </Cell>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- faq ---------------- */
+
+const FAQ: [string, string][] = [
+  ["Does Weft combine the RAM of my devices?", "No. Every job runs as one process on one device. Weft spreads many jobs across your devices so none of them gets squeezed, which is what slows a single laptop down when several agents run at once."],
+  ["Which agents work?", "Claude Code, Codex, OpenCode, Gemini and Aider are detected automatically on each device. Any other CLI can be registered. Weft only sends an agent to a device that has it installed."],
+  ["Do my API keys or code go through Weft's servers?", "No. Your Weft account only signs you in. Jobs, code and logs go straight between your own devices, the coordinator runs on one of your machines, and each agent uses the login of the device it runs on."],
+  ["What happens if a device goes offline?", "Its jobs keep running and buffer their output. If it's gone longer than 30 seconds, the jobs restart on another device. When it returns, it's told to stop the stale copy."],
+  ["Can I use devices on different networks?", "Yes. On the same Wi-Fi they find each other. Elsewhere, put them on Tailscale and point them at the coordinator's address; WireGuard encrypts everything."],
+  ["Does it work on iPhone?", "As a controller: the web dashboard works in a phone browser. Running jobs needs Android (the app or Termux), Windows, macOS or Linux."],
+  ["Will it drain my phone?", "It stops taking work below the battery level you pick, or runs only while charging, and Android keeps a third of the phone's memory for itself."],
+  ["What does it cost?", "Nothing. Weft is open source and runs entirely on hardware you already own."],
+];
+
+export function Faq() {
+  return (
+    <section id="faq" className="rule scroll-mt-16">
+      <div className="pad grid gap-10 py-16 sm:py-20 lg:grid-cols-[1fr_1.6fr]">
+        <div className="reveal">
+          <div className="label">questions</div>
+          <h2 className="h-sec mt-5">Answers.</h2>
+        </div>
+        <div className="reveal border-b border-line">
+          {FAQ.map(([q, a]) => (
+            <details key={q} className="faq">
+              <summary>{q}</summary>
+              <p>{a}</p>
+            </details>
+          ))}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/* ---------------- cta + footer ---------------- */
+
+export function FinalCta() {
+  return (
+    <section className="stage silver rule px-5 py-24 text-center sm:py-32">
+      <div className="reveal">
+        <Logo className="mx-auto size-11 text-white [[data-theme=light]_&]:text-black" />
+        <h2 className="h-sec mx-auto mt-8 max-w-3xl">
+          Your machines are already enough.
+          <br />
+          <span className="dim">Weave them together.</span>
+        </h2>
+        <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
+          <a href="#download" className="btn lg primary">
+            <Download className="size-4" /> Download Weft
+          </a>
+          <a href={REPO} className="btn lg" target="_blank" rel="noreferrer">
+            <Github className="size-4" /> Read the code <Arrow className="size-4" />
+          </a>
+        </div>
+      </div>
+    </section>
+  );
+}
+
+export function Footer() {
+  return (
+    <footer className="rule">
+      <div className="pad flex flex-col gap-6 py-10 sm:flex-row sm:items-center">
+        <a href="#" className="flex items-center gap-2 text-hi">
+          <Logo className="size-5" />
+          <span className="text-[14px] font-semibold">Weft</span>
+        </a>
+        <ul className="flex flex-wrap gap-x-6 gap-y-2 text-[13px] text-mut sm:ml-auto">
+          {[
+            ["GitHub", REPO],
+            ["Releases", RELEASES],
+            ["Linux box", `${REPO}/blob/main/docs/linux-box.md`],
+            ["Scheduling", `${REPO}/blob/main/docs/scheduling.md`],
+          ].map(([t, h]) => (
+            <li key={t}>
+              <a href={h} className="transition-colors hover:text-hi">
+                {t}
+              </a>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <div className="pad flex justify-between border-t border-line py-5 font-mono text-[11px] text-faint">
+        <span>weft v{VERSION}</span>
+        <span className="flex items-center gap-1.5">
+          <Check className="size-3" /> runs on your own devices
+        </span>
+      </div>
+    </footer>
+  );
+}
