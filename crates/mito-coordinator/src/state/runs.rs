@@ -416,4 +416,15 @@ mod tests {
         assert!(c.wait_inbox("r1", &a.id, Duration::from_millis(30)).await.is_empty());
     }
 
+    #[test]
+    fn restart_runs_a_finished_job_again_in_its_run() {
+        let c = coord();
+        let a = agent_in(&c, "r1", None);
+        assert!(c.restart_job(&a.id, None).is_err(), "still queued");
+        c.cancel(&a.id).unwrap();
+        let b = c.restart_job(&a.id, Some("desktop".into())).unwrap();
+        assert_ne!(b.id, a.id);
+        assert_eq!(b.spec.group.as_deref(), Some("r1"));
+        assert_eq!(b.spec.placement.device.as_deref(), Some("desktop"));
+    }
 }
