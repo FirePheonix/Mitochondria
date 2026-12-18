@@ -30,6 +30,13 @@ pub async fn serve(client: Client) -> Result<()> {
     let running: Arc<Mutex<HashMap<String, tokio::task::AbortHandle>>> = Arc::default();
     let mut tasks = tokio::task::JoinSet::new();
     let beat = tokio::spawn(heartbeat(client.clone()));
+    // Learn where the standby is now, so the tools carry on if the main machine goes away.
+    tokio::spawn({
+        let client = client.clone();
+        async move {
+            let _ = client.summary().await;
+        }
+    });
     let mut buf = Vec::new();
     loop {
         while tasks.try_join_next().is_some() {}
