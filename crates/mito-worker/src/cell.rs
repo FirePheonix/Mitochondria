@@ -239,4 +239,12 @@ mod tests {
         assert_eq!(args, ["--model", "x"]);
     }
 
+    #[test]
+    fn without_mito_on_the_device_the_brief_says_so() {
+        let (_, args) = parts(&cell(false).adjust(agent("claude"), Path::new("/d")));
+        assert!(!args.contains(&"--mcp-config".to_string()));
+        let b = args.iter().position(|a| a == "--append-system-prompt").unwrap();
+        assert!(args[b + 1].contains("not installed"));
+    }
+
 }
