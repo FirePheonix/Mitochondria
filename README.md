@@ -183,6 +183,22 @@ The job goes to the device with the **most headroom left after placing it** (wor
 | The agent orchestrating a run stops | Its jobs keep running and their messages wait. Another session sees the run as stopped in `mito_runs` and can `mito_adopt` it. |
 | The main machine (coordinator) goes away | Its standby takes over after 20 s from a copy at most a few seconds old, and workers and clients move to it. See below. |
 
+### The standby: surviving the main machine going away
+
+The coordinator runs on one machine, usually the laptop. Choose a second device that runs the desktop app as its **standby**:
+
+```sh
+mito standby desktop     # choose it
+mito standby             # show it, and where it would take over
+mito standby --off       # no standby
+```
+
+The standby pulls a copy of the coordinator's database every 5 seconds (finished jobs' logs left out), using a token that can do nothing but that. Workers, the CLI and `mito mcp` sessions learn its address. If the main machine stops answering for 20 seconds (closed lid, crash, lost network), the standby serves its latest copy as the coordinator. Workers reconnect to it with their running jobs, and everything else carries on there: jobs, runs, messages, schedules.
+
+When the main machine is back, it checks whether its standby took over. If the standby has anything worth taking back (more devices online, more jobs, or more finished ones), the main machine takes the standby's copy, keeps its own logs for jobs the copy has none for, restarts from it, and tells the standby to step down. Workers come home as their connections drop. `mito status` shows the standby, or that the machine you're talking to is serving as one.
+
+Limits: there is one standby. If the two machines can't reach each other but both stay up (a network split), both serve until they can talk again, and then the main machine keeps whichever copy has more; work recorded only on the other is lost. Anything in the last few seconds before the main machine went away may not be in the copy; a job lost that way is rerun like one on a vanished device.
+
 ## Adding devices
 
 **Same Wi-Fi.** The coordinator broadcasts a UDP beacon on port 47070, so `mito-worker --pair <code>` finds it with no address.
