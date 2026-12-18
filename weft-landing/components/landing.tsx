@@ -429,7 +429,8 @@ export function Developers() {
       </div>
       <div className="cells c3 rule">
         <Cell title="MCP for any agent">
-          mito_devices, mito_spawn_agent, mito_run, mito_jobs, mito_diff, mito_cancel and scheduling tools. One line: claude mcp add mito -- mito mcp
+          mito_devices, mito_spawn_agent, mito_run, mito_diff, mito_peers, mito_send, mito_inbox, mito_adopt and more. One line adds them to
+          Claude Code, Codex, Gemini CLI and OpenCode: mito mcp install
         </Cell>
         <Cell title="An honest API">REST for jobs, devices and schedules, a live event stream, and metrics at /api/metrics.</Cell>
         <Cell title="Built in Rust">One small worker per device. Tokio, axum and SQLite on the coordinator. No runtime to install.</Cell>
