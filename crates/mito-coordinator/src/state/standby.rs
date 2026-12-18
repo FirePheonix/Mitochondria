@@ -193,3 +193,94 @@ impl Coordinator {
         self.stepped_down.notified().await
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::state::Config;
+    use mito_proto::{PROTOCOL_VERSION, WorkerMsg};
+
+    fn device(name: &str, can_standby: bool) -> DeviceInfo {
+        DeviceInfo {
+            device_id: format!("dev-{name}"),
+            name: name.into(),
+            platform: mito_proto::Platform::Other,
+            os_version: String::new(),
+            arch: String::new(),
+            hostname: String::new(),
+            backends: vec![],
+            agents: vec![],
+            tags: vec![],
+            max_concurrent_jobs: 1,
+            reserve_mb: 0,
+            worker_version: String::new(),
+            remote_share: true,
+            can_standby,
+        }
+    }
+
+    fn connect(c: &Coordinator, d: DeviceInfo) -> mpsc::UnboundedReceiver<CoordMsg> {
+        let (tx, rx) = mpsc::unbounded_channel();
+        let hello = WorkerMsg::Hello {
+            protocol: PROTOCOL_VERSION,
+            token: c.admin_token.clone(),
+            device: d,
+            resources: Default::default(),
+            running_jobs: vec![],
+            paused_jobs: vec![],
+        };
+        c.worker_connected(hello, tx).unwrap();
+        rx
+    }
+
+    fn drain(rx: &mut mpsc::UnboundedReceiver<CoordMsg>) -> Vec<CoordMsg> {
+        std::iter::from_fn(|| rx.try_recv().ok()).collect()
+    }
+
+    fn granted(msgs: &[CoordMsg]) -> Option<String> {
+        msgs.iter().rev().find_map(|m| match m {
+            CoordMsg::Standby { token } => Some(token.clone().unwrap_or_default()),
+            _ => None,
+        })
+    }
+
+    #[test]
+    fn the_standby_gets_a_token_and_everyone_learns_its_address() {
+        let c = Coordinator::new(Config::default()).unwrap();
+        let mut desk = connect(&c, device("desk", true));
+        let mut phone = connect(&c, device("phone", false));
+        drain(&mut desk);
+        drain(&mut phone);
+
+        assert!(c.set_standby(Some("phone")).unwrap_err().to_string().contains("desktop app"));
+        assert_eq!(c.set_standby(Some("desk")).unwrap().as_deref(), Some("dev-desk"));
+        let token = granted(&drain(&mut desk)).expect("the standby got a token");
+        assert!(c.is_standby_token(&token));
+        assert_eq!(c.token_role(&token), Some(Role::Admin));
+        assert!(c.list_tokens().iter().all(|t| !t.name.starts_with(TOKEN_PREFIX)), "not listed with people's tokens");
+        assert!(c.fallbacks().is_empty(), "no address until it pulls a copy");
+
+        // Its first pull says where it would serve; every worker hears it.
+        let dir = std::env::temp_dir().join(format!("mito-replica-test-{}", std::process::id()));
+        let r = c.replica(None, Some("192.168.1.9:7070"), &dir).unwrap().expect("a copy");
+        assert!(r.bytes.starts_with(b"SQLite format 3\0"));
+        assert_eq!(c.fallbacks(), vec!["192.168.1.9:7070".to_string()]);
+        assert!(drain(&mut phone).contains(&CoordMsg::Fallbacks { addrs: vec!["192.168.1.9:7070".into()] }));
+        assert!(c.replica(Some(r.version), None, &dir).unwrap().is_none(), "nothing changed");
+        assert_eq!(c.summary().fallbacks, vec!["192.168.1.9:7070".to_string()]);
+
+        // Reconnecting gets a new token; the old one stops working.
+        let mut desk = connect(&c, device("desk", true));
+        let fresh = granted(&drain(&mut desk)).unwrap();
+        assert_ne!(fresh, token);
+        assert!(c.token_role(&token).is_none());
+
+        // No standby: its token goes, and so does the fallback.
+        c.set_standby(None).unwrap();
+        assert_eq!(granted(&drain(&mut desk)).as_deref(), Some(""));
+        assert!(c.token_role(&fresh).is_none());
+        assert!(c.fallbacks().is_empty());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+}
