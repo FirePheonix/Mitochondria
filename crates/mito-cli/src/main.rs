@@ -380,11 +380,16 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
             println!("jobs: {} queued, {} running, {} finished", s.jobs_queued, s.jobs_running, s.jobs_finished);
             if s.serving_as_standby {
                 println!("this is the standby, serving while the main machine is away");
-            } else if let Some(d) = &s.standby {
+            }
+            let devices = c.devices().await?;
+            if !s.serving_as_standby
+                && let Some(id) = &s.standby
+            {
+                let d = devices.iter().find(|d| &d.info.device_id == id).map_or(id.as_str(), |d| d.info.name.as_str());
                 println!("standby: {d}{}", s.fallbacks.first().map(|a| format!(" (takes over at {a})")).unwrap_or_default());
             }
             println!();
-            print_devices(&c.devices().await?);
+            print_devices(&devices);
             Ok(0)
         }
         Cmd::Devices { json } => {
