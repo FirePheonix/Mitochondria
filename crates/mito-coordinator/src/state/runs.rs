@@ -1,0 +1,167 @@
+//! Runs and their mail: who is in a run, whether its orchestrator is still
+//! there, and messages between its agents (agent to agent, across devices).
+//!
+//! A run is one orchestrator session and every job it started: the jobs
+//! whose `spec.group` is the run's id. The orchestrator is a `mito mcp`
+//! session that heartbeats, or a job itself.
+
+use std::collections::HashMap;
+use std::sync::Arc;
+use std::time::Duration;
+
+use anyhow::{Result, bail};
+use mito_proto::{Job, JobKind, Message, Peer, RunHeartbeat, RunView, now_ms};
+
+use super::Coordinator;
+
+/// An orchestrator is alive while its last heartbeat is younger than this.
+pub const ALIVE_MS: i64 = 30_000;
+/// The orchestrator's address in a run.
+pub const ORCHESTRATOR: &str = "orchestrator";
+/// Everyone in the run but the sender.
+pub const EVERYONE: &str = "run";
+/// A person, from the CLI or the apps.
+pub const USER: &str = "user";
+
+#[derive(Clone, Debug)]
+pub(crate) struct Beat {
+    pub hb: RunHeartbeat,
+    pub first_ms: i64,
+    pub last_ms: i64,
+}
+
+#[derive(Default)]
+pub(crate) struct Mail {
+    pub messages: Vec<Message>,
+    /// (run, reader) -> the last message id read.
+    pub read: HashMap<(String, String), u64>,
+    pub beats: HashMap<String, Beat>,
+}
+
+impl Mail {
+    pub fn load(db: &crate::db::Db) -> Result<Mail> {
+        let mut m = Mail { messages: db.messages()?, ..Default::default() };
+        for (run, reader, last) in db.reads()? {
+            m.read.insert((run, reader), last);
+        }
+        Ok(m)
+    }
+
+    fn next_id(&self) -> u64 {
+        self.messages.last().map_or(1, |m| m.id + 1)
+    }
+
+    /// Messages for `reader` after `after`: sent to it, to everyone (but not
+    /// by it), and for the orchestrator's job also those to `orchestrator`.
+    fn for_reader<'a>(&'a self, run: &'a str, reader: &'a str, is_orchestrator: bool, after: u64) -> impl Iterator<Item = &'a Message> + 'a {
+        self.messages.iter().filter(move |m| {
+            m.run == run
+                && m.id > after
+                && (m.to == reader || (m.to == EVERYONE && m.from != reader) || (is_orchestrator && m.to == ORCHESTRATOR && m.from != reader))
+        })
+    }
+}
+
+fn agent_of(job: &Job) -> String {
+    match &job.spec.kind {
+        JobKind::Agent { agent, .. } => agent.clone(),
+        JobKind::Command { program, .. } => program.clone(),
+        JobKind::Shell { .. } => "shell".into(),
+    }
+}
+
+fn title_of(job: &Job) -> String {
+    let t = job.spec.name.clone().unwrap_or_else(|| match &job.spec.kind {
+        JobKind::Agent { prompt, .. } => prompt.clone(),
+        k => k.summary(),
+    });
+    let t = t.lines().next().unwrap_or_default().trim().to_string();
+    if t.chars().count() > 80 { format!("{}…", t.chars().take(79).collect::<String>()) } else { t }
+}
+
+impl Coordinator {
+    fn mail(&self) -> std::sync::MutexGuard<'_, Mail> {
+        self.mail.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// The orchestrator of `run` says it is still there.
+    pub fn heartbeat(&self, run: &str, hb: RunHeartbeat) {
+        let now = now_ms();
+        let mut m = self.mail();
+        let first_ms = m.beats.get(run).map_or(now, |b| b.first_ms);
+        m.beats.insert(run.to_string(), Beat { hb, first_ms, last_ms: now });
+    }
+
+    fn run_jobs(&self, run: &str) -> Vec<Job> {
+        let mut v: Vec<Job> = self.lock().jobs.values().filter(|e| e.job.spec.group.as_deref() == Some(run)).map(|e| e.job.clone()).collect();
+        v.sort_by(|a, b| a.created_ms.cmp(&b.created_ms).then(a.id.cmp(&b.id)));
+        v
+    }
+
+    fn device_name(&self, id: Option<&str>) -> Option<String> {
+        let id = id?;
+        Some(self.lock().devices.get(id).map_or_else(|| id.to_string(), |d| d.info.name.clone()))
+    }
+
+    /// The orchestrator's own job id when it is itself a job.
+    fn orchestrator_job(&self, run: &str) -> Option<String> {
+        self.mail().beats.get(run).and_then(|b| b.hb.job_id.clone())
+    }
+
+    fn view(&self, run: &str, jobs: &[Job]) -> RunView {
+        let now = now_ms();
+        let beat = self.mail().beats.get(run).cloned();
+        let orchestrator_job = beat.as_ref().and_then(|b| b.hb.job_id.clone());
+        let job_alive = orchestrator_job.as_deref().and_then(|id| self.job(id)).is_some_and(|j| j.state.is_active());
+        let mut v = RunView {
+            id: run.to_string(),
+            agent: beat.as_ref().and_then(|b| b.hb.agent.clone()),
+            device: beat.as_ref().and_then(|b| b.hb.device.clone()),
+            orchestrator_job: orchestrator_job.clone(),
+            alive: job_alive || beat.as_ref().is_some_and(|b| now - b.last_ms < ALIVE_MS),
+            last_seen_ms: beat.as_ref().map(|b| b.last_ms),
+            started_ms: jobs.iter().map(|j| j.created_ms).chain(beat.as_ref().map(|b| b.first_ms)).min().unwrap_or(now),
+            queued: 0,
+            running: 0,
+            succeeded: 0,
+            failed: 0,
+            cancelled: 0,
+            unread: 0,
+            jobs: jobs.iter().map(|j| j.id.clone()).collect(),
+        };
+        for j in jobs {
+            use mito_proto::JobState::*;
+            match j.state {
+                Queued => v.queued += 1,
+                Assigned | Running | Paused | Orphaned => v.running += 1,
+                Succeeded => v.succeeded += 1,
+                Failed | TimedOut | MemoryExceeded => v.failed += 1,
+                Cancelled => v.cancelled += 1,
+            }
+        }
+        let m = self.mail();
+        let after = m.read.get(&(run.to_string(), ORCHESTRATOR.to_string())).copied().unwrap_or(0);
+        v.unread = m.for_reader(run, ORCHESTRATOR, true, after).count() as u32;
+        v
+    }
+
+    /// Every run, the most recently active first.
+    pub fn runs(&self) -> Vec<RunView> {
+        let mut ids: Vec<String> = self.lock().jobs.values().filter_map(|e| e.job.spec.group.clone()).collect();
+        ids.extend(self.mail().beats.keys().cloned());
+        ids.sort();
+        ids.dedup();
+        let mut v: Vec<RunView> = ids.iter().map(|id| self.view(id, &self.run_jobs(id))).collect();
+        v.sort_by_key(|r| std::cmp::Reverse(r.last_seen_ms.unwrap_or(r.started_ms).max(r.started_ms)));
+        v
+    }
+
+    pub fn run_view(&self, run: &str) -> Option<RunView> {
+        let jobs = self.run_jobs(run);
+        if jobs.is_empty() && !self.mail().beats.contains_key(run) {
+            return None;
+        }
+        Some(self.view(run, &jobs))
+    }
+
+}

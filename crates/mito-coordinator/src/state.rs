@@ -18,6 +18,8 @@ use mito_proto::{
 };
 
 use crate::db::{Db, hash_token};
+
+pub mod runs;
 use crate::scheduler::{self, ActiveJob, Candidate};
 
 #[derive(Clone, Debug)]
@@ -206,6 +208,9 @@ pub struct Coordinator {
     admin_token: String,
     pub schedules: crate::schedules::Schedules,
     pub config: Config,
+    /// Runs' heartbeats and the messages between their agents.
+    mail: Mutex<runs::Mail>,
+    mail_notify: Notify,
 }
 
 /// Why a worker's handshake was refused.
@@ -295,6 +300,7 @@ impl Coordinator {
             jobs.insert(e.job.id.clone(), e);
         }
 
+        let mail = runs::Mail::load(&db)?;
         let (events, _) = broadcast::channel(4096);
         Ok(Arc::new(Coordinator {
             inner: Mutex::new(Inner { devices, jobs, tokens, pairing: None, last_pair_failure_ms: 0 }),
@@ -307,6 +313,8 @@ impl Coordinator {
             admin_token,
             schedules: crate::schedules::Schedules::open(config.db_path.as_deref())?,
             config,
+            mail: Mutex::new(mail),
+            mail_notify: Notify::new(),
         }))
     }
 
