@@ -71,10 +71,11 @@ fn agent_of(job: &Job) -> String {
 }
 
 fn title_of(job: &Job) -> String {
-    let t = job.spec.name.clone().unwrap_or_else(|| match &job.spec.kind {
+    // An agent's task says more than its default name ("claude agent").
+    let t = match &job.spec.kind {
         JobKind::Agent { prompt, .. } => prompt.clone(),
-        k => k.summary(),
-    });
+        k => job.spec.name.clone().unwrap_or_else(|| k.summary()),
+    };
     let t = t.lines().next().unwrap_or_default().trim().to_string();
     if t.chars().count() > 80 { format!("{}…", t.chars().take(79).collect::<String>()) } else { t }
 }
