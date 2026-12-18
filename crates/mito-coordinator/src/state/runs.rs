@@ -387,4 +387,18 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[tokio::test]
+    async fn waiting_on_the_inbox_returns_when_a_message_arrives() {
+        let c = coord();
+        let a = agent_in(&c, "r1", None);
+        let c2 = c.clone();
+        let id = a.id.clone();
+        let waiter = tokio::spawn(async move { c2.wait_inbox("r1", &id, Duration::from_secs(10)).await });
+        tokio::time::sleep(Duration::from_millis(50)).await;
+        c.send_message("r1", ORCHESTRATOR, &a.id, "go").unwrap();
+        let got = tokio::time::timeout(Duration::from_secs(2), waiter).await.unwrap().unwrap();
+        assert_eq!(got[0].text, "go");
+        assert!(c.wait_inbox("r1", &a.id, Duration::from_millis(30)).await.is_empty());
+    }
+
 }
