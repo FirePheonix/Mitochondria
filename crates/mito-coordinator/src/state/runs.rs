@@ -256,6 +256,19 @@ impl Coordinator {
         out
     }
 
+    /// [`Self::inbox`], waiting up to `wait` for something to arrive.
+    pub async fn wait_inbox(self: &Arc<Self>, run: &str, reader: &str, wait: Duration) -> Vec<Message> {
+        let deadline = tokio::time::Instant::now() + wait;
+        loop {
+            let notified = self.mail_notify.notified();
+            let got = self.inbox(run, reader);
+            if !got.is_empty() || tokio::time::Instant::now() >= deadline {
+                return got;
+            }
+            let _ = tokio::time::timeout_at(deadline, notified).await;
+        }
+    }
+
     /// Every message of a run, for people reading along.
     pub fn messages(&self, run: &str) -> Vec<Message> {
         self.mail().messages.iter().filter(|m| m.run == run).cloned().collect()
