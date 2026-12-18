@@ -263,6 +263,14 @@ fn tools() -> Value {
             "name": "mito_schedule_resume",
             "description": "Resume a paused schedule, or renew an expired one. Missed runs are not replayed.",
             "inputSchema": { "type": "object", "required": ["schedule_id"], "properties": { "schedule_id": { "type": "string" } } }
+        },
+        {
+            "name": "mito_restart",
+            "description": "Run a finished job again from the start (same run, same parent), optionally on another device. To pick up where an agent left off instead, use mito_continue.",
+            "inputSchema": { "type": "object", "required": ["job_id"], "properties": {
+                "job_id": { "type": "string" },
+                "device": { "type": "string", "description": "Run it here instead." }
+            } }
         }
     ])
 }
@@ -584,6 +592,11 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
             let id = s(args, "job_id").ok_or_else(|| anyhow::anyhow!("job_id is required"))?;
             let job = client.cancel(&id).await?;
             Ok(json!({ "job_id": job.id, "state": job.state }))
+        }
+        "mito_restart" => {
+            let id = s(args, "job_id").ok_or_else(|| anyhow::anyhow!("job_id is required"))?;
+            let job: Job = client.post(&format!("/api/jobs/{}/restart", crate::client::enc(&id)), &json!({ "device": s(args, "device") })).await?;
+            Ok(json!({ "job_id": job.id, "state": job.state, "restarted_from": id }))
         }
         "mito_pause" | "mito_resume" => {
             let id = s(args, "job_id").ok_or_else(|| anyhow::anyhow!("job_id is required"))?;
