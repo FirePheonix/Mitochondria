@@ -160,3 +160,11 @@ pub async fn run_standby(
         }
     }
 }
+
+/// Whether a standby that took over has the network's real state: work moved
+/// there (more devices, or jobs this machine hasn't seen). If not, it was the
+/// standby that was cut off, and its copy is older than ours.
+pub fn worth_taking(ours: &mito_proto::ClusterSummary, theirs: &mito_proto::ClusterSummary) -> bool {
+    let total = |s: &mito_proto::ClusterSummary| s.jobs_queued + s.jobs_running + s.jobs_finished;
+    theirs.devices_online > ours.devices_online || total(theirs) > total(ours) || theirs.jobs_finished > ours.jobs_finished
+}
