@@ -381,6 +381,16 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
     overflow: hidden;
   }
 
+  /* The fleet drawing's floor threads march toward the devices. */
+  .iso-thread {
+    animation: iso-march 1.2s linear infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .iso-thread {
+      animation: none;
+    }
+  }
+
   /* An agent named in running text: mark and name on a quiet chip. */
   .agent-chip {
     @apply mx-[1px] inline-flex items-center gap-[6px] rounded-[9px] px-[9px] align-middle font-semibold;
@@ -596,6 +606,12 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
 .pulse {
   animation: pulse-dot 1.4s ease-in-out infinite;
 }
+@keyframes iso-march {
+  to {
+    stroke-dashoffset: -16;
+  }
+}
+
 @keyframes stage-drift {
   0% {
     transform: translate3d(-4%, -3%, 0) rotate(0deg) scale(1);
