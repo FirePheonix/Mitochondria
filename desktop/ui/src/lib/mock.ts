@@ -24,6 +24,7 @@ const dev = (id: string, name: string, platform: string, os: string, o: Partial<
   info: {
     device_id: id, name, platform, os_version: os, arch: "x86_64", hostname: name.toUpperCase(),
     agents: (o.agents ?? []).map((k) => ({ kind: k, path: `/usr/bin/${k}` })), remote_share: true, reserve_mb: 2048, worker_version: "0.1.3",
+    can_standby: platform !== "android",
   },
   resources: {
     cpu_cores: o.cpu_cores ?? 8, cpu_usage: o.cpu_usage ?? 18, mem_total_mb: o.mem_total_mb ?? 16384, mem_available_mb: o.mem_available_mb ?? 9000,
@@ -178,6 +179,7 @@ const changesFor = (j: Job): JobChanges => ({
 const wait = <T>(v: T, ms = 60): Promise<T> => new Promise((r) => setTimeout(() => r(v), ms));
 const missing = (what: string) => Promise.reject(new Error(`404 ${what} not found`));
 let seq = 100;
+let standby: string | null = "dev-desktop";
 
 async function route(method: string, path: string, body: any): Promise<unknown> {
   const [p, query = ""] = path.split("?");
@@ -231,9 +233,13 @@ async function route(method: string, path: string, body: any): Promise<unknown> 
     if (sub === "drain") { d.draining = body?.drain ?? true; return d; }
     if (m === "DELETE") return null;
   }
+  if (a === "standby") {
+    standby = body?.device ? devices.find((d) => d.info.device_id === body.device || d.info.name === body.device)?.info.device_id ?? null : null;
+    return route("GET", "/api/cluster", null);
+  }
   if (a === "cluster") {
     const on = devices.filter((d) => d.online);
-    return { devices_online: on.length, devices_total: devices.length, cpu_cores: on.reduce((s, d) => s + d.resources.cpu_cores, 0), mem_total_mb: on.reduce((s, d) => s + d.resources.mem_total_mb, 0), mem_available_mb: on.reduce((s, d) => s + d.resources.mem_available_mb, 0), jobs_queued: jobs.filter((j) => j.state === "queued").length, jobs_running: jobs.filter((j) => j.state === "running").length, jobs_finished: jobs.filter((j) => j.state === "succeeded").length };
+    return { devices_online: on.length, devices_total: devices.length, cpu_cores: on.reduce((s, d) => s + d.resources.cpu_cores, 0), mem_total_mb: on.reduce((s, d) => s + d.resources.mem_total_mb, 0), mem_available_mb: on.reduce((s, d) => s + d.resources.mem_available_mb, 0), jobs_queued: jobs.filter((j) => j.state === "queued").length, jobs_running: jobs.filter((j) => j.state === "running").length, jobs_finished: jobs.filter((j) => j.state === "succeeded").length, ...(standby ? { standby, fallbacks: ["192.168.1.20:7070"] } : {}) };
   }
   if (a === "schedules") return schedulesData;
   if (a === "pair") return { code: String(100000 + Math.floor(Math.random() * 899999)), expires_ms: Date.now() + 10 * min };
