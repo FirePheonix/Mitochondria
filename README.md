@@ -21,6 +21,9 @@ It does **not** pool RAM across machines; no system can make 16 GB here and 8 GB
 | `crates/mito-coordinator` | Registry, scheduler, job lifecycle, SQLite store, HTTP API, event stream, worker endpoint, LAN beacon, dashboard |
 | `crates/mito-worker` | The per-device agent: telemetry, platform backends, executor, reconnecting session, `stress` workload |
 | `crates/mito-cli` | `mito`: run jobs, spawn agents, follow logs, and `mito mcp` (MCP server for agents) |
+| `crates/mito-runtime` | What a desktop install runs: an in-process worker, optionally the coordinator, the standby, saved settings |
+| `crates/mito-daemon` | `mitod`: the background service, with a local control API for the desktop app |
+| `desktop/` | Electron desktop app |
 | `dashboard/` | Web dashboard served by the coordinator (no build step) |
 | `mobile/` | React Native / Expo app |
 | `packaging/` | systemd, launchd, Windows Scheduled Task, Termux installer |
