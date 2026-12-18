@@ -853,7 +853,8 @@ impl Worker {
                         url: format!("http://{addr}"),
                         token,
                         job_id: job_id.clone(),
-                        run: spec.group.clone(),
+                        // A job started on its own heads a run of its own: what it splits off joins it.
+                        run: Some(spec.group.clone().unwrap_or_else(|| format!("run-{job_id}"))),
                         parent: spec.parent.clone(),
                         device: self.info.name.clone(),
                         mito: self.mito.clone().filter(|_| spec.backend == BackendKind::Process),
