@@ -727,7 +727,7 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
 .site-header.floating .site-nav {
   max-width: 1010px;
   height: 56px;
-  margin-top: 20px;
+  margin-top: 28px;
   border-radius: 999px;
   border-color: var(--line);
   background: color-mix(in srgb, var(--bg) 80%, transparent);
