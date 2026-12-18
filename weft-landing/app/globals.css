@@ -332,66 +332,53 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
     box-shadow: inset 0 0 0 1px var(--line);
     backdrop-filter: blur(8px);
   }
-  /* The hero's devices: without Weft vs with Weft. */
-  .ram-card {
-    border-radius: 16px;
+  /* Agents section: two soft panels, a grid of agent cards, a terminal. */
+  .ag-panel {
+    border-radius: 22px;
+    padding: clamp(24px, 3vw, 40px);
+    background: color-mix(in srgb, var(--hi) 2.6%, var(--bg));
+    border: 1px solid var(--line);
+  }
+  .ag-card {
+    border-radius: 14px;
     padding: 16px;
-    text-align: left;
-    background: color-mix(in srgb, var(--panel) 82%, transparent);
-    box-shadow: var(--win-shadow);
-    backdrop-filter: blur(16px);
-  }
-  .ram-bar {
-    position: relative;
-    height: 8px;
-    overflow: hidden;
-    border-radius: 99px;
-    background: var(--chip-2);
-  }
-  .ram-fill {
-    position: absolute;
-    inset: 0 auto 0 0;
-    border-radius: 99px;
-    background: var(--hi);
-    transition:
-      width 0.9s cubic-bezier(0.65, 0, 0.25, 1),
-      background-color 0.6s ease;
-  }
-  .ram-fill.hot {
-    background: linear-gradient(90deg, #f0a15a, #d4553c);
-  }
-  .ram-agent {
-    @apply inline-flex h-6 items-center gap-1.5 rounded-[7px] px-2 text-[12px] font-medium;
-    color: var(--hi);
-    background: var(--chip-2);
-    animation: rise 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both;
-  }
-  .ram-idle {
-    @apply inline-flex h-6 items-center text-[12.5px];
-    color: var(--faint);
-    animation: rise 0.45s ease both;
-  }
-  .ram-switch {
-    display: inline-flex;
-    padding: 3px;
-    border-radius: 99px;
-    background: var(--chip-2);
-  }
-  .ram-switch button {
-    height: 30px;
-    padding: 0 14px;
-    border-radius: 99px;
-    font-size: 13px;
-    font-weight: 500;
-    color: var(--mut);
-    transition:
-      background 0.25s,
-      color 0.25s;
-  }
-  .ram-switch button.on {
-    color: var(--hi);
     background: var(--panel);
-    box-shadow: 0 1px 2px rgb(0 0 0 / 0.08), 0 0 0 1px var(--line);
+    border: 1px solid var(--line);
+    transition:
+      transform 0.25s ease,
+      box-shadow 0.25s ease;
+  }
+  .ag-card:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 10px 24px -14px rgb(0 0 0 / 0.25);
+  }
+  .ag-tile {
+    display: grid;
+    place-items: center;
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    background: var(--chip-2);
+  }
+  .ag-tag {
+    font-family: var(--font-geist-mono), monospace;
+    letter-spacing: 0;
+    font-size: 10.5px;
+    padding: 2px 7px;
+    border-radius: 6px;
+    color: var(--faint);
+    border: 1px solid var(--line);
+  }
+  .ag-tag.on {
+    color: var(--hi);
+    background: var(--chip-2);
+    border-color: transparent;
+  }
+  .ag-term {
+    border-radius: 14px;
+    background: var(--panel);
+    border: 1px solid var(--line);
+    overflow: hidden;
   }
 
   /* An agent named in running text: mark and name on a quiet chip. */
