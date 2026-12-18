@@ -1,6 +1,6 @@
 import { Pixel, type PixelName } from "./pixel";
 
-/* The cast, out together: a dark band with the heading on the left, what
+/* The cast, out together: a band with the heading on the left, what
    they do on the right, and the whole cell's characters in a loose wave
    along the bottom, each hopping on its own beat. */
 
@@ -27,7 +27,7 @@ export function CastBand() {
         </h2>
         <div className="reveal space-y-4 text-[17px] leading-[1.65] lg:pt-2">
           <p>
-            <span className="text-white">The nucleus on your laptop hands out the work.</span> Ribosomes on every other device pick it up: agents,
+            <span className="text-hi">The nucleus on your laptop hands out the work.</span> Ribosomes on every other device pick it up: agents,
             builds, test runs, whatever needs the room.
           </p>
           <p>They run where there&apos;s the most ATP to spare, keep going when a device drops, and bring the results home when they&apos;re done.</p>
