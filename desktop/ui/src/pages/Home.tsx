@@ -65,20 +65,20 @@ export function Home() {
       <div className="min-h-0 flex-1 overflow-auto">
         <div className="mx-auto max-w-[860px] space-y-7 px-6 py-8">
           <div>
-            <h1 className="text-2xl font-semibold tracking-tight">{greeting()}</h1>
+            <h1 className="g-title text-2xl font-semibold">{greeting()}</h1>
             <p className="mt-1 text-muted">Run a command or hand a task to an agent. Weft puts it on whichever device has the most room.</p>
           </div>
 
           <div className="grid grid-cols-4 gap-3">
             {stats.map((s) => (
-              <a key={s.label} href={hrefOf(s.to)} className="rounded-lg border border-line p-3 no-underline hover:bg-hover">
+              <a key={s.label} href={hrefOf(s.to)} className="g-tile rounded-lg border border-line p-3 no-underline">
                 <div className="flex items-center gap-1.5 text-xs text-faint">{s.icon}{s.label}</div>
                 <div className="mt-1 text-xl font-semibold tabular-nums">{s.value}</div>
               </a>
             ))}
           </div>
 
-          <div className="rounded-xl border border-line-strong bg-surface focus-within:border-ink">
+          <div className="rounded-xl border border-line-strong g-surface focus-within:border-ink">
             <textarea value={text} onChange={(e) => setText(e.target.value)} rows={2} spellCheck={false} aria-label={mode === "command" ? "Command" : "Prompt"}
               onKeyDown={(e) => { if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); void send(); } }}
               placeholder={mode === "command" ? "Run a command, like npm test or python train.py" : `Ask ${agentName(agent)} to do something`}
@@ -90,7 +90,7 @@ export function Home() {
                   <Select aria-label="Agent" value={agent} onChange={(e) => setAgent(e.target.value)} className="h-7 w-auto!">{agents.map((a) => <option key={a} value={a}>{agentName(a)}</option>)}</Select></div>
               )}
               <Select aria-label="Device" value={device} onChange={(e) => setDevice(e.target.value)} className="h-7 w-auto!"><option value="">Best device</option>{online.map((d) => <option key={d.info.device_id} value={d.info.device_id}>{d.info.name}</option>)}</Select>
-              <button type="button" aria-label="Run" title="Run (Enter)" onClick={send} className="ml-auto flex size-7 items-center justify-center rounded-full bg-ink text-on-ink hover:opacity-85"><ArrowUp size={14} /></button>
+              <button type="button" aria-label="Run" title="Run (Enter)" onClick={send} className="ml-auto flex size-7 items-center justify-center rounded-full g-primary"><ArrowUp size={14} /></button>
             </div>
           </div>
 
@@ -103,7 +103,7 @@ export function Home() {
 
           <section>
             <div className="mb-2 flex items-center justify-between"><h2 className="font-semibold">Recent sessions</h2><a href={hrefOf("sessions")} className="text-sm text-muted">See all</a></div>
-            <div className="overflow-hidden rounded-lg border border-line">
+            <div className="g-surface overflow-hidden rounded-lg border border-line">
               {sessions.length === 0 ? <p className="p-5 text-center text-muted">{store.sessionsUnsupported ? "Update the network to use sessions." : "Agent sessions show up here."}</p>
                 : sessions.slice(0, 5).map((s) => (
                   <a key={s.id} href={hrefOf("sessions", s.id)} className="flex h-10 items-center gap-2.5 border-b border-line px-3 no-underline last:border-0 hover:bg-hover">
@@ -116,8 +116,8 @@ export function Home() {
 
           <section>
             <div className="mb-2 flex items-center justify-between"><h2 className="font-semibold">Recent jobs</h2><a href={hrefOf("jobs")} className="text-sm text-muted">See all</a></div>
-            {jobs.length === 0 ? <div className="rounded-lg border border-line p-5 text-center text-muted"><Layers size={16} className="mx-auto mb-2" />Nothing has run yet. Type a command above and press Enter.</div>
-              : <div className="overflow-hidden rounded-lg border border-line">{jobs.slice(0, 6).map((j) => <JobRow key={j.id} job={j} selected={false} />)}</div>}
+            {jobs.length === 0 ? <div className="g-surface rounded-lg border border-line p-5 text-center text-muted"><Layers size={16} className="mx-auto mb-2" />Nothing has run yet. Type a command above and press Enter.</div>
+              : <div className="g-surface overflow-hidden rounded-lg border border-line">{jobs.slice(0, 6).map((j) => <JobRow key={j.id} job={j} selected={false} />)}</div>}
           </section>
         </div>
       </div>

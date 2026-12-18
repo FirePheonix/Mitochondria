@@ -1,24 +1,32 @@
 @import "tailwindcss";
+@import "@fontsource-variable/bricolage-grotesque/standard.css";
 @import "../../../shared/loom.css";
 @import "../../../shared/vendor/xterm/xterm.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Neutral black and white. Surfaces step by lightness only; the few hues
-   (state dots, diffs) are muted so the page stays monochrome. */
+/* Graphite and warm white. The main action, the current place and live work
+   are marked in pure ink (white on dark, black on light). Logos and state keep their own
+   colours. Surfaces step by lightness and are lit from the top. */
 :root {
-  --canvas: #ffffff;
-  --sidebar: #f7f7f7;
+  --canvas: #fafaf8;
+  --sidebar: #f3f3ef;
   --surface: #ffffff;
-  --raised: #fbfbfb;
-  --hover: rgb(0 0 0 / 0.045);
-  --active: rgb(0 0 0 / 0.075);
-  --line: rgb(0 0 0 / 0.09);
-  --line-strong: rgb(0 0 0 / 0.16);
-  --ink: #0a0a0a;
-  --muted: #5c5c5c;
-  --faint: #8c8c8c;
+  --raised: #f6f6f3;
+  --hover: rgb(20 20 10 / 0.045);
+  --active: rgb(20 20 10 / 0.075);
+  --chip: rgb(20 20 10 / 0.055);
+  --line: rgb(20 20 10 / 0.085);
+  --line-strong: rgb(20 20 10 / 0.15);
+  --ink: #121211;
+  --muted: #5d5c56;
+  --faint: #8d8b84;
   --on-ink: #ffffff;
+  --accent: #141413;
+  --accent-ink: #ffffff;
+  --accent-text: #141413;
+  --accent-soft: rgb(20 20 10 / 0.08);
+  --dots: 20 20 10;
   --green: #2f9e6a;
   --blue: #3b78d8;
   --amber: #c08a1c;
@@ -26,22 +34,28 @@
   --violet: #7d62c9;
   --orange: #d0702a;
   --term-bg: #0d0d0e;
-  --shadow: 0 8px 30px rgb(0 0 0 / 0.12), 0 0 0 1px rgb(0 0 0 / 0.07);
+  --shadow: 0 10px 34px rgb(20 20 10 / 0.12), 0 0 0 1px rgb(20 20 10 / 0.07);
   color-scheme: light;
 }
 .dark {
-  --canvas: #0b0b0b;
-  --sidebar: #101010;
-  --surface: #141414;
-  --raised: #181818;
-  --hover: rgb(255 255 255 / 0.05);
-  --active: rgb(255 255 255 / 0.09);
-  --line: rgb(255 255 255 / 0.09);
-  --line-strong: rgb(255 255 255 / 0.17);
-  --ink: #f5f5f5;
-  --muted: #a3a3a3;
-  --faint: #6f6f6f;
+  --canvas: #09090a;
+  --sidebar: #0c0c0d;
+  --surface: #131314;
+  --raised: #161617;
+  --hover: rgb(255 255 245 / 0.045);
+  --active: rgb(255 255 245 / 0.08);
+  --chip: rgb(255 255 245 / 0.06);
+  --line: rgb(255 255 245 / 0.075);
+  --line-strong: rgb(255 255 245 / 0.14);
+  --ink: #eeede8;
+  --muted: #a3a29b;
+  --faint: #6d6c67;
   --on-ink: #0a0a0a;
+  --accent: #f4f4f0;
+  --accent-ink: #0b0b0b;
+  --accent-text: #f4f4f0;
+  --accent-soft: rgb(255 255 245 / 0.1);
+  --dots: 255 255 245;
   --green: #4cc38a;
   --blue: #6ea2f0;
   --amber: #e0ae42;
@@ -49,8 +63,66 @@
   --violet: #a58cf0;
   --orange: #ee8e47;
   --term-bg: #060606;
-  --shadow: 0 12px 40px rgb(0 0 0 / 0.55), 0 0 0 1px rgb(255 255 255 / 0.1);
+  --shadow: 0 14px 44px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 245 / 0.09);
   color-scheme: dark;
+}
+
+/* Gradients: one light source, overhead. Text always sits on flat colour. */
+:root {
+  --g-canvas: radial-gradient(1200px 520px at 50% -200px, rgb(255 255 255 / 1), transparent 70%), linear-gradient(180deg, #fbfbf9 0%, #f2f2ee 100%);
+  --g-sidebar: linear-gradient(180deg, #f6f6f2 0%, #ecece7 100%);
+  --g-surface: linear-gradient(180deg, #ffffff 0%, #f8f8f5 100%);
+  --g-tile: radial-gradient(120% 100% at 0% 0%, rgb(255 255 255 / 1), transparent 60%), linear-gradient(165deg, #ffffff 0%, #efefea 100%);
+  --g-head: linear-gradient(180deg, rgb(250 250 248 / 0.92), rgb(244 244 240 / 0.92));
+  --g-column: linear-gradient(180deg, #f1f1ed 0%, rgb(241 241 237 / 0.35) 100%);
+  --g-primary: linear-gradient(180deg, #3a3a38 0%, #121211 100%);
+  --g-active: linear-gradient(90deg, rgb(20 20 10 / 0.075) 0%, rgb(20 20 10 / 0.025) 100%);
+  --g-fill: linear-gradient(90deg, #9a9890 0%, #121211 100%);
+  --edge: inset 0 1px 0 rgb(255 255 255 / 1), 0 1px 2px rgb(20 20 10 / 0.05);
+  --edge-primary: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(0 0 0 / 0.22), 0 0 0 1px rgb(0 0 0 / 0.9);
+}
+.dark {
+  --g-canvas: radial-gradient(1200px 540px at 50% -220px, rgb(255 255 240 / 0.075), transparent 70%), linear-gradient(180deg, #0e0e0f 0%, #070707 100%);
+  --g-sidebar: linear-gradient(180deg, #121213 0%, #09090a 100%);
+  --g-surface: linear-gradient(180deg, #19191a 0%, #111112 100%);
+  --g-tile: radial-gradient(120% 100% at 0% 0%, rgb(255 255 240 / 0.065), transparent 60%), linear-gradient(165deg, #1b1b1c 0%, #0d0d0e 100%);
+  --g-head: linear-gradient(180deg, rgb(14 14 15 / 0.88), rgb(11 11 12 / 0.88));
+  --g-column: linear-gradient(180deg, #141415 0%, rgb(20 20 21 / 0.3) 100%);
+  --g-primary: linear-gradient(180deg, #ffffff 0%, #d9d9d4 100%);
+  --g-active: linear-gradient(90deg, rgb(255 255 245 / 0.09) 0%, rgb(255 255 245 / 0.025) 100%);
+  --g-fill: linear-gradient(90deg, #4f4e4a 0%, #eeede8 100%);
+  --edge: inset 0 1px 0 rgb(255 255 240 / 0.05), 0 1px 2px rgb(0 0 0 / 0.45);
+  --edge-primary: inset 0 1px 0 rgb(255 255 255 / 1), inset 0 -1px 0 rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.55);
+}
+
+@layer components {
+  .g-canvas { background: var(--g-canvas); background-color: var(--canvas); }
+  .g-sidebar { background: var(--g-sidebar); }
+  .g-surface { background: var(--g-surface); box-shadow: var(--edge); }
+  .g-overlay { background: var(--g-surface); }
+  .g-head { background: var(--g-head); backdrop-filter: blur(10px); }
+  .g-column { background: var(--g-column); }
+  .g-tile { background: var(--g-tile); box-shadow: var(--edge); transition: border-color .18s, box-shadow .18s; }
+  .g-tile:hover { border-color: var(--line-strong); }
+  .g-primary { background: var(--g-primary); box-shadow: var(--edge-primary); color: var(--accent-ink); }
+  .g-primary:hover { filter: brightness(1.08); }
+  .dark .g-primary:hover { filter: brightness(0.95); }
+  .g-btn { background: var(--g-surface); box-shadow: var(--edge); }
+  .g-btn:hover { background: linear-gradient(var(--hover), var(--hover)), var(--g-surface); }
+  .g-active { background: var(--g-active); }
+  .g-fill { background: var(--g-fill); }
+  .g-title { background: linear-gradient(180deg, var(--ink) 30%, color-mix(in srgb, var(--ink) 45%, var(--canvas)) 100%); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  .g-rule { position: relative; }
+  .g-rule::after { content: ""; position: absolute; inset: auto 0 0 0; height: 1px; background: linear-gradient(90deg, var(--line-strong), var(--line) 60%, transparent); pointer-events: none; }
+  /* The dotted motif: a hairline of dots, used to lead the eye along a row. */
+  .dot-rule { flex: 1; height: 1px; min-width: 24px; background-image: radial-gradient(circle, var(--line-strong) 0.75px, transparent 1px); background-size: 5px 1px; background-repeat: repeat-x; }
+  /* A place marker: the 2px accent bar on the left of the current item. */
+  .mark { position: relative; }
+  .mark::before { content: ""; position: absolute; left: 0; top: 7px; bottom: 7px; width: 2px; border-radius: 2px; background: var(--accent); opacity: 0; transform: scaleY(.4); transition: opacity .18s, transform .18s; }
+  .mark[aria-current="page"]::before, .mark[data-selected="true"]::before { opacity: 1; transform: none; }
+  .mark:hover::before { opacity: .35; transform: scaleY(.7); }
+  .pill { display: inline-flex; height: 18px; min-width: 18px; align-items: center; justify-content: center; border-radius: 9px; padding: 0 6px; font-size: 11px; font-variant-numeric: tabular-nums; background: var(--chip); color: var(--muted); }
+  .pill.live { background: var(--accent-soft); color: var(--accent-text); }
 }
 
 /* Names Loom's stylesheet expects from its host page. */
@@ -59,12 +131,15 @@
   --text: var(--ink);
   --border: var(--line);
   --dimmed: var(--faint);
-  --accent: var(--ink);
   --mono: var(--font-mono);
 }
 
 @theme inline {
   --color-canvas: var(--canvas);
+  --color-accent: var(--accent);
+  --color-accent-text: var(--accent-text);
+  --color-accent-soft: var(--accent-soft);
+  --color-chip: var(--chip);
   --color-sidebar: var(--sidebar);
   --color-surface: var(--surface);
   --color-raised: var(--raised);
@@ -82,7 +157,7 @@
   --color-bad: var(--red);
   --color-violet: var(--violet);
   --color-orange: var(--orange);
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
+  --font-sans: "Bricolage Grotesque Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
   --text-xs: 11.5px;
   --text-xs--line-height: 16px;
@@ -111,15 +186,19 @@ body {
   font-family: var(--font-sans);
   font-size: 13px;
   line-height: 20px;
+  letter-spacing: -0.04em;
+  font-optical-sizing: auto;
   -webkit-font-smoothing: antialiased;
   overflow: hidden;
 }
 * { scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
-button { font: inherit; color: inherit; cursor: pointer; }
+button { font: inherit; letter-spacing: inherit; color: inherit; cursor: pointer; }
+/* Monospace text and the terminal keep their own fixed spacing. */
+code, pre, kbd, samp, .font-mono, .xterm, .term-body { letter-spacing: 0; }
 button:disabled { cursor: default; }
-:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
-::selection { background: var(--active); }
-input, textarea, select { font: inherit; color: inherit; }
+:focus-visible { outline: 2px solid color-mix(in srgb, var(--accent) 80%, var(--ink)); outline-offset: 1px; }
+::selection { background: var(--accent-soft); }
+input, textarea, select { font: inherit; letter-spacing: inherit; color: inherit; }
 }
 
 /* Window dragging for the hidden title bar (Electron and Tauri). */
@@ -128,11 +207,15 @@ input, textarea, select { font: inherit; color: inherit; }
 
 @keyframes pulse-dot { 0%, 100% { opacity: 1; } 50% { opacity: .35; } }
 .pulse { animation: pulse-dot 1.6s ease-in-out infinite; }
-@keyframes fade-in { from { opacity: 0; transform: translateY(2px); } to { opacity: 1; transform: none; } }
-.fade-in { animation: fade-in .12s ease-out; }
+@keyframes fade-in { from { opacity: 0; transform: translateY(3px) scale(.99); } to { opacity: 1; transform: none; } }
+.fade-in { animation: fade-in .16s cubic-bezier(.2,.8,.2,1); }
+@keyframes drop-in { from { opacity: 0; transform: translate(-50%, -6px) scale(.985); } to { opacity: 1; transform: translate(-50%, 0); } }
+.drop-in { animation: drop-in .16s cubic-bezier(.2,.8,.2,1); }
 @keyframes slide-in { from { transform: translateX(14px); opacity: 0; } to { transform: none; opacity: 1; } }
-.slide-in { animation: slide-in .14s ease-out; }
-@media (prefers-reduced-motion: reduce) { .pulse, .fade-in, .slide-in { animation: none; } }
+.slide-in { animation: slide-in .2s cubic-bezier(.2,.8,.2,1); }
+@keyframes field-in { from { opacity: 0; } to { opacity: 1; } }
+.dot-field { z-index: -1; animation: field-in .7s ease-out; }
+@media (prefers-reduced-motion: reduce) { .pulse, .fade-in, .slide-in, .drop-in, .dot-field { animation: none; } }
 
 /* Memory bar (drawn by shared/memory-bar.js). */
 .mbar-track { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--active); gap: 1px; }
@@ -157,3 +240,5 @@ input[type="range"]:disabled { opacity: .45; }
 /* Loom sits flush in the page. */
 .loom-host .loom { height: 100%; }
 .xterm-host { background: #0d0f12; height: 100%; padding: 6px 0 0 8px; }
+.term-body { background: #0b0b0c; padding: 8px 4px 4px 12px; }
+.term-body .xterm-viewport { scrollbar-width: thin; scrollbar-color: rgb(255 255 245 / 0.18) transparent; }

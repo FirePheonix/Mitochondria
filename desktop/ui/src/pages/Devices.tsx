@@ -23,7 +23,7 @@ export function Devices({ route }: { route: Route }) {
               <Empty icon={<Cpu size={18} />} title="No devices yet">Add your laptop or phone to start sharing work.</Empty>
             ) : (
               <>
-                <div className="sticky top-0 z-10 flex h-8 items-center gap-3 border-b border-line bg-raised px-4 text-xs font-medium text-faint">
+                <div className="sticky top-0 z-10 flex h-8 items-center gap-3 border-b border-line g-head px-4 text-xs font-medium text-faint">
                   <span className="min-w-0 flex-1">Device</span><span className="w-28">CPU</span><span className="w-40">Memory</span><span className="hidden w-24 lg:block">Agents</span><span className="w-24 text-right">Status</span>
                 </div>
                 {devices.map((d) => {

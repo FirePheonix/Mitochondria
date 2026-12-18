@@ -6,10 +6,11 @@ import { useStore } from "../lib/store";
 import type { Session } from "../lib/types";
 import { Dropdown, SearchBox } from "../components/controls";
 import { useDialogs } from "../components/dialogs";
-import { AgentChip, DeviceChip } from "../components/jobparts";
+import { DeviceChip } from "../components/jobparts";
+import { AgentIcon } from "../components/AgentIcon";
 import { PageHeader } from "../components/layout";
 import { JobPeek } from "../components/Peek";
-import { Button, Chip, Empty, StateIcon } from "../components/ui";
+import { Button, Chip, Empty, GroupHeader, StateIcon } from "../components/ui";
 
 type Filter = "all" | "active" | "resumable";
 
@@ -18,19 +19,19 @@ function SessionRow({ s, selected }: { s: Session; selected: boolean }) {
   const updated = Date.parse(s.updated_at);
   const sum = s.summary;
   return (
-    <a href={hrefOf("sessions", s.id)} onDoubleClick={() => navigate("sessions", s.id, true)}
-      className={`flex h-10 items-center gap-2.5 border-b border-line px-4 no-underline hover:bg-hover ${selected ? "bg-active" : ""}`}>
-      <span className="w-[62px] shrink-0 font-mono text-xs text-faint">{shortId(s.id)}</span>
+    <a href={hrefOf("sessions", s.id)} onDoubleClick={() => navigate("sessions", s.id, true)} data-selected={selected}
+      className={`mark flex h-11 items-center gap-3 border-b border-line px-4 no-underline transition-colors duration-150 ${selected ? "bg-active" : "hover:bg-hover"}`}>
+      <AgentIcon agent={s.agent} size={16} />
       <StateIcon state={s.state} />
       <span className="min-w-0 flex-1 truncate text-base">{s.title}</span>
       <span className="flex shrink-0 items-center gap-1.5">
         {s.jobs.length > 1 && <Chip title="Steps in this session"><History size={11} />{s.jobs.length}</Chip>}
         {sum && (sum.added != null || sum.removed != null) && <Chip className="tabular-nums"><span className="text-ok">+{sum.added ?? 0}</span><span className="text-bad">-{sum.removed ?? 0}</span></Chip>}
-        <AgentChip agent={s.agent} />
         <DeviceChip device={device(s.device_id)} name={s.device_name} />
-        {s.resumable && isDone({ state: s.state }) && <Chip className="text-ink"><ArrowUpCircle size={11} />Continue</Chip>}
+        {s.resumable && isDone({ state: s.state }) && <Chip className="bg-accent-soft! text-accent-text!"><ArrowUpCircle size={11} />Continue</Chip>}
         <span className="w-14 text-right text-xs tabular-nums text-faint">{ago(updated)}</span>
       </span>
+      <span className="hidden w-[58px] shrink-0 text-right font-mono text-[11px] text-faint lg:inline">{shortId(s.id)}</span>
     </a>
   );
 }
@@ -94,7 +95,7 @@ export function Sessions({ route }: { route: Route }) {
 function Group({ title, items, sel }: { title: string; items: Session[]; sel: string | null }) {
   return (
     <section>
-      <div className="sticky top-0 z-10 flex h-8 items-center gap-2 border-b border-line bg-raised px-4 font-medium">{title}<span className="text-xs font-normal text-faint">{items.length}</span></div>
+      <GroupHeader label={title} count={items.length} />
       {items.map((s) => <SessionRow key={s.id} s={s} selected={sel === s.id} />)}
     </section>
   );

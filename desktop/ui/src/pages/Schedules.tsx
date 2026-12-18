@@ -29,7 +29,7 @@ export function Schedules() {
       <div className="min-h-0 flex-1 overflow-auto">
         {schedules.length === 0 ? <Empty icon={<Timer size={18} />} title="No schedules yet">Run a command or an agent on a timer, like nightly tests. Add one with the weft command line.</Empty> : (
           <>
-            <div className="sticky top-0 flex h-8 items-center gap-3 border-b border-line bg-raised px-4 text-xs font-medium text-faint"><span className="min-w-0 flex-1">Schedule</span><span className="w-32">Timing</span><span className="w-24">Next run</span><span className="w-24">Last run</span><span className="w-20">State</span><span className="w-24" /></div>
+            <div className="sticky top-0 flex h-8 items-center gap-3 border-b border-line g-head px-4 text-xs font-medium text-faint"><span className="min-w-0 flex-1">Schedule</span><span className="w-32">Timing</span><span className="w-24">Next run</span><span className="w-24">Last run</span><span className="w-20">State</span><span className="w-24" /></div>
             {schedules.map((s) => (
               <div key={s.id} className="flex h-11 items-center gap-3 border-b border-line px-4 hover:bg-hover">
                 <div className="min-w-0 flex-1"><div className="truncate font-medium">{s.name}</div><div className="truncate text-xs text-faint">{jobTitle({ spec: s.spec } as Job)}</div></div>
