@@ -20,6 +20,7 @@ use mito_proto::{
 use crate::db::{Db, hash_token};
 
 pub mod runs;
+pub mod standby;
 use crate::scheduler::{self, ActiveJob, Candidate};
 
 #[derive(Clone, Debug)]
@@ -392,7 +393,7 @@ impl Coordinator {
             .lock()
             .tokens
             .iter()
-            .filter(|(_, t)| !t.name.starts_with(JOB_TOKEN_PREFIX))
+            .filter(|(_, t)| !t.name.starts_with(JOB_TOKEN_PREFIX) && !t.name.starts_with(standby::TOKEN_PREFIX))
             .map(|(h, t)| TokenView { id: short_id(h), name: t.name.clone(), role: t.role, created_ms: t.created_ms })
             .collect();
         v.sort_by(|a, b| a.created_ms.cmp(&b.created_ms).then(a.id.cmp(&b.id)));
@@ -783,6 +784,7 @@ impl Coordinator {
             heartbeat_ms: self.config.heartbeat_ms,
             coordinator_version: env!("CARGO_PKG_VERSION").into(),
         });
+        self.greet_standby(&mut inner, &id, &device, &tx);
         inner.devices.insert(
             id.clone(),
             DeviceEntry {
