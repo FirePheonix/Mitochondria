@@ -7,7 +7,6 @@ import { OsDownload } from "./os-download";
 import { MARKS } from "./platform-marks";
 import { TerminalsShowcase } from "./terminals";
 import { AgentChip } from "./agent-mark";
-import { RamStrip } from "./ram-strip";
 import {
   BatteryClip,
   CleanClip,
@@ -130,7 +129,6 @@ export function Hero() {
           </a>
         </div>
         <p className="mt-6 text-[14px] text-mut">Runs on the devices you already own. Your code never leaves them.</p>
-        <RamStrip />
       </section>
 
       <div className="stage silver rule px-4 pt-14 pb-14 sm:px-14 sm:pt-20 sm:pb-20">
