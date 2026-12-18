@@ -29,6 +29,9 @@ pub struct CellProfile {
     pub group: Option<String>,
     #[serde(default)]
     pub job_id: Option<String>,
+    /// Where else the coordinator can be reached.
+    #[serde(default)]
+    pub fallbacks: Vec<String>,
 }
 
 static CELL: std::sync::OnceLock<CellProfile> = std::sync::OnceLock::new();
@@ -80,6 +83,7 @@ impl Profile {
         if let Some(c) = cell() {
             p.url = c.url.clone();
             p.token = c.token.clone();
+            p.fallbacks = c.fallbacks.clone();
         }
         if p.url.is_empty() {
             p.url = format!("http://localhost:{}", mito_proto::DEFAULT_PORT);
