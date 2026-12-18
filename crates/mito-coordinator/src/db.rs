@@ -420,6 +420,66 @@ mod tests {
     use super::*;
     use mito_proto::JobSpec;
 
+    fn job(id: &str, state: JobState) -> Job {
+        Job {
+            id: id.into(),
+            spec: JobSpec::shell("echo hi"),
+            state,
+            device_id: None,
+            attempt: 1,
+            created_ms: 5,
+            started_ms: None,
+            finished_ms: None,
+            exit_code: None,
+            error: None,
+            peak_mem_mb: None,
+            pending_reason: None,
+            mem_now_mb: None,
+            changes: None,
+            activity: None,
+            agent_session: None,
+            summary: None,
+            restarts: 0,
+        }
+    }
+
+    fn line(seq: u64, data: &str) -> LogChunk {
+        LogChunk { seq, stream: Stream::Stdout, data: data.into(), ts_ms: 1 }
+    }
+
+    #[test]
+    fn a_copy_skips_finished_output_and_adopting_it_keeps_what_we_had() {
+        let dir = std::env::temp_dir().join(format!("mito-adopt-copy-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let live = dir.join("mito.db");
+        {
+            let db = Db::open(&live).unwrap();
+            db.save_job(&job("old", JobState::Succeeded)).unwrap();
+            db.append_log("old", &line(0, "old output")).unwrap();
+            db.save_job(&job("busy", JobState::Running)).unwrap();
+            db.append_log("busy", &line(0, "so far")).unwrap();
+            let before = db.change_count();
+            db.save_job(&job("new", JobState::Queued)).unwrap();
+            assert!(db.change_count() > before);
+
+            // The standby's copy: no output for finished jobs.
+            db.snapshot(&dir.join("copy.db")).unwrap();
+            let copy = Db::open(&dir.join("copy.db")).unwrap();
+            assert!(copy.logs("old", None, 10).unwrap().is_empty());
+            assert_eq!(copy.logs("busy", None, 10).unwrap().len(), 1);
+            assert_eq!(copy.jobs().unwrap().len(), 3);
+        }
+        let bytes = std::fs::read(dir.join("copy.db")).unwrap();
+        assert!(adopt_copy(&live, b"not a database").is_err());
+        adopt_copy(&live, &bytes).unwrap();
+        let db = Db::open(&live).unwrap();
+        assert_eq!(db.logs("old", None, 10).unwrap()[0].data, "old output", "carried over from the file it replaced");
+        assert_eq!(db.logs("busy", None, 10).unwrap().len(), 1, "not doubled");
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     #[test]
     fn jobs_and_logs_roundtrip() {
         let db = Db::open_in_memory().unwrap();
