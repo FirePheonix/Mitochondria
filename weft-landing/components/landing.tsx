@@ -6,7 +6,7 @@ import { ProductTour } from "./walkthrough";
 import { OsDownload } from "./os-download";
 import { MARKS } from "./platform-marks";
 import { TerminalsShowcase } from "./terminals";
-import { AgentChip } from "./agent-mark";
+import { Pixel } from "./pixel";
 import {
   BatteryClip,
   CleanClip,
@@ -59,9 +59,9 @@ export function Header() {
   return (
     <header className="site-header">
       <nav className="mx-auto flex h-16 max-w-[1200px] items-center gap-8 px-5 sm:px-8">
-        <a href="#" className="flex items-center gap-2 text-hi" aria-label="Weft, back to top">
+        <a href="#" className="flex items-center gap-2 text-hi" aria-label="Mitochondria, back to top">
           <Logo className="size-[22px]" />
-          <span className="text-[15px] font-semibold tracking-tight">Weft</span>
+          <span className="text-[16px] font-semibold tracking-tight">mitochondria</span>
         </a>
         <ul className="hidden items-center gap-6 text-[13.5px] text-mut md:flex">
           {nav.map(([h, l]) => (
@@ -113,13 +113,29 @@ export function Hero() {
             );
           })}
         </div>
-        <h1 className="h-hero mx-auto mt-9 max-w-[1200px] lg:whitespace-nowrap">
-          <span className="grad">Your RAM is getting wasted on you.</span>
+        <h1 className="h-meet mx-auto mt-10 flex flex-wrap items-center justify-center gap-x-[0.22em]">
+          <span>meet</span>
+          <span className="relative inline-flex">
+            <Pixel name="mito" height="0.78em" label="the Mitochondria mascot" />
+            <svg viewBox="0 0 20 20" className="absolute -top-[0.28em] -right-[0.22em] h-[0.42em] w-[0.42em]" aria-hidden>
+              <g stroke="#f0642a" strokeWidth="2.4" strokeLinecap="square">
+                <line className="spark" x1="4" y1="9" x2="4" y2="3" />
+                <line className="spark" x1="10" y1="11" x2="15" y2="6" />
+                <line className="spark" x1="11" y1="17" x2="18" y2="17" />
+              </g>
+            </svg>
+          </span>
+          <span>
+            mitochondria<span className="dot">.</span>
+          </span>
         </h1>
-        <p className="hero-sub mx-auto mt-7 max-w-[1120px]">
-          Your laptop has work to do. Let your other machines handle the <AgentChip agent="claude" />,{" "}
-          <AgentChip agent="codex" />, <AgentChip agent="gemini" /> or <AgentChip agent="opencode" /> agents.
-          <br className="hidden sm:block" /> Each one runs where there&apos;s room, and its terminal streams back to you.
+        <p className="meet-sub mx-auto mt-7 max-w-[900px]">your personal compute network for AI agents, builds, and heavy workloads.</p>
+        <p className="hero-sub mx-auto mt-5 max-w-[860px]">
+          turn your devices into a{" "}
+          <span className="cell-chip">
+            <Pixel name="cell" height={18} still /> living compute cell.
+          </span>{" "}
+          connect your laptops, PCs, and more, share their compute, and run real work without slowing down your main machine.
         </p>
 
         <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
@@ -127,11 +143,16 @@ export function Hero() {
         </div>
         <p className="mt-6 text-[14px] text-mut">Runs on the devices you already own. Your code never leaves them.</p>
       </section>
-
-      <div className="stage silver rule px-4 pt-14 pb-14 sm:px-14 sm:pt-20 sm:pb-20">
-        <LoomDemo />
-      </div>
     </>
+  );
+}
+
+/** The Loom window, playing, on its own stage. */
+export function LoomStage() {
+  return (
+    <div className="stage silver rule px-4 pt-14 pb-14 sm:px-14 sm:pt-20 sm:pb-20">
+      <LoomDemo />
+    </div>
   );
 }
 
@@ -139,7 +160,7 @@ export function Hero() {
 
 const STEPS_AGENTS = [
   ["01", "pairs", "Every device joins with a 6-digit code and reports its memory, CPU, battery and installed agents."],
-  ["02", "plans", "Claude Code on your laptop asks Weft what's free, then hands out the work."],
+  ["02", "plans", "Claude Code on your laptop asks Mitochondria what's free, then hands out the work."],
   ["03", "places", "Each agent lands on the device with the most room after placing it, never one that's squeezed."],
   ["04", "streams", "Transcripts and output stream back live. Open any agent's terminal and type into it."],
   ["05", "returns", "Each agent worked on its own copy. You get one patch per agent and apply it where you are."],
@@ -180,12 +201,12 @@ export function How() {
       </SecHead>
 
       <div className="stage rule px-5 py-14 sm:px-12 sm:py-20">
-        <Timeline steps={STEPS_AGENTS} title="How Weft runs your agents" />
+        <Timeline steps={STEPS_AGENTS} title="How Mitochondria runs your agents" />
       </div>
 
       <div className="cells c3 rule">
         <Cell clip={<PlaceClip />} title="Most room wins">
-          Weft places each job where the most headroom is left after placing it, so no machine gets squeezed.
+          Mitochondria places each job where the most headroom is left after placing it, so no machine gets squeezed.
         </Cell>
         <Cell clip={<StreamClip />} title="Live, from anywhere">
           Output streams back the moment it&apos;s written, to the desktop app, the web dashboard or your phone.
@@ -218,7 +239,7 @@ export function Product() {
           Codex, Claude, or any interactive tool runs in a real terminal. Watch it and type into it from any device, or use weft attach.
         </Cell>
         <Cell clip={<PatchClip />} title="Changes come back as a patch">
-          Every job works on a fresh copy. Weft records exactly what changed, and weft apply merges it where you are.
+          Every job works on a fresh copy. Mitochondria records exactly what changed, and weft apply merges it where you are.
         </Cell>
         <Cell clip={<JobsClip />} title="Waits with a reason">
           A job that can&apos;t run yet says why, in plain words, and starts the moment memory frees up.
@@ -271,7 +292,7 @@ function PhoneMock() {
           <span className="text-right font-mono text-[11px]">72%</span>
         </div>
         <div className="px-1.5 pt-6 pb-4">
-          <small className="text-[12px] text-[#7b7d86]">Weft</small>
+          <small className="text-[12px] text-[#7b7d86]">Mitochondria</small>
           <div className="text-[22px] font-semibold">This phone</div>
         </div>
         <div className="space-y-2">
@@ -283,7 +304,7 @@ function PhoneMock() {
           </div>
           <div className={card}>
             <div className="flex justify-between text-[13.5px] font-medium">
-              Weft may use <span className="font-mono">2.0 GB</span>
+              Mitochondria may use <span className="font-mono">2.0 GB</span>
             </div>
             <div className="relative mt-3 h-1.5 rounded-full bg-[#ececea]">
               <span className="absolute inset-y-0 left-0 w-[26%] rounded-full bg-[#121211]" />
@@ -340,7 +361,7 @@ export function PhoneSection() {
           It stops taking work below the level you choose, or only runs while charging. Android keeps a third of its memory.
         </Cell>
         <Cell clip={<ShareClip />} title="You set what it gives">
-          Choose how much of its RAM Weft may use, from the phone or any other device. Running jobs are never cut off.
+          Choose how much of its RAM Mitochondria may use, from the phone or any other device. Running jobs are never cut off.
         </Cell>
         <Cell clip={<CleanClip />} title="Clear the cache anywhere">
           Finished workspaces, Linux box package caches and temp files, cleared in one tap, from the phone or your laptop.
@@ -377,7 +398,7 @@ const CMDS: [string, string][] = [
   ["weft run --mem 4096 --timeout 1800 -- make -j8", "reserve 4 GB, stop after 30 minutes"],
   ['weft run --linux-box "npm test"', "only on a phone with a box"],
   ["weft attach <id>", "type into a running agent"],
-  ["weft share pixel-8 --mem 2G", "what Weft may use there"],
+  ["weft share pixel-8 --mem 2G", "what Mitochondria may use there"],
   ["weft clean pixel-8", "clear its cache"],
 ];
 
@@ -422,13 +443,13 @@ export function Honest() {
   return (
     <section className="rule">
       <SecHead label="honest by design">
-        What Weft is not.
+        What Mitochondria is not.
         <br />
         <span className="dim">So you know what you&apos;re getting.</span>
       </SecHead>
       <div className="cells c3 rule">
         <Cell title="Not pooled RAM">
-          Nothing turns 16 GB here and 8 GB there into one 24 GB machine. Every job is one process on one device. Weft spreads
+          Nothing turns 16 GB here and 8 GB there into one 24 GB machine. Every job is one process on one device. Mitochondria spreads
           many of them.
         </Cell>
         <Cell title="Not a cloud">
@@ -436,7 +457,7 @@ export function Honest() {
           devices.
         </Cell>
         <Cell title="Not free compute">
-          Devices still use power and battery. Weft uses the capacity you already have, within the limits you set.
+          Devices still use power and battery. Mitochondria uses the capacity you already have, within the limits you set.
         </Cell>
       </div>
     </section>
@@ -519,14 +540,14 @@ export function GetStarted() {
 /* ---------------- faq ---------------- */
 
 const FAQ: [string, string][] = [
-  ["Does Weft combine the RAM of my devices?", "No. Every job runs as one process on one device. Weft spreads many jobs across your devices so none of them gets squeezed, which is what slows a single laptop down when several agents run at once."],
-  ["Which agents work?", "Claude Code, Codex, OpenCode, Gemini and Aider are detected automatically on each device. Any other CLI can be registered. Weft only sends an agent to a device that has it installed."],
-  ["Do my API keys or code go through Weft's servers?", "No. Your Weft account only signs you in. Jobs, code and logs go straight between your own devices, the coordinator runs on one of your machines, and each agent uses the login of the device it runs on."],
+  ["Does Mitochondria combine the RAM of my devices?", "No. Every job runs as one process on one device. Mitochondria spreads many jobs across your devices so none of them gets squeezed, which is what slows a single laptop down when several agents run at once."],
+  ["Which agents work?", "Claude Code, Codex, OpenCode, Gemini and Aider are detected automatically on each device. Any other CLI can be registered. Mitochondria only sends an agent to a device that has it installed."],
+  ["Do my API keys or code go through Mitochondria's servers?", "No. Your Mitochondria account only signs you in. Jobs, code and logs go straight between your own devices, the coordinator runs on one of your machines, and each agent uses the login of the device it runs on."],
   ["What happens if a device goes offline?", "Its jobs keep running and buffer their output. If it's gone longer than 30 seconds, the jobs restart on another device. When it returns, it's told to stop the stale copy."],
   ["Can I use devices on different networks?", "Yes. On the same Wi-Fi they find each other. Elsewhere, put them on Tailscale and point them at the coordinator's address; WireGuard encrypts everything."],
   ["Does it work on iPhone?", "As a controller: the web dashboard works in a phone browser. Running jobs needs Android (the app or Termux), Windows, macOS or Linux."],
   ["Will it drain my phone?", "It stops taking work below the battery level you pick, or runs only while charging, and Android keeps a third of the phone's memory for itself."],
-  ["What does it cost?", "Nothing for now. Weft runs entirely on hardware you already own, so there's no cloud bill."],
+  ["What does it cost?", "Nothing for now. Mitochondria runs entirely on hardware you already own, so there's no cloud bill."],
 ];
 
 export function Faq() {
@@ -564,7 +585,7 @@ export function FinalCta() {
         </h2>
         <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <a href="#download" className="btn lg primary">
-            <Download className="size-4" /> Download Weft
+            <Download className="size-4" /> Download Mitochondria
           </a>
           <a href={REPO} className="btn lg" target="_blank" rel="noreferrer">
             <Github className="size-4" /> Read the code <Arrow className="size-4" />
@@ -581,7 +602,7 @@ export function Footer() {
       <div className="pad flex flex-col gap-6 py-10 sm:flex-row sm:items-center">
         <a href="#" className="flex items-center gap-2 text-hi">
           <Logo className="size-5" />
-          <span className="text-[14px] font-semibold">Weft</span>
+          <span className="text-[14px] font-semibold">mitochondria</span>
         </a>
         <ul className="flex flex-wrap gap-x-6 gap-y-2 text-[13px] text-mut sm:ml-auto">
           {[
@@ -599,7 +620,7 @@ export function Footer() {
         </ul>
       </div>
       <div className="pad flex justify-between border-t border-line py-5 font-mono text-[11px] text-faint">
-        <span>weft v{VERSION}</span>
+        <span>mitochondria v{VERSION}</span>
         <span className="flex items-center gap-1.5">
           <Check className="size-3" /> runs on your own devices
         </span>
