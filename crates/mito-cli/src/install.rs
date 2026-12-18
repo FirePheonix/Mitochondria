@@ -197,4 +197,8 @@ mod tests {
         assert!(upsert_json("{ // comment\n}", &["mcp", "mito"], v).is_err());
     }
 
+    #[test]
+    fn unknown_agents_are_refused() {
+        assert!(install("cursor", true).is_err());
+    }
 }
