@@ -247,4 +247,10 @@ mod tests {
         assert!(args[b + 1].contains("not installed"));
     }
 
+    #[test]
+    fn shell_jobs_are_left_alone() {
+        let s = JobSpec::shell("make");
+        assert_eq!(cell(true).adjust(s.clone(), Path::new("/d")).kind, s.kind);
+    }
+
 }
