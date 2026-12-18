@@ -162,8 +162,9 @@ impl Coordinator {
 
     /// Every run, the most recently active first.
     pub fn runs(&self) -> Vec<RunView> {
+        // A session that never started anything has no run worth listing
+        // (every agent with mito installed beats, used or not).
         let mut ids: Vec<String> = self.lock().jobs.values().filter_map(|e| e.job.spec.group.clone()).collect();
-        ids.extend(self.mail().beats.keys().cloned());
         ids.sort();
         ids.dedup();
         let mut v: Vec<RunView> = ids.iter().map(|id| self.view(id, &self.run_jobs(id))).collect();
