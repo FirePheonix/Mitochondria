@@ -124,6 +124,24 @@ Claude Code gets it through `claude mcp add` (user scope); Codex in `~/.codex/co
 
 The tools: `mito_devices` (free memory, battery and installed agents per device), `mito_run`, `mito_spawn_agent`, `mito_continue`, `mito_job`, `mito_jobs`, `mito_diff` (what a job changed), `mito_cancel`, `mito_pause`, `mito_resume`, `mito_restart`, and the run tools below, plus the scheduling tools. An agent can then fan work out across your machines and collect the results.
 
+### Runs: agents that talk to each other, on any device
+
+Every `mito mcp` session is the orchestrator of a **run**: the jobs it starts belong to it. An agent job it starts runs as a **cell** of that run. The worker gives the job a token of its own (gone when the job ends), wires the mito tools into the agent, and adds a brief: where it runs and for whom, that its final message is its result, that its changes go home as a patch, and how to reach the others. A cell can start cells of its own; they join the same run as its children.
+
+The agents of a run reach each other through the coordinator, wherever each one runs:
+
+| Tool | CLI | What it does |
+|---|---|---|
+| `mito_peers` | `mito peers` | The orchestrator and every job, with agent, device, state and task |
+| `mito_send` | `mito send <to> <text>` | A message to a job id, `parent`, `orchestrator`, or `run` (everyone) |
+| `mito_inbox` | `mito inbox [--wait N]` | Unread messages; can wait up to 120 s for one |
+| `mito_runs` | `mito runs` | Every run, whether its orchestrator is still there, job counts, unread mail |
+| `mito_adopt` | | Take over a run whose orchestrator stopped |
+
+The orchestrator beats every 10 seconds while its session is open, so everyone can see whether it is still there (it counts as stopped 30 s after its last beat). If the session on your laptop stops, open any agent with mito, ask it to look at `mito_runs`, and `mito_adopt` the run: it gets every job's state, result and changes so far, the messages waiting for the orchestrator, and the jobs it starts from then on join that run. A cell's token reaches only its own run. People can read along with `mito inbox --all` and answer with `mito send`.
+
+Restart a finished job from the start with `mito restart <id> [--device other]`, or have the coordinator do it on failure: `mito run --restart-on-fail 2 …` (at most 5) runs it again, preferring another device, when it fails, times out or runs out of memory.
+
 ### Scheduled jobs
 
 The coordinator can start a job for you later, once or on a repeat. Schedules are stored in its database, so they survive restarts, and a restart never replays a backlog of missed runs.
