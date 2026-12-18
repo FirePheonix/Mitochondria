@@ -98,6 +98,20 @@ impl Db {
         self.conn.total_changes()
     }
 
+    /// Write a consistent copy of the database to `path` (which must not
+    /// exist) for a standby, leaving out the output of finished jobs.
+    pub fn snapshot(&self, path: &Path) -> Result<()> {
+        let target = path.to_str().ok_or_else(|| anyhow::anyhow!("the path is not UTF-8"))?;
+        self.conn.execute("VACUUM INTO ?1", params![target])?;
+        let copy = Connection::open(path)?;
+        copy.execute_batch(
+            "PRAGMA journal_mode = DELETE;
+             DELETE FROM job_logs WHERE job_id IN (SELECT id FROM jobs WHERE state NOT IN ('queued','assigned','running','paused','orphaned'));
+             VACUUM;",
+        )?;
+        Ok(())
+    }
+
     pub fn open_in_memory() -> Result<Db> {
         let conn = Connection::open_in_memory()?;
         conn.execute_batch(SCHEMA)?;
