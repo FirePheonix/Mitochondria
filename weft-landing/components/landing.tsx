@@ -534,7 +534,7 @@ export function GetStarted() {
           On every other laptop, desktop or phone, choose Join a network and type the code. Same Wi-Fi finds itself.
         </Cell>
         <Cell clip={<McpClip />} title="3 · Hand it to your agent">
-          One line gives Claude Code, or any MCP client, every device to work with. Or just use mito run.
+          One command gives Claude Code, Codex, Gemini CLI and OpenCode every device to work with. Or just use mito run.
         </Cell>
       </div>
     </section>

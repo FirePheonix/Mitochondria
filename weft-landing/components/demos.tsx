@@ -326,14 +326,14 @@ export function JoinClip() {
   );
 }
 
-const TOOLS = ["mito_devices", "mito_spawn_agent", "mito_run", "mito_jobs", "mito_diff", "mito_cancel"];
+const TOOLS = ["mito_devices", "mito_spawn_agent", "mito_run", "mito_peers", "mito_send", "mito_diff"];
 export function McpClip() {
   const [r, t] = useClip(14, 450);
   return (
-    <Clip r={r} label="Adding Mitochondria to Claude Code as an MCP server; its tools appear.">
+    <Clip r={r} label="Adding mito to your coding agents; its tools appear.">
       <Mini title="terminal · laptop">
         <p className="font-mono text-[11px] text-hi">
-          <span className="text-faint">$ </span>claude mcp add mito -- mito mcp
+          <span className="text-faint">$ </span>mito mcp install
         </p>
         <div className="mt-3 flex flex-wrap gap-1.5">
           {TOOLS.slice(0, Math.max(0, t - 1)).map((n) => (
