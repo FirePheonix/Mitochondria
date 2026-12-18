@@ -82,11 +82,18 @@ struct Hosted {
     beacon: JoinHandle<()>,
 }
 
+/// The standby loop, when this computer joined a network.
+struct StandbyTask {
+    stop: tokio::sync::watch::Sender<bool>,
+    task: JoinHandle<()>,
+}
+
 #[derive(Default)]
 struct Inner {
     saved: Saved,
     worker: Option<WorkerHandle>,
     hosted: Option<Hosted>,
+    standby: Option<StandbyTask>,
     error: Option<String>,
     warning: Option<String>,
 }
@@ -286,7 +293,9 @@ impl Runtime {
             }
             Some(Mode::Join) => {
                 if let (Some(url), Some(token)) = (g.saved.url.clone(), g.saved.worker_token.clone()) {
-                    g.worker = Some(self.start_worker(&g.saved, url, token));
+                    let worker = self.start_worker(&g.saved, url.clone(), token);
+                    g.standby = Some(self.start_standby(url, worker.status.clone()));
+                    g.worker = Some(worker);
                 }
             }
             None => {}
@@ -354,13 +363,29 @@ impl Runtime {
         mito_worker::spawn(cfg)
     }
 
+    /// Keep a copy of the coordinator at `main` while this device is its
+    /// standby, and take over if it goes away.
+    fn start_standby(&self, main: String, status: tokio::sync::watch::Receiver<Status>) -> StandbyTask {
+        let (stop, stop_rx) = tokio::sync::watch::channel(false);
+        let port = DEFAULT_PORT;
+        let addr = format!("{}:{port}", lan_ip().unwrap_or_else(|| self.machine.hostname.clone()));
+        let task = tokio::spawn(standby::run_standby(self.http.clone(), main, status, self.dir.join("standby"), port, addr, stop_rx));
+        StandbyTask { stop, task }
+    }
+
     /// Stop the worker and coordinator. Takes them out under the lock, then
     /// waits without holding it so `snapshot` keeps answering.
     async fn stop_all(&self) {
-        let (worker, hosted) = {
+        let (worker, hosted, standby) = {
             let mut g = self.inner.lock().await;
-            (g.worker.take(), g.hosted.take())
+            (g.worker.take(), g.hosted.take(), g.standby.take())
         };
+        if let Some(s) = standby {
+            let _ = s.stop.send(true);
+            if tokio::time::timeout(Duration::from_secs(10), s.task).await.is_err() {
+                warn!("the standby did not stop in time");
+            }
+        }
         if let Some(w) = worker {
             let _ = w.ctl.send(Control::Shutdown);
             let _ = tokio::time::timeout(Duration::from_secs(10), w.task).await;
