@@ -910,6 +910,10 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
     color 0.2s,
     background-color 0.2s;
 }
+/* over the sky at the top of the page the grey is too faint */
+.site-header:not(.floating) .nav-link:not(:hover) {
+  color: color-mix(in srgb, var(--hi) 80%, var(--bg));
+}
 .nav-link:hover {
   color: var(--hi);
   background: color-mix(in srgb, var(--hi) 6%, transparent);
