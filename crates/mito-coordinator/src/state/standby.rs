@@ -283,4 +283,23 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
     }
 
+    #[test]
+    fn a_copy_leaves_out_finished_jobs_output_and_reopens_as_a_coordinator() {
+        let dir = std::env::temp_dir().join(format!("mito-replica-reopen-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let c = Coordinator::new(Config { db_path: Some(dir.join("main.db")), ..Default::default() }).unwrap();
+        let job = c.submit(mito_proto::JobSpec::new(mito_proto::JobKind::Command { program: "echo".into(), args: vec![] })).unwrap();
+        let r = c.replica(None, None, &dir).unwrap().unwrap();
+        std::fs::write(dir.join("copy.db"), &r.bytes).unwrap();
+        let standby = Coordinator::new(Config { db_path: Some(dir.join("copy.db")), serving_as_standby: true, ..Default::default() }).unwrap();
+        assert_eq!(standby.job(&job.id).unwrap().state, mito_proto::JobState::Queued);
+        assert_eq!(standby.token_role(&c.admin_token), Some(Role::Admin), "the same tokens work there");
+        assert!(standby.summary().serving_as_standby);
+        assert!(standby.set_standby(None).is_err());
+        assert!(c.step_down().is_err(), "the main coordinator has nothing to step down from");
+        standby.step_down().unwrap();
+        drop(standby);
+        drop(c);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
