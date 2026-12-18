@@ -136,7 +136,7 @@ export function AgentsSection() {
               <span className="text-[13px] text-faint">· your laptop</span>
               <span className="ml-auto rounded-md bg-[var(--chip-2)] px-2 py-0.5 font-mono text-[11px] text-mut">2 cells</span>
             </div>
-            <div className="space-y-1.5 px-4 py-4 font-mono text-[12.5px] leading-[1.6]">
+            <div className="space-y-1.5 px-4 py-4 font-mono text-[12.5px] leading-[1.6] max-sm:px-3.5 max-sm:text-[11.5px]">
               {LINES.map((l, i) => (
                 <Row key={i} l={l} first={i === 0} />
               ))}
