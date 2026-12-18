@@ -1118,6 +1118,9 @@ fn validate(spec: &JobSpec) -> Result<()> {
     if spec.max_retries > MAX_RETRIES {
         bail!("max_retries is at most {MAX_RETRIES}");
     }
+    if spec.restart_on_fail > mito_proto::MAX_RESTART_ON_FAIL {
+        bail!("restart_on_fail is at most {}", mito_proto::MAX_RESTART_ON_FAIL);
+    }
     if spec.pty.is_some_and(|p| !(1..=1000).contains(&p.cols) || !(1..=1000).contains(&p.rows)) {
         bail!("pty cols and rows must be between 1 and 1000");
     }
