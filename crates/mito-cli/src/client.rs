@@ -487,6 +487,19 @@ mod tests {
     }
 
     #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+    async fn moves_to_the_standby_when_the_main_address_is_gone() {
+        let (_c, url) = mito_coordinator::spawn_local(Config { admin_token: Some(TOKEN.into()), ..Config::default() }).await.unwrap();
+        let dead = format!("http://127.0.0.1:{}", std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port());
+        let client = Client::new(&Profile { url: dead.clone(), token: TOKEN.into(), fallbacks: vec![url.clone()] });
+        let copy = client.clone();
+        assert!(client.summary().await.is_ok());
+        assert_eq!(copy.base(), url, "every clone moved");
+        // Without fallbacks it fails, naming the address.
+        let alone = Client::new(&Profile { url: dead.clone(), token: TOKEN.into(), ..Default::default() });
+        assert!(format!("{:#}", alone.summary().await.unwrap_err()).contains(&dead));
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
     async fn reads_every_page_of_a_long_log() {
         let (c, client, id, conn) = running_job().await;
         for i in 0..2500 {
