@@ -526,7 +526,7 @@ const FAQ: [string, string][] = [
   ["Can I use devices on different networks?", "Yes. On the same Wi-Fi they find each other. Elsewhere, put them on Tailscale and point them at the coordinator's address; WireGuard encrypts everything."],
   ["Does it work on iPhone?", "As a controller: the web dashboard works in a phone browser. Running jobs needs Android (the app or Termux), Windows, macOS or Linux."],
   ["Will it drain my phone?", "It stops taking work below the battery level you pick, or runs only while charging, and Android keeps a third of the phone's memory for itself."],
-  ["What does it cost?", "Nothing. Weft is open source and runs entirely on hardware you already own."],
+  ["What does it cost?", "Nothing for now. Weft runs entirely on hardware you already own, so there's no cloud bill."],
 ];
 
 export function Faq() {
