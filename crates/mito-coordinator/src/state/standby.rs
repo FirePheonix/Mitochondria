@@ -31,7 +31,14 @@ struct Setting {
     addr: Option<String>,
 }
 
-/impl Coordinator {
+/// A copy of the database for a standby.
+pub struct Replica {
+    /// Pass back as `since` to get `None` while nothing has changed.
+    pub version: u64,
+    pub bytes: Vec<u8>,
+}
+
+impl Coordinator {
     fn load_setting(&self) -> Setting {
         self.db().kv_get(KEY).ok().flatten().and_then(|v| serde_json::from_str(&v).ok()).unwrap_or_default()
     }
@@ -147,6 +154,28 @@ struct Setting {
     pub fn is_standby_token(&self, token: &str) -> bool {
         let hash = hash_token(token);
         self.lock().tokens.get(&hash).is_some_and(|t| t.name.starts_with(TOKEN_PREFIX))
+    }
+
+    /// A copy of the database, unless it hasn't changed since `since`. With
+    /// `addr`, the standby says where it would serve from.
+    pub fn replica(&self, since: Option<u64>, addr: Option<&str>, dir: &std::path::Path) -> Result<Option<Replica>> {
+        if let Some(addr) = addr.map(str::trim).filter(|a| !a.is_empty()) {
+            let mut s = self.load_setting();
+            if s.device.is_some() && s.addr.as_deref() != Some(addr) {
+                s.addr = Some(addr.to_string());
+                self.save_setting(&s);
+                self.broadcast_fallbacks(&self.lock());
+            }
+        }
+        let version = self.db().change_count() + self.schedules.change_count();
+        if since == Some(version) {
+            return Ok(None);
+        }
+        std::fs::create_dir_all(dir)?;
+        let path = dir.join(format!("replica-{}.db", uuid::Uuid::new_v4().simple()));
+        let r = self.db().snapshot(&path).and_then(|_| Ok(std::fs::read(&path)?));
+        let _ = std::fs::remove_file(&path);
+        Ok(Some(Replica { version, bytes: r? }))
     }
 
 }
