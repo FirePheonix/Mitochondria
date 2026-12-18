@@ -156,6 +156,13 @@ struct TokenRec {
     created_ms: i64,
 }
 
+/// Name of the token an agent job gets for itself (see `CoordMsg::StartJob`).
+const JOB_TOKEN_PREFIX: &str = "job:";
+
+fn job_token_name(job_id: &str) -> String {
+    format!("{JOB_TOKEN_PREFIX}{job_id}")
+}
+
 /// What `GET /api/tokens` shows: never the secret.
 #[derive(Debug, Clone, serde::Serialize)]
 pub struct TokenView {
@@ -341,6 +348,27 @@ impl Coordinator {
         Some((hash, role))
     }
 
+    /// A client token for one job, stored so it survives a restart, and
+    /// removed by `tick` once the job has ended.
+    fn mint_job_token(&self, tokens: &mut HashMap<String, TokenRec>, job_id: &str) -> Option<String> {
+        let token = random_token();
+        let hash = hash_token(&token);
+        let name = job_token_name(job_id);
+        let created_ms = now_ms();
+        if let Err(e) = self.db().add_token(&hash, &name, Role::Client, created_ms) {
+            warn!(job = %job_id, error = %e, "could not store the job's token; it runs without mito access");
+            return None;
+        }
+        tokens.insert(hash, TokenRec { name, role: Role::Client, created_ms });
+        Some(token)
+    }
+
+    /// The job a token was minted for, if it is a job's own token.
+    pub fn token_job(&self, token: &str) -> Option<JobId> {
+        let hash = hash_token(token);
+        self.lock().tokens.get(&hash)?.name.strip_prefix(JOB_TOKEN_PREFIX).map(str::to_string)
+    }
+
     /// The role a token grants, or `None` if it is not a valid token.
     pub fn token_role(&self, token: &str) -> Option<Role> {
         self.authenticate(token).map(|(_, role)| role)
@@ -352,6 +380,7 @@ impl Coordinator {
             .lock()
             .tokens
             .iter()
+            .filter(|(_, t)| !t.name.starts_with(JOB_TOKEN_PREFIX))
             .map(|(h, t)| TokenView { id: short_id(h), name: t.name.clone(), role: t.role, created_ms: t.created_ms })
             .collect();
         v.sort_by(|a, b| a.created_ms.cmp(&b.created_ms).then(a.id.cmp(&b.id)));
