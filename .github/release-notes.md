@@ -1,12 +1,20 @@
 Weft turns your laptops, desktops and Android phone into one network for coding agents and commands. Each job runs on whichever device has the most room.
 
+## New in this release
+
+- **A new desktop app.** It is built on Electron, and Weft's work now runs in a background service (`weftd`). Closing the window, or quitting the app, keeps your computer sharing. It has a redesigned interface, a quick-open bar (Ctrl K), and the agents' own logos.
+- **Terminals.** Open Claude Code, Codex, Gemini CLI, OpenCode or a shell on any of your devices and type into it from the desktop app or your phone. A grid view shows every running agent side by side.
+- **Sessions you can continue.** Pick up an agent's session where it stopped, with a summary of what it did.
+- **The phone app** has a Terminals tab and a lighter, cleaner look.
+- **Sign in with Google** (early). Settings, then Account, signs the app in through your browser. Nothing needs an account yet.
+
 ## Which file do I need?
 
 | Device | Download |
 |---|---|
-| **Windows**: desktop app | `Weft_*_x64-setup.exe` (or the `.msi`) |
-| **macOS** (Apple Silicon): desktop app | `Weft_*_aarch64.dmg` |
-| **Linux**: desktop app | `Weft_*_amd64.AppImage` or `Weft_*_amd64.deb` |
+| **Windows**: desktop app | `Weft-*-win-x64.exe` |
+| **macOS** (Apple Silicon): desktop app | `Weft-*-mac-arm64.dmg` |
+| **Linux**: desktop app | `Weft-*-linux-x86_64.AppImage` or `Weft-*-linux-amd64.deb` |
 | **Android phone**: Weft app (control + share this phone) | `weft-android.apk` |
 | Android phone with Termux instead | `weft-android-arm64.tar.gz` |
 | Command line: coordinator, worker and `weft` CLI | `weft-windows-x86_64.zip`, `weft-linux-x86_64.tar.gz`, `weft-macos-arm64.tar.gz` |

@@ -32,9 +32,9 @@ Get the newest build from [Releases](https://github.com/FirePheonix/agent-distib
 
 | Device | File |
 |---|---|
-| Windows | Desktop app: `Weft_*_x64-setup.exe` |
-| macOS (Apple Silicon) | Desktop app: `Weft_*_aarch64.dmg` |
-| Linux | Desktop app: `Weft_*_amd64.AppImage` or `.deb` |
+| Windows | Desktop app: `Weft-*-win-x64.exe` |
+| macOS (Apple Silicon) | Desktop app: `Weft-*-mac-arm64.dmg` |
+| Linux | Desktop app: `Weft-*-linux-x86_64.AppImage` or `.deb` |
 | Android | App: [`weft-android.apk`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-android.apk) · Termux: [`weft-android-arm64.tar.gz`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-android-arm64.tar.gz) |
 | Command line | [`weft-linux-x86_64.tar.gz`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-linux-x86_64.tar.gz), [`weft-windows-x86_64.zip`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-windows-x86_64.zip), [`weft-macos-arm64.tar.gz`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/weft-macos-arm64.tar.gz) |
 
