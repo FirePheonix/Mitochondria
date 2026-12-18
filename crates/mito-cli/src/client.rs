@@ -164,6 +164,20 @@ impl Client {
         Self::read(r).await
     }
 
+    /// `get` for a request the server holds open for up to `wait_secs` (a
+    /// long poll), so the usual 30 s limit doesn't cut it off.
+    pub async fn get_waiting<T: DeserializeOwned>(&self, path: &str, wait_secs: u64) -> Result<T> {
+        let r = self
+            .http
+            .get(format!("{}{path}", self.base))
+            .bearer_auth(&self.token)
+            .timeout(Duration::from_secs(wait_secs + 30))
+            .send()
+            .await
+            .with_context(|| format!("cannot reach {}", self.base))?;
+        Self::read(r).await
+    }
+
     /// The job to continue for `id`: a session id (its first job) means the
     /// session's newest job; any other id is used as given.
     pub async fn continue_target(&self, id: &str) -> String {
