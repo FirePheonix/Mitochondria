@@ -399,6 +399,8 @@ const CMDS: [string, string][] = [
   ["mito attach <id>", "type into a running agent"],
   ["mito share pixel-8 --mem 2G", "what Mitochondria may use there"],
   ["mito clean pixel-8", "clear its cache"],
+  ["mito runs", "every session, and whether it's still there"],
+  ["mito standby desktop", "who takes over if this laptop goes"],
 ];
 
 export function Developers() {
