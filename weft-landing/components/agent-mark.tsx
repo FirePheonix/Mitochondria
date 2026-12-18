@@ -33,8 +33,8 @@ export function AgentMark({ agent, size = 16, className = "" }: { agent: AgentKe
 /** An agent named inline in running text: mark plus name on a soft chip. */
 export function AgentChip({ agent }: { agent: AgentKey }) {
   return (
-    <span className="agent-chip">
-      <AgentMark agent={agent} size={15} />
+    <span className="agent-chip" data-agent={agent}>
+      <AgentMark agent={agent} size={17} />
       {AGENT_NAME[agent]}
     </span>
   );

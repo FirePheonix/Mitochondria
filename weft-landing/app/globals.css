@@ -109,7 +109,6 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
     font: 400 13px/1 var(--font-geist-mono);
     color: var(--mut);
   }
-  .h-hero,
   .h-sec {
     background-image: var(--grad);
     -webkit-background-clip: text;
@@ -118,17 +117,26 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
     font-weight: 500;
     text-wrap: balance;
   }
+  /* The hero: one big, quiet line in solid ink. */
   .h-hero {
-    font-size: clamp(2.6rem, 6vw, 4.6rem);
-    line-height: 1.02;
-    letter-spacing: -0.05em;
+    color: var(--hi);
+    font-weight: 360;
+    font-size: clamp(3rem, 7.6vw, 6.3rem);
+    line-height: 1;
+    letter-spacing: -0.045em;
+    text-wrap: balance;
+  }
+  .hero-sub {
+    color: var(--mut);
+    font-size: clamp(16.5px, 1.45vw, 19px);
+    line-height: 1.95;
+    text-wrap: pretty;
   }
   .h-sec {
     font-size: clamp(1.9rem, 3.8vw, 3rem);
     line-height: 1.08;
     letter-spacing: -0.045em;
   }
-  .h-hero .dim,
   .h-sec .dim {
     background-image: var(--grad-dim);
     -webkit-background-clip: text;
@@ -302,17 +310,72 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
 
   /* Hero: where it runs, and agents named inline. */
   .avail {
-    @apply inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 rounded-full px-4 py-1.5 text-[13.5px];
+    @apply inline-flex flex-wrap items-center justify-center gap-x-1.5 gap-y-1 rounded-full px-5 py-2 text-[15px];
     color: var(--hi);
     background: var(--chip);
     box-shadow: inset 0 0 0 1px var(--line);
     backdrop-filter: blur(8px);
   }
   .agent-chip {
-    @apply mx-0.5 inline-flex items-center gap-1.5 rounded-lg px-2 py-0.5 align-middle text-[15.5px] font-medium;
-    line-height: 1.5;
+    @apply mx-0.5 inline-flex items-center gap-1.5 rounded-[9px] px-2.5 py-[3px] align-middle font-semibold;
+    font-size: 0.95em;
+    line-height: 1.45;
     color: var(--hi);
     background: var(--chip-2);
+  }
+  [data-theme="light"] .agent-chip[data-agent="claude"] { background: #fbeee8; }
+  [data-theme="light"] .agent-chip[data-agent="codex"] { background: #eef0fb; }
+  [data-theme="light"] .agent-chip[data-agent="gemini"] { background: #eaf2fd; }
+  [data-theme="light"] .agent-chip[data-agent="opencode"] { background: #efefec; }
+
+  /* Pill buttons, as in the hero. */
+  .dl-split {
+    display: inline-flex;
+    height: 54px;
+    border-radius: 999px;
+    overflow: hidden;
+    background: var(--primary-bg);
+    color: var(--primary-fg);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.12), 0 8px 24px -12px rgb(0 0 0 / 0.35);
+  }
+  .dl-main {
+    @apply inline-flex items-center gap-2.5 pr-5 pl-6 text-[16.5px] font-medium whitespace-nowrap transition;
+  }
+  .dl-more {
+    @apply grid w-[52px] place-items-center transition;
+    border-left: 1px solid color-mix(in srgb, var(--primary-fg) 18%, transparent);
+  }
+  .dl-main:hover,
+  .dl-more:hover {
+    background: color-mix(in srgb, var(--primary-fg) 10%, transparent);
+  }
+  .dl-menu {
+    position: absolute;
+    left: 0;
+    right: 0;
+    top: calc(100% + 8px);
+    z-index: 20;
+    min-width: 260px;
+    padding: 6px;
+    border-radius: 18px;
+    text-align: left;
+    background: var(--panel);
+    box-shadow: var(--win-shadow);
+    animation: rise 0.18s ease-out both;
+  }
+  .dl-item {
+    @apply flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors;
+  }
+  .dl-item:hover {
+    background: var(--chip);
+  }
+  .pill-btn {
+    @apply inline-flex h-[54px] items-center justify-center rounded-full px-8 text-[16.5px] font-medium whitespace-nowrap transition;
+    color: var(--hi);
+    background: var(--chip-2);
+  }
+  .pill-btn:hover {
+    background: color-mix(in srgb, var(--hi) 12%, transparent);
   }
   /* A faint wash of the stage colours behind the hero. */
   .wash {

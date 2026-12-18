@@ -9,11 +9,11 @@ const sans = Bricolage_Grotesque({ variable: "--font-sans-face", subsets: ["lati
 const geistMono = Geist_Mono({ variable: "--font-geist-mono", subsets: ["latin"] });
 
 export const metadata: Metadata = {
-  title: "Weft · Your agents have a network now",
+  title: "Weft · Your laptop has work to do",
   description:
-    "Weft turns your laptops, desktops and Android phones into one execution network for coding agents and commands. Open source, self-hosted, no cloud in the middle.",
+    "Let your other machines handle the coding agents. Weft runs Claude Code, Codex, Gemini and OpenCode on your desktop, spare laptop or Android phone, and streams every terminal back to you.",
   openGraph: {
-    title: "Weft · Your agents have a network now",
+    title: "Weft · Your laptop has work to do",
     description: "Every device you own, one machine for your agents.",
     type: "website",
   },

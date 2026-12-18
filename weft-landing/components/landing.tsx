@@ -1,11 +1,12 @@
 import type { ReactNode } from "react";
-import { Android, Apple, Arrow, Check, Download, Github, Linux, Logo, Windows } from "./icons";
+import { Arrow, Check, Download, Github, Logo } from "./icons";
 import { ThemeToggle } from "./site-client";
 import { LoomDemo } from "./loom-demo";
 import { ProductTour } from "./walkthrough";
 import { OsDownload } from "./os-download";
 import { DotField } from "./dot-field";
 import { AgentChip } from "./agent-mark";
+import { MARKS } from "./platform-marks";
 import { TerminalsShowcase } from "./terminals";
 import {
   BatteryClip,
@@ -93,43 +94,49 @@ export function Header() {
 
 export function Hero() {
   const platforms = [
-    { Icon: Windows, label: "windows" },
-    { Icon: Apple, label: "macos" },
-    { Icon: Linux, label: "linux" },
-    { Icon: Android, label: "android" },
+    { k: "windows" as const, label: "windows" },
+    { k: "mac" as const, label: "macos" },
+    { k: "linux" as const, label: "linux" },
+    { k: "android" as const, label: "android" },
   ];
   return (
     <>
-      <section className="relative isolate overflow-hidden px-5 pt-16 pb-16 text-center sm:px-8 sm:pt-24">
-        <div className="wash" aria-hidden />
-        <DotField className="inset-x-0 top-0 h-full" />
+      <section className="relative isolate z-10 px-5 pt-14 pb-20 text-center sm:px-8 sm:pt-16 sm:pb-24">
+        {/* Background only is clipped, so the download menu can hang below. */}
+        <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden" aria-hidden>
+          <div className="wash" />
+          <DotField className="inset-x-0 top-0 h-full" />
+        </div>
         <div className="avail mx-auto">
           <span className="text-mut">available on</span>
-          {platforms.map(({ Icon, label }, i) => (
-            <span key={label} className="flex items-center gap-1.5">
-              {i > 0 && <span className="mr-1.5 text-faint">·</span>}
-              <Icon className="size-3.5" /> {label}
-            </span>
-          ))}
+          {platforms.map(({ k, label }, i) => {
+            const M = MARKS[k];
+            return (
+              <span key={k} className="flex items-center gap-1.5">
+                {i > 0 && <span className="mx-1 text-faint">·</span>}
+                <M size={15} /> {label}
+              </span>
+            );
+          })}
         </div>
-        <h1 className="h-hero mx-auto mt-9 max-w-5xl">
-          Your agents have
+        <h1 className="h-hero mx-auto mt-9 max-w-[1000px]">
+          Your laptop has
           <br />
-          <span className="dim">a network now.</span>
+          work to do.
         </h1>
-        <p className="lede mx-auto mt-7 max-w-[640px] leading-[2]!">
-          Run <AgentChip agent="claude" />, <AgentChip agent="codex" />, <AgentChip agent="gemini" /> or{" "}
-          <AgentChip agent="opencode" /> across your laptop, desktop and Android phone, as if they were one machine. Each job
-          lands where there&apos;s room, streams back live, and moves if a device drops off.
+        <p className="hero-sub mx-auto mt-7 max-w-[1000px]">
+          Let your other machines handle the <AgentChip agent="claude" />, <AgentChip agent="codex" />,{" "}
+          <AgentChip agent="gemini" /> or <AgentChip agent="opencode" /> agents.
+          <br className="hidden sm:block" /> Weft runs them on your desktop, spare laptop or phone, and streams every terminal back.
         </p>
 
         <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <OsDownload />
-          <a className="btn lg" href={REPO} target="_blank" rel="noreferrer">
-            <Github className="size-4" /> Star on GitHub
+          <a className="pill-btn" href={REPO} target="_blank" rel="noreferrer">
+            Star on GitHub
           </a>
         </div>
-        <p className="mt-5 text-[13px] text-faint">Your code and your jobs stay on your own devices.</p>
+        <p className="mt-6 text-[14px] text-mut">Runs on the devices you already own. Your code never leaves them.</p>
       </section>
 
       <div className="stage silver rule px-4 pt-14 pb-14 sm:px-14 sm:pt-20 sm:pb-20">
@@ -451,10 +458,10 @@ export function Honest() {
 
 export function DownloadSection() {
   const items = [
-    { k: "windows" as const, Icon: Windows },
-    { k: "mac" as const, Icon: Apple },
-    { k: "linux" as const, Icon: Linux },
-    { k: "android" as const, Icon: Android },
+    { k: "windows" as const, Icon: MARKS.windows },
+    { k: "mac" as const, Icon: MARKS.mac },
+    { k: "linux" as const, Icon: MARKS.linux },
+    { k: "android" as const, Icon: MARKS.android },
   ];
   return (
     <section id="download" className="rule scroll-mt-16">
@@ -476,7 +483,7 @@ export function DownloadSection() {
           const d = DOWNLOADS[k];
           return (
             <div key={k} className="reveal flex flex-col">
-              <Icon className="size-6 text-hi" />
+              <Icon size={26} className="text-hi" />
               <h3 className="mt-6">{d.label}</h3>
               <p>{d.note}</p>
               <a href={d.href} className="btn mt-6 w-full">
