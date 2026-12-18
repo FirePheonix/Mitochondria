@@ -392,6 +392,7 @@ export function SmallThings() {
 /* ---------------- developers ---------------- */
 
 const CMDS: [string, string][] = [
+  ["mito mcp install", "your agents call mito themselves"],
   ['mito agent claude "triage new issues" --repo …', "fresh clone, patch back"],
   ["mito run --mem 4096 --timeout 1800 -- make -j8", "reserve 4 GB, stop after 30 minutes"],
   ['mito run --linux-box "npm test"', "only on a phone with a box"],
