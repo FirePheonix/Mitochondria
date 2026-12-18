@@ -335,7 +335,7 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
   /* Agents section: two soft panels, a grid of agent cards, a terminal. */
   .ag-panel {
     border-radius: 22px;
-    padding: clamp(24px, 3vw, 40px);
+    padding: clamp(18px, 3vw, 40px);
     background: color-mix(in srgb, var(--hi) 2.6%, var(--bg));
     border: 1px solid var(--line);
   }
