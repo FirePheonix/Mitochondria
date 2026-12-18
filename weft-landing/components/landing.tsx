@@ -130,10 +130,10 @@ export function Hero() {
             mitochondria<span className="dot">.</span>
           </span>
         </h1>
-        <p className="hero-sub mx-auto mt-8 max-w-[1120px]">
-          Your laptop has work to do. Let your other machines handle the <AgentChip agent="claude" />,{" "}
-          <AgentChip agent="codex" />, <AgentChip agent="gemini" /> or <AgentChip agent="opencode" /> agents.
-          <br className="hidden sm:block" /> Each one runs where there&apos;s room, and its terminal streams back to you.
+        {/* two lines, a little wider than the headline above */}
+        <p className="hero-sub mx-auto mt-8 max-w-[min(100%,80cqi,1000px)] text-[clamp(17px,1.95cqi,23px)]">
+          Your laptop has work to do. Let your other machines handle the <AgentChip agent="claude" />, <AgentChip agent="codex" />,{" "}
+          <AgentChip agent="gemini" /> or <AgentChip agent="opencode" /> agents.
         </p>
         <p className="mx-auto mt-4 max-w-[860px] text-[15px] text-mut">
           turn your devices into a{" "}
