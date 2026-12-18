@@ -931,7 +931,7 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
 .site-header:not(.floating) .on-sky {
   color: #fff;
   /* a tinted glass, so the white still reads over the white clouds */
-  background: rgb(14 32 72 / 0.26);
+  background: rgb(14 32 72 / 0.34);
   box-shadow: inset 0 0 0 1px rgb(255 255 255 / 0.28);
   backdrop-filter: blur(8px);
 }
