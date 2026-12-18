@@ -45,3 +45,10 @@ export const DOWNLOADS: Record<
     cli: { file: `${CLI}-android-arm64.tar.gz`, href: `${DL}/${CLI}-android-arm64.tar.gz` },
   },
 };
+
+/** Downloads beyond the three desktop systems, behind the hero's "+n". */
+export const MORE_DOWNLOADS: { key: string; os: OsKey; label: string; note: string; href: string }[] = [
+  { key: "deb", os: "linux", label: "Debian / Ubuntu", note: ".deb", href: `${DL}/${APP}-${VERSION}-linux-amd64.deb` },
+  { key: "appimage", os: "linux", label: "Any distro", note: "AppImage", href: DOWNLOADS.linux.href },
+  { key: "android", os: "android", label: "Android", note: "APK", href: DOWNLOADS.android.href },
+];
