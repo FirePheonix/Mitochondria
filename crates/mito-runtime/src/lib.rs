@@ -1,6 +1,8 @@
 //! What the app runs: an in-process worker, and in host mode the
 //! coordinator, plus the settings that survive restarts.
 
+pub mod standby;
+
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
