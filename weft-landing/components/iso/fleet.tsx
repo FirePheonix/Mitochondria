@@ -1,6 +1,6 @@
 "use client";
 
-import { Box, Callout, Cube, HOT, Heat, Label, Laptop, OK, Phone, Shadow, Thread, Tower, hop, onTop, outBack, proj, seg, useClock, viewOf, type V3 } from "./kit";
+import { Box, Callout, Cube, HOT, Heat, LINE, Label, Laptop, MONO, OK, Phone, Shadow, Thread, Tower, hop, onTop, outBack, proj, seg, useClock, viewOf, type V3 } from "./kit";
 
 /* The main scene. The orchestrator on your laptop splits a job into four
    subagents and starts them all right there: memory climbs to 97% and
@@ -52,6 +52,60 @@ export const STEPS = [
 ] as const;
 export const STILL = 9.4;
 export const FLEET_LOOP = LOOP;
+
+/* What the orchestrator is doing, as an agent would say it: a spinner and
+   a verb, then the detail under a ⎿. Each step types in when it starts. */
+type Thought = { at: number; say: string; detail: (t: number) => string; tone?: "hot" | "ok" };
+const THOUGHTS: Thought[] = [
+  { at: 0, say: "Reading the task…", detail: () => "4 READMEs · 4 subagents" },
+  { at: SPAWN(0), say: "Starting ribosomes…", detail: (t) => `${SUBS.filter((_, k) => t >= SPAWN(k)).length}/4 on this laptop` },
+  { at: SPAWN(3) + 0.6, say: "Out of ATP here…", detail: () => "memory 97% · swapping", tone: "hot" },
+  { at: 4.3, say: "Viewing cells…", detail: () => "desktop · macbook · pixel-8" },
+  {
+    at: LIFT(0),
+    say: "Through the membrane…",
+    detail: (t) => {
+      const k = Math.max(0, SUBS.findLastIndex((_, i) => t >= LIFT(i)));
+      return `${SUBS[k].cmd} → ${DEVS[SUBS[k].dev].name}`;
+    },
+  },
+  { at: LIFT(3) + FLY, say: "Ribosomes at work…", detail: () => "4 streams coming home" },
+  { at: DONE(0), say: "Collecting results…", detail: (t) => `${SUBS.filter((_, k) => t >= DONE(k)).length}/4 back` },
+  { at: DONE(3) + 0.5, say: "Done", detail: () => "4 READMEs · laptop is free", tone: "ok" },
+];
+const SPIN = ["·", "✢", "✳", "✶", "✻", "✽", "✻", "✶", "✳", "✢"];
+
+function Bubble({ t }: { t: number }) {
+  const i = THOUGHTS.findLastIndex((s) => t >= s.at);
+  const s = THOUGHTS[i];
+  const typed = s.say.slice(0, Math.max(1, Math.floor((t - s.at) * 38)));
+  const done = s.tone === "ok";
+  // Up and to the left of the orchestrator, clear of the laptop's screen,
+  // with the tail coming down onto the cube's top.
+  const [cx, cy] = proj(ORCH[0], ORCH[1], ORCH[2] + 2.3);
+  const w = 206, h = 58;
+  const x = cx + 14 - w, y = cy - 30 - h - 14;
+  const tail = `M ${x + w - 44} ${y + h} L ${cx - 2} ${cy - 22} L ${x + w - 26} ${y + h}`;
+  return (
+    <g fontFamily={MONO} style={{ letterSpacing: 0 }}>
+      <rect x={x + 3} y={y + 4} width={w} height={h} rx={12} fill="color-mix(in srgb, var(--hi) 7%, transparent)" />
+      <path d={tail} fill="var(--panel)" stroke={LINE} strokeLinejoin="round" />
+      <rect x={x} y={y} width={w} height={h} rx={12} fill="var(--panel)" stroke={LINE} />
+      <rect x={x + w - 46} y={y + h - 2} width={22} height={3} fill="var(--panel)" />
+      <text x={x + 12} y={y + 16} fontSize={9} fill="var(--faint)">
+        claude · nucleus
+      </text>
+      <text x={x + 12} y={y + 32} fontSize={11} fill="var(--hi)">
+        <tspan fill={done ? OK : "#d97757"}>{done ? "✓" : SPIN[Math.floor(t * 9) % SPIN.length]}</tspan>
+        <tspan dx={6}>{typed}</tspan>
+      </text>
+      <text x={x + 12} y={y + 47} fontSize={10} fill={s.tone === "hot" ? HOT : "var(--mut)"}>
+        <tspan fill="var(--faint)">⎿</tspan>
+        <tspan dx={5}>{s.detail(t)}</tspan>
+      </text>
+    </g>
+  );
+}
 
 type Pose = { at: V3; state: "work" | "done"; opacity: number; flying: boolean; where: DevKey | "laptop" };
 
@@ -107,7 +161,7 @@ const VIEW = viewOf(
     [DEVS.phone.x, DEVS.phone.y + DEVS.phone.d, 0],
     [DEVS.phone.x + DEVS.phone.w, DEVS.phone.y + DEVS.phone.d, 0],
   ],
-  [14, 60, 60, 110],
+  [14, 60, 60, 160],
 );
 
 export function FleetArt({ clock }: { clock: ReturnType<typeof useClock> }) {
@@ -182,12 +236,11 @@ export function FleetArt({ clock }: { clock: ReturnType<typeof useClock> }) {
 
       <Heat at={[lap.x + lap.w / 2 + 1.5, lap.y, 6.6]} show={hot} />
 
-      <Callout at={[ORCH[0] - 1.15, ORCH[1] - 1.15, ORCH[2] + 2.3]} dx={-46} dy={-30} show={t < LIFT(3) + FLY + 1}>
-        orchestrator
-      </Callout>
       <Callout at={[4.75, 17.75, 1.2]} dx={-70} dy={34} show={t > SPAWN(1) && t < LIFT(0)}>
         4 subagents
       </Callout>
+
+      <Bubble t={t} />
 
       {(Object.keys(DEVS) as DevKey[]).map((k) => {
         const d = DEVS[k];
