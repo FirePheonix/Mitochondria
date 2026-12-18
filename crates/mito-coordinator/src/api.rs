@@ -77,6 +77,7 @@ pub fn router(c: Shared) -> Router {
         .route("/api/tokens/{id}", axum::routing::delete(revoke_token))
         .route("/api/replica", get(replica))
         .route("/api/standby", post(set_standby))
+        .route("/api/stepdown", post(step_down))
         .merge(crate::monitor::admin_router())
         .route_layer(middleware::from_fn(require_admin));
 
@@ -204,6 +205,12 @@ struct ReplicaQuery {
 async fn set_standby(State(c): State<Shared>, Json(req): Json<mito_proto::SetStandby>) -> ApiResult<mito_proto::ClusterSummary> {
     c.set_standby(req.device.as_deref().map(str::trim).filter(|d| !d.is_empty())).map_err(bad)?;
     Ok(Json(c.summary()))
+}
+
+/// The main machine is back and has taken this standby's copy.
+async fn step_down(State(c): State<Shared>) -> Result<StatusCode, ApiError> {
+    c.step_down().map_err(|e| ApiError(StatusCode::CONFLICT, e.to_string()))?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// A copy of the database for the standby, or 304 if it has the latest.
