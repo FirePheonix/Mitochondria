@@ -63,7 +63,7 @@ export function IsoBand() {
     <section className="rule">
       <div className="grid lg:grid-cols-2">
         {tiles.map(({ Art, title, text }, i) => (
-          <div key={title} className={`flex flex-col px-6 pt-10 pb-10 sm:px-10 ${i ? "border-[var(--line)] max-lg:border-t lg:border-l" : ""}`}>
+          <div key={title} className={`reveal flex flex-col px-6 pt-10 pb-10 sm:px-10 ${i ? "border-[var(--line)] max-lg:border-t lg:border-l" : ""}`}>
             <div className="flex min-h-[280px] flex-1 items-center justify-center">
               <div className="w-full max-w-[520px]">
                 <Art />

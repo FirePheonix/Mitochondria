@@ -151,7 +151,9 @@ export function Hero() {
 export function LoomStage() {
   return (
     <div className="stage silver rule px-4 pt-14 pb-14 sm:px-14 sm:pt-20 sm:pb-20">
-      <LoomDemo />
+      <div className="reveal">
+        <LoomDemo />
+      </div>
     </div>
   );
 }
@@ -606,7 +608,7 @@ export function FinalCta() {
 export function Footer() {
   return (
     <footer className="rule">
-      <div className="pad flex flex-col gap-6 py-10 sm:flex-row sm:items-center">
+      <div className="pad reveal flex flex-col gap-6 py-10 sm:flex-row sm:items-center">
         <a href="#" className="flex items-center gap-2 text-hi">
           <Logo className="size-5" />
           <span className="text-[14px] font-semibold">mitochondria</span>

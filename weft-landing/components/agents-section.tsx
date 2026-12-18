@@ -106,7 +106,7 @@ export function AgentsSection() {
   return (
     <section id="agents" className="rule scroll-mt-16">
       <div className="grid gap-4 p-4 sm:p-6 lg:grid-cols-[1.25fr_1fr]">
-        <div className="ag-panel">
+        <div className="reveal ag-panel">
           <h2 className="text-[clamp(22px,2.2vw,27px)] font-medium text-hi">Bring the agents you already use</h2>
           <p className="mt-2.5 max-w-[560px] text-[16px] leading-[1.6] text-mut">
             Claude Code, Codex, Gemini and OpenCode are built in. Anything else with a command line runs too, on whichever of your machines has the room.
@@ -121,7 +121,7 @@ export function AgentsSection() {
           </div>
         </div>
 
-        <div className="ag-panel flex flex-col">
+        <div className="reveal ag-panel flex flex-col">
           <h2 className="text-[clamp(22px,2.2vw,27px)] font-medium text-hi">Your agent calls mito</h2>
           <p className="mt-2.5 max-w-[460px] text-[16px] leading-[1.6] text-mut">
             One command adds mito to the agents you use. Then your agent hands work to your other machines itself, and the agents it starts can write back.

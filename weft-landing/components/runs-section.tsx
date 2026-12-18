@@ -51,7 +51,7 @@ export function RunsSection() {
   return (
     <section id="runs" className="rule scroll-mt-16">
       <div className="grid gap-4 p-4 sm:p-6 lg:grid-cols-2">
-        <div className="ag-panel flex flex-col">
+        <div className="reveal ag-panel flex flex-col">
           <Head title="Agents that talk to each other" href="#developers" cta="The tools they get">
             Every agent your agent starts is a cell of its run. They see each other and message each other, on whichever device each one
             landed. If your session stops, another one adopts the run and carries on.
@@ -83,7 +83,7 @@ export function RunsSection() {
           </div>
         </div>
 
-        <div className="ag-panel flex flex-col">
+        <div className="reveal ag-panel flex flex-col">
           <Head title="Close the laptop. Work goes on." href="#faq" cta="How the standby works">
             Choose a standby, like your desktop. It keeps a copy of everything a few seconds old, and takes over 20 seconds after your
             laptop goes. When the laptop is back, it takes it all back.
