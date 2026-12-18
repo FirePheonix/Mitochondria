@@ -6,6 +6,7 @@
 //! unreachable, their output and results wait in an outbox, and the worker
 //! reconnects with backoff and re-attaches them.
 
+pub mod cell;
 pub mod changes;
 pub mod clean;
 pub mod exec;
