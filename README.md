@@ -196,6 +196,8 @@ mito standby             # show it, and where it would take over
 mito standby --off       # no standby
 ```
 
+Or in the desktop app: open the device and choose **Make standby**.
+
 The standby pulls a copy of the coordinator's database every 5 seconds (finished jobs' logs left out), using a token that can do nothing but that. Workers, the CLI and `mito mcp` sessions learn its address. If the main machine stops answering for 20 seconds (closed lid, crash, lost network), the standby serves its latest copy as the coordinator. Workers reconnect to it with their running jobs, and everything else carries on there: jobs, runs, messages, schedules.
 
 When the main machine is back, it checks whether its standby took over. If the standby has anything worth taking back (more devices online, more jobs, or more finished ones), the main machine takes the standby's copy, keeps its own logs for jobs the copy has none for, restarts from it, and tells the standby to step down. Workers come home as their connections drop. `mito status` shows the standby, or that the machine you're talking to is serving as one.
