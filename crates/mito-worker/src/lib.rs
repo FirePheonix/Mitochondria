@@ -1153,6 +1153,21 @@ mod tests {
     use mito_proto::{LogChunk, Stream};
 
     #[test]
+    fn the_main_address_comes_first_then_the_standby() {
+        let fb = vec!["10.0.0.9:7070".to_string(), "laptop:7070".to_string()];
+        assert_eq!(addresses("laptop:7070", &fb), vec!["laptop:7070".to_string(), "10.0.0.9:7070".to_string()]);
+        assert_eq!(addresses("laptop:7070", &[]), vec!["laptop:7070".to_string()]);
+
+        // A failure moves on at once; a whole failed round backs off.
+        assert_eq!(next_address(0, 2, false), (1, false));
+        assert_eq!(next_address(1, 2, false), (0, true));
+        // After a session on the standby ends, home first.
+        assert_eq!(next_address(1, 2, true), (0, false));
+        // With no fallbacks every failure backs off.
+        assert_eq!(next_address(0, 1, false), (0, true));
+    }
+
+    #[test]
     fn outbox_drops_oldest_output_never_results() {
         let mut o = Outbox { q: VecDeque::new(), output_bytes: 0 };
         let out = |n: usize| WorkerMsg::JobOutput {
