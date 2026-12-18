@@ -4,15 +4,9 @@ import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
 import { useStore } from "../../store";
 import { useTheme } from "../../theme";
 import { buildTree, flattenTree, isLive, jobLabel, shortMs } from "../../shared";
-import { Dot, jobColor } from "../../ui";
+import { AgentMark, Dot, jobColor } from "../../ui";
+import { agentOf } from "../../terminals";
 import type { Job } from "../../types";
-
-const LANE_HUES = [215, 160, 35, 300, 5, 85, 255, 190];
-function laneColor(id?: string) {
-  let x = 0;
-  for (const c of id ?? "") x = (x * 31 + c.charCodeAt(0)) >>> 0;
-  return `hsl(${LANE_HUES[x % LANE_HUES.length]}, 62%, 58%)`;
-}
 
 export default function Live() {
   const t = useTheme();
@@ -66,13 +60,16 @@ export default function Live() {
             onPress={() => open(j)}
             style={({ pressed }) => ({ marginLeft: depth * 16, flexDirection: "row", borderRadius: 12, borderWidth: 1, borderColor: t.border, backgroundColor: pressed ? t.active : t.panel, overflow: "hidden" })}
           >
-            <View style={{ width: 4, backgroundColor: laneColor(j.device_id) }} />
+            <View style={{ width: 4, backgroundColor: t.border2 }} />
             <View style={{ flex: 1, padding: 12, gap: 3 }}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-                <Dot color={jobColor(j, t)} />
-                <Text numberOfLines={1} style={{ color: t.text, fontWeight: "600", flex: 1 }}>{jobLabel(j)}</Text>
+                <AgentMark agent={agentOf(j)} size={20} />
+                <Text numberOfLines={1} style={{ color: t.text, fontWeight: "500", flex: 1 }}>{jobLabel(j)}</Text>
               </View>
-              <Text numberOfLines={1} style={{ color: t.text2, fontSize: 13 }}>{note}</Text>
+              <View style={{ flexDirection: "row", alignItems: "center", gap: 6 }}>
+                <Dot color={jobColor(j, t)} />
+                <Text numberOfLines={1} style={{ color: t.text2, fontSize: 13, flex: 1 }}>{note}</Text>
+              </View>
               <Text numberOfLines={1} style={{ color: t.faint, fontSize: 12 }}>{meta}</Text>
             </View>
           </Pressable>

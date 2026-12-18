@@ -3,11 +3,20 @@ import { ActivityIndicator, Platform, Pressable, Text, View, type ColorValue } f
 import { useStore } from "../../store";
 import { useTheme } from "../../theme";
 
-function TabIcon({ shape, color }: { shape: "devices" | "jobs" | "phone" | "live"; color: ColorValue }) {
+function TabIcon({ shape, color }: { shape: "devices" | "jobs" | "phone" | "live" | "terminal"; color: ColorValue }) {
   if (shape === "phone") {
     return (
       <View style={{ width: 12, height: 19, borderRadius: 3, borderWidth: 1.6, borderColor: color, alignItems: "center", justifyContent: "flex-end", paddingBottom: 2 }}>
         <View style={{ width: 4, height: 1.6, borderRadius: 1, backgroundColor: color }} />
+      </View>
+    );
+  }
+  if (shape === "terminal") {
+    return (
+      <View style={{ width: 20, height: 16, borderRadius: 3, borderWidth: 1.6, borderColor: color, paddingLeft: 3, justifyContent: "center", gap: 2 }}>
+        <View style={{ width: 5, height: 1.6, borderRadius: 1, backgroundColor: color, transform: [{ rotate: "35deg" }] }} />
+        <View style={{ width: 5, height: 1.6, borderRadius: 1, backgroundColor: color, transform: [{ rotate: "-35deg" }], marginTop: -1 }} />
+        <View style={{ position: "absolute", right: 3, bottom: 2.5, width: 5, height: 1.6, borderRadius: 1, backgroundColor: color }} />
       </View>
     );
   }
@@ -56,6 +65,13 @@ export default function TabsLayout() {
       </Pressable>
     </Link>
   );
+  const newTerminal = () => (
+    <Link href="/terminal/new" asChild>
+      <Pressable hitSlop={12} style={{ paddingHorizontal: 16 }}>
+        <Text style={{ color: t.accent, fontSize: 26, fontWeight: "300", lineHeight: 28 }}>+</Text>
+      </Pressable>
+    </Link>
+  );
   const status = () => (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 16 }}>
       <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: live ? t.green : t.red }} />
@@ -79,6 +95,7 @@ export default function TabsLayout() {
       }}
     >
       <Tabs.Screen name="live" options={{ title: "Live", tabBarIcon: ({ color }) => <TabIcon shape="live" color={color} /> }} />
+      <Tabs.Screen name="terminals" options={{ title: "Terminals", headerRight: newTerminal, tabBarIcon: ({ color }) => <TabIcon shape="terminal" color={color} /> }} />
       <Tabs.Screen name="index" options={{ title: "Devices", tabBarIcon: ({ color }) => <TabIcon shape="devices" color={color} /> }} />
       <Tabs.Screen name="jobs" options={{ title: "Jobs", tabBarIcon: ({ color }) => <TabIcon shape="jobs" color={color} /> }} />
       <Tabs.Screen
