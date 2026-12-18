@@ -429,6 +429,19 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
       display: none;
     }
   }
+  /* on a phone, four of them, smaller, so none is cut off at the edge */
+  @media (max-width: 639px) {
+    .cast-row {
+      min-height: 0;
+      padding-block: 28px 40px;
+    }
+    .cast-one {
+      zoom: 0.68;
+    }
+    .cast-one:nth-child(n + 5) {
+      display: none;
+    }
+  }
   @media (prefers-reduced-motion: reduce) {
     .cast-one {
       animation: none;
