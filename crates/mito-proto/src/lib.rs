@@ -988,6 +988,23 @@ pub struct ClusterSummary {
     pub jobs_running: u32,
     pub jobs_finished: u32,
     pub coordinator_version: String,
+    /// Other addresses of this network's coordinator, to try in order when
+    /// this one stops answering (the standby).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fallbacks: Vec<String>,
+    /// The device chosen as standby, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub standby: Option<String>,
+    /// This is the standby, serving because the main machine went away.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub serving_as_standby: bool,
+}
+
+/// `POST /api/standby`: choose the device that takes over when the main
+/// machine goes away (`None` for no standby).
+#[derive(Serialize, Deserialize, Clone, Debug, Default)]
+pub struct SetStandby {
+    pub device: Option<String>,
 }
 
 /// Live events for dashboards, CLIs and agents (`GET /api/events`).
