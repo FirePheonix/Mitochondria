@@ -186,11 +186,11 @@ impl Coordinator {
         let orchestrator_job = self.orchestrator_job(run);
         if orchestrator_job.is_none()
             && let Some(view) = self.run_view(run)
-            && view.agent.is_some()
+            && view.last_seen_ms.is_some()
         {
             out.push(Peer {
                 id: ORCHESTRATOR.into(),
-                agent: view.agent.unwrap_or_default(),
+                agent: view.agent.unwrap_or_else(|| "agent".into()),
                 device: view.device,
                 state: if view.alive { "alive".into() } else { "stopped".into() },
                 title: "orchestrator".into(),
