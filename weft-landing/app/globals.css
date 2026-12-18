@@ -1003,16 +1003,42 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
 }
 
 /* Reveal on scroll */
+/* Things come into view out of a soft blur as they scroll in; side-by-side
+   ones a beat apart. */
 .reveal {
   opacity: 0;
-  transform: translateY(14px);
+  transform: translateY(18px);
+  filter: blur(10px);
   transition:
-    opacity 0.8s ease,
-    transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
+    opacity 0.9s cubic-bezier(0.2, 0.7, 0.2, 1),
+    transform 1s cubic-bezier(0.2, 0.8, 0.2, 1),
+    filter 0.9s cubic-bezier(0.2, 0.7, 0.2, 1);
 }
 .reveal.in {
   opacity: 1;
   transform: none;
+  filter: none;
+}
+.reveal:nth-child(2) {
+  transition-delay: 0.08s;
+}
+.reveal:nth-child(3) {
+  transition-delay: 0.16s;
+}
+.reveal:nth-child(4) {
+  transition-delay: 0.24s;
+}
+.reveal:nth-child(n + 5) {
+  transition-delay: 0.32s;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .reveal {
+    opacity: 1;
+    transform: none;
+    filter: none;
+    transition: none;
+  }
 }
 
 @keyframes pulse-dot {
