@@ -419,18 +419,13 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
     line-height: 1;
     letter-spacing: -0.035em;
   }
-  /* ink into the mascot's orange, ending on the orange full stop */
+  /* black and white, top to bottom: full ink at the top, fading to grey */
   .h-meet .g {
-    background: linear-gradient(95deg, var(--hi) 0%, color-mix(in oklab, var(--hi) 82%, #f0642a) 45%, color-mix(in oklab, var(--hi) 35%, #f0642a) 100%);
+    background: linear-gradient(180deg, var(--hi) 30%, color-mix(in srgb, var(--hi) 42%, var(--bg)) 100%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
     padding-bottom: 0.06em;
-  }
-  .h-meet .g.first {
-    background: linear-gradient(95deg, var(--hi) 0%, color-mix(in oklab, var(--hi) 88%, #f0642a) 100%);
-    -webkit-background-clip: text;
-    background-clip: text;
   }
   .h-meet .dot {
     color: #f0642a;
