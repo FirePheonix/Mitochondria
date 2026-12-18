@@ -63,3 +63,35 @@ pub async fn pull(http: &reqwest::Client, base: &str, token: &str, since: Option
         s => bail!("{base} answered {s} to a copy request"),
     }
 }
+
+/// Listen on `port` on every interface, retrying for a moment while a
+/// listener that just stopped lets go of it.
+async fn bind(port: u16) -> Result<tokio::net::TcpListener> {
+    let mut last = None;
+    for _ in 0..25 {
+        match tokio::net::TcpListener::bind(("0.0.0.0", port)).await {
+            Ok(l) => return Ok(l),
+            Err(e) => last = Some(e),
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+    }
+    Err(last.map(anyhow::Error::from).unwrap_or_else(|| anyhow::anyhow!("port {port} is busy"))).with_context(|| format!("could not listen on port {port}"))
+}
+
+/// Serve the copy at `db` as the coordinator until the main machine takes it
+/// back (or `stop`).
+async fn serve_copy(db: &std::path::Path, port: u16, stop: &tokio::sync::watch::Receiver<bool>) -> Result<()> {
+    let config = mito_coordinator::Config { db_path: Some(db.to_path_buf()), serving_as_standby: true, ..Default::default() };
+    let c = mito_coordinator::Coordinator::new(config)?;
+    let listener = bind(port).await?;
+    tracing::warn!(port, "the main machine has been away for {}s: this standby is serving as the coordinator", TAKE_OVER_AFTER.as_secs());
+    let watch = c.clone();
+    let mut stop = stop.clone();
+    mito_coordinator::serve_until(c, listener, async move {
+        tokio::select! {
+            _ = watch.stepped_down() => {}
+            _ = stop.wait_for(|s| *s) => {}
+        }
+    })
+    .await
+}
