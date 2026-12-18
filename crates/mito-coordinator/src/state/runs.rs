@@ -325,6 +325,9 @@ mod tests {
         assert_eq!(peers[1].id, a.id);
         assert_eq!(peers[1].title, "Write the README for mito-proto");
         assert_eq!(c.runs().len(), 1);
+        // A session that only beats, having started nothing, isn't listed.
+        c.heartbeat("idle", RunHeartbeat { agent: Some("codex".into()), device: None, job_id: None });
+        assert_eq!(c.runs().len(), 1);
     }
 
     #[test]
