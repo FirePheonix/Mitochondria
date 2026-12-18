@@ -299,7 +299,7 @@ impl Runtime {
             db_path: Some(self.dir.join("coordinator").join("mito.db")),
             ..Default::default()
         };
-        let c = mito_coordinator::Coordinator::new(config)?;
+        let c = mito_coordinator::Coordinator::new(config.clone())?;
         let want = g.saved.port.unwrap_or(DEFAULT_PORT);
         let mut listener = None;
         for attempt in 0..10 {
@@ -335,14 +335,8 @@ impl Runtime {
         g.saved.role = Some(Role::Admin);
         g.saved.worker_token = g.saved.token.clone();
         let (stop, stop_rx) = tokio::sync::oneshot::channel::<()>();
-        let server = tokio::spawn(async move {
-            let shutdown = async {
-                let _ = stop_rx.await;
-            };
-            if let Err(e) = mito_coordinator::serve_until(c, listener, shutdown).await {
-                warn!(error = %e, "coordinator stopped");
-            }
-        });
+        // Serves until stopped, and takes control back if the standby took over.
+        let server = tokio::spawn(standby::run_host(c, config, listener, stop_rx, self.http.clone()));
         let name = g.saved.name.clone().unwrap_or_else(|| self.machine.hostname.clone());
         let beacon = tokio::spawn(mito_coordinator::discovery::announce(port, name));
         info!(port, "hosting a Mitochondria network");
