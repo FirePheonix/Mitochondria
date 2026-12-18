@@ -20,6 +20,40 @@ pub fn hash_token(token: &str) -> String {
     })
 }
 
+/// Make `copy` (a standby's copy, from [`Db::snapshot`]) the database at
+/// `live`, which no coordinator may have open. The output of finished jobs
+/// isn't in a copy, so what `live` had of it is carried over. Written
+/// through a temp file and a rename; old journal files are removed.
+pub fn adopt_copy(live: &Path, copy: &[u8]) -> Result<()> {
+    if !copy.starts_with(b"SQLite format 3\0") {
+        anyhow::bail!("that is not a database copy");
+    }
+    if let Some(dir) = live.parent() {
+        std::fs::create_dir_all(dir)?;
+    }
+    let tmp = live.with_extension("incoming");
+    let _ = std::fs::remove_file(&tmp);
+    std::fs::write(&tmp, copy)?;
+    if live.exists() {
+        let conn = Connection::open(&tmp)?;
+        let old = live.to_str().ok_or_else(|| anyhow::anyhow!("the path is not UTF-8"))?;
+        conn.execute("ATTACH DATABASE ?1 AS old", params![old])?;
+        let has_logs: bool = conn.query_row("SELECT count(*) FROM old.sqlite_master WHERE name = 'job_logs'", [], |r| r.get::<_, i64>(0))? > 0;
+        if has_logs {
+            conn.execute_batch(
+                "INSERT OR IGNORE INTO job_logs SELECT * FROM old.job_logs
+                 WHERE job_id IN (SELECT id FROM jobs) AND job_id NOT IN (SELECT DISTINCT job_id FROM main.job_logs);",
+            )?;
+        }
+        conn.execute_batch("DETACH DATABASE old;")?;
+    }
+    for ext in ["db-wal", "db-shm"] {
+        let _ = std::fs::remove_file(live.with_extension(ext));
+    }
+    std::fs::rename(&tmp, live)?;
+    Ok(())
+}
+
 /// (info, last_seen_ms, draining, owner)
 pub type StoredDevice = (DeviceInfo, i64, bool, Option<String>);
 
