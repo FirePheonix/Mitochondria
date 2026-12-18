@@ -92,6 +92,12 @@ impl Db {
         Ok(Db { conn })
     }
 
+    /// Rows changed since this database was opened: a cheap way to tell
+    /// whether a standby's copy is still fresh.
+    pub fn change_count(&self) -> u64 {
+        self.conn.total_changes()
+    }
+
     pub fn open_in_memory() -> Result<Db> {
         let conn = Connection::open_in_memory()?;
         conn.execute_batch(SCHEMA)?;
