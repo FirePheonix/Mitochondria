@@ -568,6 +568,30 @@ pub struct Peer {
     pub parent: Option<JobId>,
 }
 
+/// A message between agents of a run (agent to agent, across devices).
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Message {
+    pub id: u64,
+    pub run: String,
+    /// The sender: a job id, `orchestrator`, or `user`.
+    pub from: String,
+    /// The recipient: a job id, `orchestrator`, or `run` for everyone.
+    pub to: String,
+    pub text: String,
+    pub sent_ms: i64,
+}
+
+/// `POST /api/runs/{run}/messages`.
+#[derive(Serialize, Deserialize, Clone, Debug)]
+pub struct SendMessage {
+    pub from: String,
+    pub to: String,
+    pub text: String,
+}
+
+/// Longest message, in characters.
+pub const MESSAGE_MAX_CHARS: usize = 16_000;
+
 /// What an agent job came to: its final message and the size of its work.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct JobSummary {
