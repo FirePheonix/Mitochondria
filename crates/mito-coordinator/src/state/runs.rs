@@ -178,4 +178,34 @@ impl Coordinator {
         Some(self.view(run, &jobs))
     }
 
+    /// The agents of a run: its orchestrator first, then its jobs.
+    pub fn peers(&self, run: &str) -> Vec<Peer> {
+        let mut out = Vec::new();
+        let orchestrator_job = self.orchestrator_job(run);
+        if orchestrator_job.is_none()
+            && let Some(view) = self.run_view(run)
+            && view.agent.is_some()
+        {
+            out.push(Peer {
+                id: ORCHESTRATOR.into(),
+                agent: view.agent.unwrap_or_default(),
+                device: view.device,
+                state: if view.alive { "alive".into() } else { "stopped".into() },
+                title: "orchestrator".into(),
+                parent: None,
+            });
+        }
+        for j in self.run_jobs(run) {
+            out.push(Peer {
+                id: j.id.clone(),
+                agent: agent_of(&j),
+                device: self.device_name(j.device_id.as_deref()),
+                state: j.state.as_str().to_string(),
+                title: if orchestrator_job.as_deref() == Some(j.id.as_str()) { format!("orchestrator: {}", title_of(&j)) } else { title_of(&j) },
+                parent: j.spec.parent.clone(),
+            });
+        }
+        out
+    }
+
 }
