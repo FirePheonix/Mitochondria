@@ -183,6 +183,25 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
         None
     };
 
+    // An agent job with a token runs as a cell: mito wired in, and the brief.
+    let cell_dir = crate::cell::Cell::dir(&ctx.data_dir, &job_id);
+    let mut cell_env = Vec::new();
+    let spec = match (&ctx.cell, &spec.kind) {
+        (Some(cell), JobKind::Agent { agent, .. }) => match cell.prepare(&cell_dir, agent) {
+            Ok(env) => {
+                cell_env = cell.env();
+                cell_env.extend(env);
+                cell.adjust(spec, &cell_dir)
+            }
+            Err(e) => {
+                em.emit(Stream::System, format!("runs without mito: could not write its settings: {e}\n"));
+                spec
+            }
+        },
+        _ => spec,
+    };
+    let _cell_files = CellFiles(cell_dir);
+
     let cmd = match build_command(&job_id, &spec, &ws, &ctx) {
         Ok(c) => c,
         Err(e) => {
