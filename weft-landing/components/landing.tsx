@@ -124,9 +124,6 @@ export function Hero() {
 
         <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <OsDownload />
-          <a className="pill-btn" href={REPO} target="_blank" rel="noreferrer">
-            Star on GitHub
-          </a>
         </div>
         <p className="mt-6 text-[14px] text-mut">Runs on the devices you already own. Your code never leaves them.</p>
       </section>
