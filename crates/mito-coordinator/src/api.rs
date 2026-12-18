@@ -60,6 +60,7 @@ pub fn router(c: Shared) -> Router {
         .route("/api/runs/{run}/heartbeat", post(run_heartbeat))
         .route("/api/runs/{run}/peers", get(run_peers))
         .route("/api/runs/{run}/messages", get(run_messages).post(run_send))
+        .route("/api/runs/{run}/inbox", get(run_inbox))
         .route("/api/sessions", get(sessions))
         .route("/api/agents", post(spawn_agent))
         .route("/api/events", get(events))
@@ -397,6 +398,27 @@ async fn run_send(
         (None, Some(other)) => return Err(bad(format!("send as orchestrator or user, not {other}"))),
     };
     c.send_message(&run, &from, &b.to, &b.text).map(|m| (StatusCode::CREATED, Json(m))).map_err(bad)
+}
+
+#[derive(Deserialize)]
+struct InboxQuery {
+    /// Whose mail: `orchestrator` (default), `user` or a job id. A job reads its own.
+    #[serde(rename = "as")]
+    reader: Option<String>,
+    /// Wait this many seconds (at most 120) for a message to arrive.
+    wait: Option<u64>,
+}
+
+async fn run_inbox(
+    State(c): State<Shared>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    Path(run): Path<String>,
+    Query(q): Query<InboxQuery>,
+) -> ApiResult<Vec<mito_proto::Message>> {
+    own_run(&c, &caller, &run)?;
+    let reader = caller.job.clone().or(q.reader).unwrap_or_else(|| crate::state::runs::ORCHESTRATOR.to_string());
+    let wait = Duration::from_secs(q.wait.unwrap_or(0).min(120));
+    Ok(Json(c.wait_inbox(&run, &reader, wait).await))
 }
 
 async fn cancel(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<mito_proto::Job> {
