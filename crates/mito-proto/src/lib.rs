@@ -540,7 +540,19 @@ pub struct RunView {
     pub jobs: Vec<JobId>,
 }
 
-// What an agent job came to: its final message and the size of its work.
+/// What `mito mcp` reports every few seconds while its session is open.
+#[derive(Serialize, Deserialize, Clone, Debug, Default, PartialEq)]
+pub struct RunHeartbeat {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    /// Set when the orchestrator is itself a mito job.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub job_id: Option<JobId>,
+}
+
+/// What an agent job came to: its final message and the size of its work.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct JobSummary {
     /// The agent's final message, at most [`SUMMARY_MAX_CHARS`] characters.
