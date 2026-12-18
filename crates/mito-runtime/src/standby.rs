@@ -95,3 +95,68 @@ async fn serve_copy(db: &std::path::Path, port: u16, stop: &tokio::sync::watch::
     })
     .await
 }
+
+/// The standby's side, for as long as the app runs in join mode. While the
+/// embedded worker holds a standby token (`status.standby`), pull a copy of
+/// `main`'s database into `dir` every [`PULL_EVERY`]; once `main` has been
+/// unreachable for [`TAKE_OVER_AFTER`], serve the latest copy on `port`
+/// until the main machine takes it back. `addr` is where the standby tells
+/// the main machine it would serve (`host:port`).
+pub async fn run_standby(
+    http: reqwest::Client,
+    main: String,
+    status: tokio::sync::watch::Receiver<mito_worker::Status>,
+    dir: std::path::PathBuf,
+    port: u16,
+    addr: String,
+    stop: tokio::sync::watch::Receiver<bool>,
+) {
+    let db = dir.join("mito.db");
+    let mut since = None;
+    let mut last_ok = std::time::Instant::now();
+    loop {
+        if *stop.borrow() {
+            return;
+        }
+        let token = status.borrow().standby.as_ref().map(|g| g.0.clone());
+        if let Some(token) = token {
+            match pull(&http, &main, &token, since, Some(&addr)).await {
+                Ok(Pulled::Copy(version, bytes)) => match mito_coordinator::db::adopt_copy(&db, &bytes) {
+                    Ok(()) => {
+                        since = Some(version);
+                        last_ok = std::time::Instant::now();
+                    }
+                    Err(e) => tracing::warn!(error = %e, "could not keep the copy of the coordinator"),
+                },
+                Ok(Pulled::Unchanged) => last_ok = std::time::Instant::now(),
+                // No longer the standby; the worker hears so shortly.
+                Ok(Pulled::Refused) => {
+                    since = None;
+                    last_ok = std::time::Instant::now();
+                }
+                Err(e) => {
+                    tracing::debug!(error = %e, "the main machine didn't answer");
+                    if last_ok.elapsed() >= TAKE_OVER_AFTER && db.exists() {
+                        if let Err(e) = serve_copy(&db, port, &stop).await {
+                            tracing::warn!(error = %e, "could not take over as the coordinator");
+                        } else {
+                            tracing::info!("handed the coordinator back to the main machine");
+                        }
+                        // The main machine is back (or the app stops): a fresh copy next.
+                        since = None;
+                        last_ok = std::time::Instant::now();
+                        continue;
+                    }
+                }
+            }
+        } else {
+            since = None;
+            last_ok = std::time::Instant::now();
+        }
+        let mut stop = stop.clone();
+        tokio::select! {
+            _ = tokio::time::sleep(PULL_EVERY) => {}
+            _ = stop.wait_for(|s| *s) => return,
+        }
+    }
+}
