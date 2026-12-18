@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { Arrow, Check, Download, Github, Logo } from "./icons";
+import { Arrow, Check, Coffee, Download, Github, Logo } from "./icons";
 import { ThemeToggle } from "./site-client";
 import { LoomDemo } from "./loom-demo";
 import { ProductTour } from "./walkthrough";
@@ -22,7 +22,7 @@ import {
   StreamClip,
   TermClip,
 } from "./demos";
-import { DOWNLOADS, RELEASES, REPO, VERSION } from "@/lib/site";
+import { COFFEE, DOWNLOADS, RELEASES, REPO, VERSION } from "@/lib/site";
 
 /* ---------------- shared bits ---------------- */
 
@@ -115,7 +115,7 @@ export function Hero() {
           })}
         </div>
         <h1 className="h-meet mx-auto mt-10 flex flex-nowrap items-center justify-center gap-x-[0.22em] whitespace-nowrap">
-          <span>meet</span>
+          <span className="g first">meet</span>
           <span className="relative inline-flex">
             <Pixel name="mito" height="0.78em" label="the Mitochondria mascot" />
             <svg viewBox="0 0 20 20" className="absolute -top-[0.28em] -right-[0.22em] h-[0.42em] w-[0.42em]" aria-hidden>
@@ -126,7 +126,7 @@ export function Hero() {
               </g>
             </svg>
           </span>
-          <span>
+          <span className="g">
             mitochondria<span className="dot">.</span>
           </span>
         </h1>
@@ -144,6 +144,9 @@ export function Hero() {
 
         <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <OsDownload />
+          <a className="coffee-btn" href={COFFEE} target="_blank" rel="noreferrer">
+            <Coffee className="size-5" /> Buy me a coffee
+          </a>
         </div>
         <p className="mt-6 text-[14px] text-mut">Runs on the devices you already own. Your code never leaves them.</p>
       </section>
