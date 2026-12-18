@@ -906,6 +906,13 @@ pub enum CoordMsg {
     },
     /// The handshake failed; the worker should not retry with the same token.
     Refused { reason: String },
+    /// This device is the standby: with `token` it may pull copies of the
+    /// coordinator's database (`GET /api/replica`) and take over if the main
+    /// machine goes away. `None`: it no longer is.
+    Standby { token: Option<String> },
+    /// Where to look for the coordinator if this address stops answering,
+    /// in order (the standby, once it has taken over).
+    Fallbacks { addrs: Vec<String> },
     StartJob {
         job_id: JobId,
         attempt: u32,
