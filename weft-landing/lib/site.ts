@@ -2,6 +2,8 @@ export const REPO = "https://github.com/FirePheonix/agent-distib-compute";
 export const RELEASES = `${REPO}/releases/latest`;
 export const DL = `${RELEASES}/download`;
 export const VERSION = "0.1.4";
+/** Your Buy Me a Coffee page: replace with buymeacoffee.com/<your handle>. */
+export const COFFEE = "https://buymeacoffee.com/";
 
 export type OsKey = "windows" | "mac" | "linux" | "android";
 
