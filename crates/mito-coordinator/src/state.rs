@@ -1645,6 +1645,48 @@ mod tests {
         too_many.restart_on_fail = mito_proto::MAX_RESTART_ON_FAIL + 1;
         assert!(c.submit(too_many).is_err());
     }
+
+    #[test]
+    fn agent_jobs_get_a_token_of_their_own_until_they_end() {
+        let c = coord();
+        let tok = paired(&c, Role::Worker);
+        let (tx, mut rx) = mpsc::unbounded_channel();
+        // A device with room and claude installed.
+        let mut h = hello(&tok, "desktop");
+        if let WorkerMsg::Hello { device, resources, .. } = &mut h {
+            device.backends = vec![BackendKind::Process];
+            device.agents = vec![mito_proto::AgentInfo { kind: "claude".into(), path: "/bin/claude".into() }];
+            device.max_concurrent_jobs = 4;
+            *resources = Resources { cpu_cores: 8, mem_total_mb: 32_000, mem_available_mb: 24_000, disk_total_mb: 100_000, disk_available_mb: 50_000, accepting: true, ..Default::default() };
+        }
+        let (dev, conn) = c.worker_connected(h, tx).unwrap();
+        let start = |rx: &mut mpsc::UnboundedReceiver<CoordMsg>| loop {
+            match rx.try_recv() {
+                Ok(CoordMsg::StartJob { job_id, access, .. }) => break (job_id, access),
+                Ok(_) => continue,
+                Err(_) => panic!("no job was started"),
+            }
+        };
+
+        let shell = c.submit(JobSpec::shell("make")).unwrap();
+        c.tick(now_ms());
+        assert_eq!(start(&mut rx), (shell.id.clone(), None), "only agents get one");
+        exited(&c, &dev, conn, &shell.id, 0);
+
+        let job = c.submit(agent_spec("claude", "hi")).unwrap();
+        c.tick(now_ms());
+        let (id, access) = start(&mut rx);
+        let access = access.expect("an agent job's token");
+        assert_eq!(id, job.id);
+        assert_eq!(c.token_role(&access), Some(Role::Client));
+        assert_eq!(c.token_job(&access).as_deref(), Some(job.id.as_str()));
+        assert!(c.list_tokens().iter().all(|t| !t.name.starts_with(JOB_TOKEN_PREFIX)), "not listed with people's tokens");
+
+        exited(&c, &dev, conn, &job.id, 0);
+        c.tick(now_ms());
+        assert_eq!(c.token_role(&access), None, "revoked once the job ended");
+    }
+
     #[test]
     fn continuing_resumes_the_claude_session_on_the_same_device() {
         use crate::sessions::ContinueError;
