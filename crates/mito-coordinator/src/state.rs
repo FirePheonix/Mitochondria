@@ -1091,6 +1091,20 @@ impl Coordinator {
                 }
             }
 
+            // A job's own token goes when the job ends.
+            let spent: Vec<String> = inner
+                .tokens
+                .iter()
+                .filter_map(|(h, t)| {
+                    let id = t.name.strip_prefix(JOB_TOKEN_PREFIX)?;
+                    inner.jobs.get(id).is_none_or(|e| e.job.state.is_terminal()).then(|| h.clone())
+                })
+                .collect();
+            for h in spent {
+                inner.tokens.remove(&h);
+                let _ = self.db().delete_token(&h);
+            }
+
             let mut queued: Vec<JobId> =
                 inner.jobs.values().filter(|e| e.job.state == JobState::Queued).map(|e| e.job.id.clone()).collect();
             queued.sort_by_key(|id| inner.jobs[id].job.created_ms);
