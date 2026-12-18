@@ -76,6 +76,7 @@ pub fn router(c: Shared) -> Router {
         .route("/api/tokens", get(list_tokens))
         .route("/api/tokens/{id}", axum::routing::delete(revoke_token))
         .route("/api/replica", get(replica))
+        .route("/api/standby", post(set_standby))
         .merge(crate::monitor::admin_router())
         .route_layer(middleware::from_fn(require_admin));
 
@@ -197,6 +198,12 @@ struct ReplicaQuery {
     since: Option<u64>,
     /// Where the standby would serve from (`host:port`).
     addr: Option<String>,
+}
+
+/// Choose the device that takes over when this machine goes away.
+async fn set_standby(State(c): State<Shared>, Json(req): Json<mito_proto::SetStandby>) -> ApiResult<mito_proto::ClusterSummary> {
+    c.set_standby(req.device.as_deref().map(str::trim).filter(|d| !d.is_empty())).map_err(bad)?;
+    Ok(Json(c.summary()))
 }
 
 /// A copy of the database for the standby, or 304 if it has the latest.
