@@ -271,6 +271,11 @@ fn tools() -> Value {
                 "job_id": { "type": "string" },
                 "device": { "type": "string", "description": "Run it here instead." }
             } }
+        },
+        {
+            "name": "mito_peers",
+            "description": "The agents in this run: the orchestrator and every job, with its agent, device, state and task. Ids here are what mito_send takes.",
+            "inputSchema": { "type": "object", "properties": {} }
         }
     ])
 }
@@ -598,6 +603,7 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
             let job: Job = client.post(&format!("/api/jobs/{}/restart", crate::client::enc(&id)), &json!({ "device": s(args, "device") })).await?;
             Ok(json!({ "job_id": job.id, "state": job.state, "restarted_from": id }))
         }
+        "mito_peers" => client.get(&format!("/api/runs/{}/peers", crate::client::enc(&session_group()))).await,
         "mito_pause" | "mito_resume" => {
             let id = s(args, "job_id").ok_or_else(|| anyhow::anyhow!("job_id is required"))?;
             let job = client.set_paused(&id, name == "mito_pause").await?;
