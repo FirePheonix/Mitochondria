@@ -96,7 +96,6 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
     position: relative;
     max-width: 1200px;
     margin: 0 auto;
-    border-inline: 1px solid var(--line);
   }
   .rule {
     border-top: 1px solid var(--line);
@@ -117,15 +116,66 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
     font-weight: 500;
     text-wrap: balance;
   }
-  /* The hero: one big, quiet line in solid ink. */
+  /* The hero: a big, quiet headline in an ink gradient, with the agent
+     slot in its own colours. */
   .h-hero {
     color: var(--hi);
-    font-weight: 360;
-    font-size: clamp(3rem, 7.6vw, 6.3rem);
-    line-height: 1;
+    font-weight: 380;
+    font-size: clamp(2.5rem, 6vw, 5.1rem);
+    line-height: 1.06;
     letter-spacing: -0.045em;
     text-wrap: balance;
   }
+  .h-hero .grad,
+  .h-hero .grad-dim {
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-box-decoration-break: clone;
+    box-decoration-break: clone;
+    padding-bottom: 0.06em;
+  }
+  .h-hero .grad {
+    background-image: linear-gradient(100deg, var(--hi) 0%, color-mix(in srgb, var(--hi) 78%, var(--bg)) 55%, color-mix(in srgb, var(--hi) 55%, var(--bg)) 100%);
+  }
+  .h-hero .grad-dim {
+    background-image: linear-gradient(100deg, color-mix(in srgb, var(--hi) 62%, var(--bg)) 0%, color-mix(in srgb, var(--hi) 38%, var(--bg)) 100%);
+  }
+
+  /* The rolling agent slot in the headline. */
+  .slot {
+    display: inline-flex;
+    height: 1.2em;
+    overflow: hidden;
+    vertical-align: -0.24em;
+    border-radius: 0.24em;
+    transition: width 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .slot-reel {
+    display: flex;
+    flex-direction: column;
+    align-self: flex-start;
+    transition: transform 0.65s cubic-bezier(0.65, 0, 0.25, 1);
+  }
+  .slot-item {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.2em;
+    height: 1.2em;
+    flex-shrink: 0;
+    padding: 0 0.26em 0 0.2em;
+    white-space: nowrap;
+    width: max-content;
+    color: var(--hi);
+    font-weight: 450;
+    border-radius: 0.24em;
+    background: var(--chip-2);
+  }
+  [data-theme="light"] .slot-item[data-agent="claude"] { background: #fbeae2; }
+  [data-theme="light"] .slot-item[data-agent="codex"] { background: #ebedfb; }
+  [data-theme="light"] .slot-item[data-agent="gemini"] { background: #e6effd; }
+  [data-theme="light"] .slot-item[data-agent="antigravity"] { background: #eaf3fb; }
+  [data-theme="light"] .slot-item[data-agent="opencode"] { background: #ececea; }
   .hero-sub {
     color: var(--mut);
     font-size: clamp(16.5px, 1.45vw, 19px);
@@ -327,6 +377,7 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
   [data-theme="light"] .agent-chip[data-agent="codex"] { background: #eef0fb; }
   [data-theme="light"] .agent-chip[data-agent="gemini"] { background: #eaf2fd; }
   [data-theme="light"] .agent-chip[data-agent="opencode"] { background: #efefec; }
+  [data-theme="light"] .agent-chip[data-agent="antigravity"] { background: #eaf3fb; }
 
   /* Pill buttons, as in the hero. */
   .dl-split {
