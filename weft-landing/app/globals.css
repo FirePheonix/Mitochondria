@@ -391,6 +391,76 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
     }
   }
 
+  /* Anatomy: one card per part of a cell, its character on a tinted tile. */
+  .anat-card {
+    border-radius: 18px;
+    padding: 14px 14px 20px;
+    background: color-mix(in oklab, var(--hi) 2.4%, var(--bg));
+    border: 1px solid var(--line);
+  }
+  .anat-card > p,
+  .anat-card > div:not(.anat-tile) {
+    padding-inline: 6px;
+  }
+  .anat-tile {
+    display: grid;
+    place-items: center;
+    height: 150px;
+    border-radius: 12px;
+  }
+
+  /* "meet mitochondria.": big, heavy, lowercase, the mascot in the line. */
+  .h-meet {
+    color: var(--hi);
+    font-weight: 700;
+    font-size: clamp(3rem, 8.6vw, 7.6rem);
+    line-height: 1;
+    letter-spacing: -0.055em;
+  }
+  .h-meet .dot {
+    color: #f0642a;
+  }
+  .meet-sub {
+    color: color-mix(in srgb, var(--hi) 72%, var(--bg));
+    font-size: clamp(19px, 2vw, 27px);
+    line-height: 1.35;
+    letter-spacing: -0.03em;
+  }
+  .cell-chip {
+    @apply mx-1 inline-flex items-center gap-2 rounded-full px-3.5 align-middle font-semibold;
+    height: 1.9em;
+    color: var(--hi);
+    background: color-mix(in srgb, #f0642a 13%, var(--bg));
+    translate: 0 -0.08em;
+  }
+  /* sparks off the mascot */
+  .spark {
+    animation: spark 1.8s ease-in-out infinite;
+  }
+  .spark:nth-child(2) {
+    animation-delay: 0.2s;
+  }
+  .spark:nth-child(3) {
+    animation-delay: 0.4s;
+  }
+
+  /* pixel characters: a gentle bob and a blink now and then */
+  .px-bob {
+    animation: px-bob 2.6s steps(2, jump-none) infinite;
+  }
+  .px-blink {
+    transform-box: fill-box;
+    transform-origin: center;
+    animation: px-blink 4.2s steps(1) infinite;
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .px-bob,
+    .px-blink,
+    .spark {
+      animation: none;
+    }
+  }
+
   /* An agent named in running text: mark and name on a quiet chip. */
   .agent-chip {
     @apply mx-[1px] inline-flex items-center gap-[6px] rounded-[9px] px-[9px] align-middle font-semibold;
@@ -606,6 +676,35 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
 .pulse {
   animation: pulse-dot 1.4s ease-in-out infinite;
 }
+@keyframes px-bob {
+  0%,
+  100% {
+    translate: 0 0;
+  }
+  50% {
+    translate: 0 -6%;
+  }
+}
+@keyframes px-blink {
+  0%,
+  92%,
+  100% {
+    scale: 1 1;
+  }
+  95% {
+    scale: 1 0.15;
+  }
+}
+@keyframes spark {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
 @keyframes iso-march {
   to {
     stroke-dashoffset: -16;
