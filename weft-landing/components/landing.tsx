@@ -130,14 +130,16 @@ export function Hero() {
             mitochondria<span className="dot">.</span>
           </span>
         </h1>
-        <p className="meet-sub mx-auto mt-7 max-w-[900px]">your personal compute network for AI agents, builds, and heavy workloads.</p>
-        <p className="hero-sub mx-auto mt-5 max-w-[980px]">
+        <p className="hero-sub mx-auto mt-8 max-w-[1120px]">
+          Your laptop has work to do. Let your other machines handle the <AgentChip agent="claude" />,{" "}
+          <AgentChip agent="codex" />, <AgentChip agent="gemini" /> or <AgentChip agent="opencode" /> agents.
+          <br className="hidden sm:block" /> Each one runs where there&apos;s room, and its terminal streams back to you.
+        </p>
+        <p className="mx-auto mt-4 max-w-[860px] text-[15px] text-mut">
           turn your devices into a{" "}
           <span className="cell-chip">
             <Pixel name="cell" height={18} still /> living compute cell.
-          </span>{" "}
-          connect your laptops, PCs, and more, and let them run your <AgentChip agent="claude" />, <AgentChip agent="codex" />,{" "}
-          <AgentChip agent="gemini" /> or <AgentChip agent="opencode" /> agents without slowing down your main machine.
+          </span>
         </p>
 
         <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">

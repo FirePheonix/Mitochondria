@@ -106,7 +106,7 @@ export function LoomDemo() {
         <span className="size-2.5 rounded-full bg-line-2" />
         <span className="size-2.5 rounded-full bg-line-2" />
         <span className="size-2.5 rounded-full bg-line-2" />
-        <span className="ml-3 font-mono text-[12px] text-mut">weft · loom</span>
+        <span className="ml-3 font-mono text-[12px] text-mut">mitochondria · loom</span>
         <span className="ml-auto font-mono text-[11px] text-faint">
           {orchestratorDone ? "4 done" : `${running.filter((r) => r.s === "running").length + 1} running`}
         </span>
