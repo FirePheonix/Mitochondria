@@ -250,6 +250,8 @@ See [docs/monitoring.md](docs/monitoring.md).
 - Jobs run **as the user who started the worker**, with that user's agent logins. Pairing a device to your coordinator means trusting anyone holding a token for it with that account. Only pair devices you own.
 - Workspaces isolate files, not privileges. For untrusted code use the Docker backend (`"backend": "docker", "image": …`), which mounts only the workspace and applies `--memory`/`--cpus`.
 - Jobs in existing directories (`workspace: {type: path}`) are refused unless the worker runs with `--allow-path-workspaces`.
+- An agent job's own token is a client token for that job alone. It reaches only its own run, is written to a private file in the job's directory (never on a command line or in a log), and is revoked when the job ends.
+- The standby's token is an admin token that can only fetch the database copy. It is replaced every time the standby reconnects. The copy holds other tokens only as hashes, but it does hold the admin token, as the main machine's database does; that is what lets the same logins work on the standby. Choose a standby you trust as much as the main machine.
 
 ## Development
 
