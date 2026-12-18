@@ -200,7 +200,7 @@ The standby pulls a copy of the coordinator's database every 5 seconds (finished
 
 When the main machine is back, it checks whether its standby took over. If the standby has anything worth taking back (more devices online, more jobs, or more finished ones), the main machine takes the standby's copy, keeps its own logs for jobs the copy has none for, restarts from it, and tells the standby to step down. Workers come home as their connections drop. `mito status` shows the standby, or that the machine you're talking to is serving as one.
 
-Limits: there is one standby. If the two machines can't reach each other but both stay up (a network split), both serve until they can talk again, and then the main machine keeps whichever copy has more; work recorded only on the other is lost. Anything in the last few seconds before the main machine went away may not be in the copy; a job lost that way is rerun like one on a vanished device.
+Limits: there is one standby. If the two machines can't reach each other but both stay up (a network split), both serve until they can talk again, and then the main machine keeps whichever copy has more; work recorded only on the other is lost. The last few seconds before the main machine went away may not be in the copy: a job submitted then is lost (the standby has never heard of it, and stops it), and one that started then runs again from the beginning.
 
 ## Adding devices
 
