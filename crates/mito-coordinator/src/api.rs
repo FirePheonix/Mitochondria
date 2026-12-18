@@ -57,6 +57,7 @@ pub fn router(c: Shared) -> Router {
         .route("/api/jobs/{id}/restart", post(restart_job))
         .route("/api/runs", get(runs))
         .route("/api/runs/{run}", get(run_one))
+        .route("/api/runs/{run}/heartbeat", post(run_heartbeat))
         .route("/api/sessions", get(sessions))
         .route("/api/agents", post(spawn_agent))
         .route("/api/events", get(events))
@@ -341,6 +342,25 @@ async fn runs(State(c): State<Shared>, axum::Extension(caller): axum::Extension<
 async fn run_one(State(c): State<Shared>, axum::Extension(caller): axum::Extension<Caller>, Path(run): Path<String>) -> ApiResult<mito_proto::RunView> {
     own_run(&c, &caller, &run)?;
     c.run_view(&run).map(Json).ok_or_else(|| not_found("run"))
+}
+
+async fn run_heartbeat(
+    State(c): State<Shared>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    Path(run): Path<String>,
+    Json(mut hb): Json<mito_proto::RunHeartbeat>,
+) -> Result<StatusCode, ApiError> {
+    if let Some(job) = &caller.job {
+        // Only a cell orchestrating children of its own heartbeats, and it
+        // can't take over a run it merely belongs to.
+        let joined = c.job(job).is_some_and(|j| j.spec.group.as_deref() == Some(run.as_str()));
+        if joined || !c.may_reach(job, &run) {
+            return Err(ApiError(StatusCode::FORBIDDEN, "a job heartbeats only a run it orchestrates".into()));
+        }
+        hb.job_id = Some(job.clone());
+    }
+    c.heartbeat(&run, hb);
+    Ok(StatusCode::NO_CONTENT)
 }
 
 async fn cancel(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<mito_proto::Job> {
