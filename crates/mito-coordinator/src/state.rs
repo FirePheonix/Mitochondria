@@ -262,7 +262,13 @@ impl Coordinator {
             None => Db::open_in_memory()?,
         };
         let admin_token = match (&config.admin_token, db.kv_get("admin_token")?) {
-            (Some(t), _) => t.clone(),
+            // Stored too, so a standby's copy of this database accepts it.
+            (Some(t), stored) => {
+                if stored.as_deref() != Some(t.as_str()) {
+                    db.kv_set("admin_token", t)?;
+                }
+                t.clone()
+            }
             (None, Some(t)) => t,
             (None, None) => {
                 let t = random_token();
