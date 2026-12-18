@@ -244,4 +244,21 @@ mod tests {
         assert_eq!(c.runs().len(), 1);
     }
 
+    #[test]
+    fn a_job_reaches_its_own_run_the_run_it_orchestrates_and_no_other() {
+        let c = coord();
+        let a = agent_in(&c, "r1", None);
+        let other = agent_in(&c, "r2", None);
+        assert!(c.may_reach(&a.id, "r1"));
+        assert!(!c.may_reach(&a.id, "r2"));
+        // a starts a run of its own and heartbeats it: it is that run's orchestrator.
+        assert!(c.may_reach(&a.id, "fresh"));
+        c.heartbeat("fresh", RunHeartbeat { job_id: Some(a.id.clone()), ..Default::default() });
+        assert!(c.may_reach(&a.id, "fresh"));
+        assert!(!c.may_reach(&other.id, "fresh"));
+        // Its children in another run let it in there too.
+        agent_in(&c, "r3", Some(&a.id));
+        assert!(c.may_reach(&a.id, "r3"));
+    }
+
 }
