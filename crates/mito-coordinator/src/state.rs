@@ -716,7 +716,14 @@ impl Coordinator {
 
     pub fn summary(&self) -> ClusterSummary {
         let inner = self.lock();
-        let mut s = ClusterSummary { coordinator_version: env!("CARGO_PKG_VERSION").into(), ..Default::default() };
+        let (standby, _) = self.standby_setting();
+        let mut s = ClusterSummary {
+            coordinator_version: env!("CARGO_PKG_VERSION").into(),
+            fallbacks: self.fallbacks(),
+            standby,
+            serving_as_standby: self.config.serving_as_standby,
+            ..Default::default()
+        };
         for d in inner.devices.values() {
             s.devices_total += 1;
             if d.conn.is_some() {
