@@ -3,8 +3,9 @@ import { useState } from "react";
 import { RefreshControl, SectionList, Text, View } from "react-native";
 import { useStore } from "../../store";
 import { ago, dur, gb, useTheme } from "../../theme";
+import { agentOf } from "../../terminals";
 import { ACTIVE, type Job } from "../../types";
-import { Badge, Dot, useNow, GroupHeader, Row, jobBadge, jobColor, jobTitle, s } from "../../ui";
+import { AgentMark, Badge, Dot, useNow, GroupHeader, Row, jobBadge, jobColor, jobTitle, s } from "../../ui";
 
 function group(j: Job) {
   if (ACTIVE.includes(j.state)) return "running";
@@ -65,6 +66,7 @@ export default function Jobs() {
         return (
           <Row onPress={() => router.push({ pathname: "/job/[id]", params: { id: j.id } })}>
             <View style={s.line}>
+              <AgentMark agent={agentOf(j)} size={22} />
               <Dot color={jobColor(j, t)} />
               <Text style={[s.name, { color: t.text }]} numberOfLines={1}>{jobTitle(j)}</Text>
               <Badge label={jobBadge(j)} />

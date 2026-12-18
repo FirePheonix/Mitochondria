@@ -44,7 +44,34 @@ export function Badge({ label }: { label: string }) {
   const t = useTheme();
   return (
     <View style={[s.badge, { borderColor: t.border2 }]}>
-      <Text style={[s.badgeText, { color: t.muted }]}>{label.toUpperCase()}</Text>
+      <Text style={[s.badgeText, { color: t.muted }]}>{label}</Text>
+    </View>
+  );
+}
+
+/** Brand colours belong to agent marks only. */
+const AGENT_COLORS: Record<string, { bg: string; letter: string }> = {
+  claude: { bg: "#D97757", letter: "C" },
+  codex: { bg: "#10A37F", letter: "X" },
+  gemini: { bg: "#4796E3", letter: "G" },
+  opencode: { bg: "#6b6b66", letter: "O" },
+  aider: { bg: "#22a55a", letter: "A" },
+};
+
+/** A small monogram chip in the agent's brand colour; a plain terminal mark when there is no agent. */
+export function AgentMark({ agent, size = 28 }: { agent?: string | null; size?: number }) {
+  const t = useTheme();
+  const c = agent ? AGENT_COLORS[agent] : undefined;
+  if (!c) {
+    return (
+      <View style={{ width: size, height: size, borderRadius: size * 0.26, backgroundColor: t.btnBg, borderWidth: StyleSheet.hairlineWidth, borderColor: t.border2, alignItems: "center", justifyContent: "center" }}>
+        <Text style={{ color: t.text2, fontSize: size * 0.42, fontWeight: "700", fontFamily: "monospace" }}>{">_"}</Text>
+      </View>
+    );
+  }
+  return (
+    <View style={{ width: size, height: size, borderRadius: size * 0.26, backgroundColor: c.bg, alignItems: "center", justifyContent: "center" }}>
+      <Text style={{ color: "#ffffff", fontSize: size * 0.46, fontWeight: "700" }}>{c.letter}</Text>
     </View>
   );
 }
@@ -141,7 +168,7 @@ export function jobColor(j: Job, t: ReturnType<typeof useTheme>) {
   switch (j.state) {
     case "running":
     case "assigned":
-      return t.accent;
+      return t.green;
     case "orphaned":
       return t.amber;
     case "queued":
@@ -168,16 +195,16 @@ export function jobBadge(j: Job) {
 
 export const s = StyleSheet.create({
   ghead: { flexDirection: "row", alignItems: "center", gap: 8, height: 36, paddingHorizontal: 16, borderBottomWidth: StyleSheet.hairlineWidth },
-  gtitle: { fontWeight: "600", fontSize: 13 },
+  gtitle: { fontWeight: "500", fontSize: 13 },
   gcount: { fontSize: 13, fontVariant: ["tabular-nums"] },
-  row: { minHeight: 56, paddingHorizontal: 16, paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth, gap: 4 },
+  row: { minHeight: 60, paddingHorizontal: 16, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, gap: 4 },
   name: { fontSize: 15, fontWeight: "500", flexShrink: 1 },
   small: { fontSize: 12, fontVariant: ["tabular-nums"] },
   badge: { borderWidth: 1, borderRadius: 4, paddingHorizontal: 5, height: 18, justifyContent: "center" },
-  badgeText: { fontSize: 10, fontWeight: "600", letterSpacing: 0.3 },
+  badgeText: { fontSize: 11, fontWeight: "500" },
   bar: { height: 6, borderRadius: 3, overflow: "hidden", flexDirection: "row" },
-  btn: { flex: 1, height: 42, borderRadius: 10, alignItems: "center", justifyContent: "center" },
-  btnText: { fontWeight: "600", fontSize: 15 },
+  btn: { flex: 1, height: 44, borderRadius: 10, alignItems: "center", justifyContent: "center" },
+  btnText: { fontWeight: "500", fontSize: 15 },
   kv: { flexDirection: "row", paddingVertical: 10, borderBottomWidth: StyleSheet.hairlineWidth },
   kvKey: { width: 110, fontSize: 13 },
   kvVal: { flex: 1, fontSize: 13 },

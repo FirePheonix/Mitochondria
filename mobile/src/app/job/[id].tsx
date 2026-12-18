@@ -1,11 +1,14 @@
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, ScrollView, Text, View, type ScrollViewInstance } from "react-native";
+import { Alert, Pressable, ScrollView, Text, View, type ScrollViewInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStore } from "../../store";
 import { dur, gb, mono, useTheme } from "../../theme";
 import { ACTIVE, type LogChunk } from "../../types";
-import { Badge, Button, Dot, KV, jobBadge, jobColor, jobTitle, s } from "../../ui";
+import { AgentMark, Badge, Button, Dot, KV, jobBadge, jobColor, jobTitle, s } from "../../ui";
+import { TerminalInput } from "../../terminalInput";
+import { TerminalView, useThreadLog } from "../../transcript";
+import { agentOf, stateLabel, terminalTitle, waitingWhy } from "../../terminals";
 
 const MAX_CHUNKS = 5000;
 const FLUSH_MS = 100;
@@ -33,9 +36,11 @@ export default function JobDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const t = useTheme();
   const insets = useSafeAreaInsets();
-  const { jobs, api, onLog, deviceName, upsertJob } = useStore();
+  const { jobs, api, onLog, deviceName, upsertJob, devices } = useStore();
   const job = jobs.find((j) => j.id === id);
   const [logs, setLogs] = useState<{ id?: string; list: LogChunk[] }>({ list: [] });
+  const isPty = !!job?.spec.pty;
+  const { log: termLog } = useThreadLog(id, isPty);
   const chunks = logs.id === id ? logs.list : [];
   const scroller = useRef<ScrollViewInstance>(null);
 
@@ -79,6 +84,8 @@ export default function JobDetail() {
     ? dur(Date.now() - (job.started_ms ?? job.created_ms))
     : job.finished_ms ? dur(job.finished_ms - (job.started_ms ?? job.created_ms)) : "–";
   const ws = job.spec.workspace;
+  const devId = job.device_id ?? job.spec.placement?.device;
+  const dv = devices.find((d) => d.info.device_id === devId);
 
   const cancel = async () => {
     try { upsertJob(await api!.cancel(job.id)); } catch (e) { Alert.alert("Could not cancel", String(e)); }
@@ -90,6 +97,55 @@ export default function JobDetail() {
       router.replace({ pathname: "/job/[id]", params: { id: j.id } });
     } catch (e) { Alert.alert("Could not submit", String(e)); }
   };
+
+  if (isPty) {
+    const stop = async () => {
+      try { upsertJob(await api!.cancel(job.id)); } catch (e) { Alert.alert("Could not stop", String(e)); }
+    };
+    const again = async () => {
+      try {
+        const j = await api!.submit(job.spec);
+        upsertJob(j);
+        router.replace({ pathname: "/job/[id]", params: { id: j.id } });
+      } catch (e) { Alert.alert("Could not start", String(e)); }
+    };
+    return (
+      <View style={{ flex: 1, backgroundColor: t.bg }}>
+        <Stack.Screen options={{ title: terminalTitle(job) }} />
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1, borderColor: t.border, backgroundColor: t.panel }}>
+          <AgentMark agent={agentOf(job)} size={26} />
+          <View style={{ flex: 1 }}>
+            <Text numberOfLines={1} style={{ color: t.text, fontWeight: "500" }}>{terminalTitle(job)} on {deviceName(devId)}</Text>
+            <View style={s.line}>
+              <Dot color={jobColor(job, t)} />
+              <Text style={[s.small, { color: t.muted }]} numberOfLines={1}>{stateLabel(job.state)}{ws?.type === "path" ? ` · ${ws.path}` : ""}</Text>
+            </View>
+          </View>
+          {running ? (
+            <Pressable onPress={stop} hitSlop={8}><Text style={{ color: t.red, fontWeight: "500" }}>Stop</Text></Pressable>
+          ) : job.state !== "queued" ? (
+            <Pressable onPress={again} hitSlop={8}><Text style={{ color: t.text, fontWeight: "500" }}>Start again</Text></Pressable>
+          ) : null}
+        </View>
+        {job.state === "queued" ? (
+          <View style={{ flex: 1, backgroundColor: t.term, padding: 20, gap: 8, justifyContent: "center" }}>
+            <Text style={{ color: t.amber, fontFamily: mono, fontSize: 13 }}>Waiting to start on {dv?.info.name ?? "a device"}</Text>
+            <Text style={{ color: t.muted, fontFamily: mono, fontSize: 13 }}>{waitingWhy(job, dv)}</Text>
+            <Text style={{ color: t.faint, fontSize: 12, marginTop: 8 }}>It starts by itself once there is room.</Text>
+            <View style={{ flexDirection: "row", marginTop: 12 }}><Button title="Cancel" kind="danger" onPress={stop} /></View>
+          </View>
+        ) : (
+          <>
+            {job.error ? <Text style={{ color: t.red, padding: 12 }}>{job.error}</Text> : null}
+            <TerminalView log={termLog} />
+            <View style={{ paddingBottom: insets.bottom, backgroundColor: t.panel }}>
+              {api ? <TerminalInput api={api} jobId={job.id} disabled={job.state !== "running"} /> : null}
+            </View>
+          </>
+        )}
+      </View>
+    );
+  }
 
   return (
     <View style={{ flex: 1, backgroundColor: t.panel }}>

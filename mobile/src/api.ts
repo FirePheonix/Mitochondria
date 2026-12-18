@@ -122,6 +122,17 @@ export class Api {
     this.req<{ ok: boolean }>(`/api/jobs/${id}/input`, { method: "POST", body: JSON.stringify({ data }) });
   resize = (id: string, cols: number, rows: number) =>
     this.req<{ ok: boolean }>(`/api/jobs/${id}/resize`, { method: "POST", body: JSON.stringify({ cols, rows }) });
+  /** Open a terminal job: a shell script run in a pty, the same body the desktop sends. */
+  openTerminal = (o: { name: string; script: string; device?: string; path?: string; mem_mb: number; cols: number; rows: number }) =>
+    this.submit({
+      name: o.name,
+      kind: { type: "shell", script: o.script },
+      resources: { mem_mb: o.mem_mb, cpu: 1 },
+      limits: {},
+      placement: o.device ? { device: o.device } : {},
+      workspace: o.path ? { type: "path", path: o.path } : { type: "isolated" },
+      pty: { cols: o.cols, rows: o.rows },
+    });
   pairCode = () => this.req<{ code: string; expires_ms: number }>("/api/pair/code", { method: "POST", body: "{}" });
 
   /** Live events; reconnects until `close()` is called. */

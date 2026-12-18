@@ -21,6 +21,7 @@ function Navigator() {
       <Stack.Screen name="job/[id]" options={{ title: "Job" }} />
       <Stack.Screen name="thread/[id]" options={{ title: "Thread" }} />
       <Stack.Screen name="device/[id]" options={{ title: "Device" }} />
+      <Stack.Screen name="terminal/new" options={{ title: "New terminal", presentation: "modal" }} />
       <Stack.Screen name="new" options={{ title: "New job", presentation: "modal" }} />
     </Stack>
   );
