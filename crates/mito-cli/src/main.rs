@@ -485,6 +485,10 @@ fn apply(spec: &mut JobSpec, p: &Place) -> Result<()> {
         spec.resources.cpu = cpu;
     }
     spec.limits.timeout_secs = p.timeout;
+    // From inside an agent running under mito, new jobs join its run as its children.
+    if mcp::caller_job().is_some() || mcp::inherited_group().is_some() {
+        mcp::stamp(spec);
+    }
     spec.limits.max_mem_mb = p.max_mem;
     if let Some(url) = &p.repo {
         spec.workspace = WorkspaceSpec::Git { url: url.clone(), rev: None };
