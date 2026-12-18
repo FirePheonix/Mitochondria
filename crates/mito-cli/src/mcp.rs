@@ -58,7 +58,7 @@ pub async fn serve(client: Client) -> Result<()> {
         // entry before it is inserted.
         let mut map = running.lock().unwrap();
         let task = tasks.spawn(async move {
-            let reply = handle(&client, &line).await;
+            let reply = Box::pin(handle(&client, &line)).await;
             if let Some(k) = &key2 {
                 running2.lock().unwrap().remove(k);
             }
@@ -114,7 +114,7 @@ pub async fn handle(client: &Client, line: &str) -> Option<Value> {
         "tools/call" => {
             let name = params.get("name").and_then(|n| n.as_str()).unwrap_or("");
             let args = params.get("arguments").cloned().unwrap_or(json!({}));
-            Ok(match call(client, name, &args).await {
+            Ok(match Box::pin(call(client, name, &args)).await {
                 Ok(v) => json!({ "content": [{ "type": "text", "text": serde_json::to_string_pretty(&v).unwrap_or_default() }] }),
                 Err(e) => json!({ "content": [{ "type": "text", "text": format!("error: {e:#}") }], "isError": true }),
             })

@@ -293,7 +293,8 @@ enum Cmd {
 #[tokio::main]
 async fn main() {
     let cli = Cli::parse();
-    match run(cli).await {
+    // Boxed: the command futures are large, and the main thread's stack is small on Windows.
+    match Box::pin(run(cli)).await {
         Ok(code) => std::process::exit(code),
         Err(e) => {
             eprintln!("mito: {e:#}");
@@ -350,7 +351,7 @@ async fn run(cli: Cli) -> Result<i32> {
         }
         cmd => {
             let c = Client::new(&Profile::load()?);
-            dispatch(&c, cmd).await
+            Box::pin(dispatch(&c, cmd)).await
         }
     }
 }
