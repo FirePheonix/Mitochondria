@@ -105,6 +105,22 @@ pub struct Runtime {
     inner: Mutex<Inner>,
     /// Serialises host/join/leave/shutdown so a slow stop never holds `inner`.
     lifecycle: Mutex<()>,
+    /// The coordinator address that last answered `api`, when it isn't the
+    /// saved one (the standby, while the main machine is away).
+    api_base: std::sync::Mutex<Option<String>>,
+}
+
+/// Where to send the app's API calls, in order: the address that answered
+/// last, then the saved one, then the standby's (as `host:port`, saved by the
+/// worker), so the app follows a takeover and comes back after it.
+fn api_bases(last: Option<String>, url: &str, fallbacks: &[String]) -> Vec<String> {
+    let mut v: Vec<String> = last.into_iter().collect();
+    for b in std::iter::once(url.to_string()).chain(fallbacks.iter().map(|a| format!("http://{a}"))) {
+        if !v.contains(&b) {
+            v.push(b);
+        }
+    }
+    v
 }
 
 impl Runtime {
@@ -262,15 +278,35 @@ impl Runtime {
             }
         };
         let m = validate_api_call(method, path)?;
-        let mut req = self.http.request(m, format!("{url}{path}")).bearer_auth(token);
-        if let Some(b) = body {
-            req = req.json(&b);
+        let last = self.api_base.lock().ok().and_then(|g| g.clone());
+        let bases = api_bases(last, &url, &mito_worker::load_fallbacks(&self.dir.join("worker")));
+        let mut resp = None;
+        let mut err = None;
+        for base in &bases {
+            let mut req = self.http.request(m.clone(), format!("{base}{path}")).bearer_auth(&token);
+            if let Some(b) = &body {
+                req = req.json(b);
+            }
+            // Cleaning waits for the device (the coordinator allows it 30 s).
+            if path.ends_with("/clean") {
+                req = req.timeout(Duration::from_secs(40));
+            }
+            match req.send().await {
+                Ok(r) => {
+                    if let Ok(mut g) = self.api_base.lock() {
+                        *g = (*base != url).then(|| base.clone());
+                    }
+                    resp = Some(r);
+                    break;
+                }
+                // Only an address that can't be reached is worth trying past.
+                Err(e) if e.is_connect() => err = Some(e),
+                Err(e) => return Err(e).with_context(|| format!("could not reach {base}")),
+            }
         }
-        // Cleaning waits for the device (the coordinator allows it 30 s).
-        if path.ends_with("/clean") {
-            req = req.timeout(Duration::from_secs(40));
-        }
-        let resp = req.send().await.with_context(|| format!("could not reach {url}"))?;
+        let Some(resp) = resp else {
+            return Err(err.map(anyhow::Error::from).unwrap_or_else(|| anyhow::anyhow!("no address to try"))).with_context(|| format!("could not reach {url}"));
+        };
         let status = resp.status();
         let text = resp.text().await.unwrap_or_default();
         let value: Value = if text.is_empty() { Value::Null } else { serde_json::from_str(&text).unwrap_or(Value::String(text)) };
