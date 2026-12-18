@@ -3,6 +3,7 @@
   "version": "0.1.4",
   "private": true,
   "description": "Weft desktop shell (Electron) over the weftd daemon",
+  "homepage": "https://github.com/FirePheonix/agent-distib-compute",
   "main": "out/main.js",
   "author": "Weft",
   "scripts": {
