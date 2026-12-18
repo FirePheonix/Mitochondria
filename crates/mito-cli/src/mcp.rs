@@ -276,6 +276,14 @@ fn tools() -> Value {
             "name": "mito_peers",
             "description": "The agents in this run: the orchestrator and every job, with its agent, device, state and task. Ids here are what mito_send takes.",
             "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "mito_send",
+            "description": "Send a message to another agent in this run, on any device: a job id from mito_peers, \"parent\" (whoever started you), \"orchestrator\", or \"run\" for everyone. They read it with mito_inbox.",
+            "inputSchema": { "type": "object", "required": ["to", "text"], "properties": {
+                "to": { "type": "string" },
+                "text": { "type": "string" }
+            } }
         }
     ])
 }
@@ -604,6 +612,12 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
             Ok(json!({ "job_id": job.id, "state": job.state, "restarted_from": id }))
         }
         "mito_peers" => client.get(&format!("/api/runs/{}/peers", crate::client::enc(&session_group()))).await,
+        "mito_send" => {
+            let to = s(args, "to").ok_or_else(|| anyhow::anyhow!("to is required"))?;
+            let text = s(args, "text").ok_or_else(|| anyhow::anyhow!("text is required"))?;
+            let m: mito_proto::Message = client.post(&format!("/api/runs/{}/messages", crate::client::enc(&session_group())), &json!({ "to": to, "text": text })).await?;
+            Ok(json!({ "sent": m.id, "to": m.to }))
+        }
         "mito_pause" | "mito_resume" => {
             let id = s(args, "job_id").ok_or_else(|| anyhow::anyhow!("job_id is required"))?;
             let job = client.set_paused(&id, name == "mito_pause").await?;
