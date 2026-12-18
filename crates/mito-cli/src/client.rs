@@ -13,6 +13,10 @@ use mito_proto::{ClusterSummary, DeviceView, Event, Job, JobSpec, LogChunk};
 pub struct Profile {
     pub url: String,
     pub token: String,
+    /// Where else the coordinator can be reached (its standby), as
+    /// `/api/cluster` last said: tried when `url` doesn't answer.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub fallbacks: Vec<String>,
 }
 
 /// What a cell's private file (`mito … --cell <file>`) holds: the job's own
@@ -450,7 +454,7 @@ mod tests {
         .unwrap_or_else(|_| panic!("job was never placed: {:?}", c.job(&job.id).map(|j| j.pending_reason)));
         std::mem::forget(rx); // keep the channel open, like a live connection
         c.worker_message("fake", conn, WorkerMsg::JobStarted { job_id: job.id.clone(), pid: None });
-        let client = Client::new(&Profile { url, token: TOKEN.into() });
+        let client = Client::new(&Profile { url, token: TOKEN.into(), ..Default::default() });
         (c, client, job.id, conn)
     }
 

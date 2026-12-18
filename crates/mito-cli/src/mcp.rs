@@ -833,7 +833,7 @@ mod tests {
     #[tokio::test]
     async fn sessions_and_continue_tools_talk_to_the_coordinator() {
         let (c, url) = mito_coordinator::spawn_local(mito_coordinator::Config { admin_token: Some("tok".into()), ..Default::default() }).await.unwrap();
-        let client = Client::new(&crate::client::Profile { url, token: "tok".into() });
+        let client = Client::new(&crate::client::Profile { url, token: "tok".into(), ..Default::default() });
         let job = c.submit(JobSpec::new(mito_proto::JobKind::Agent { agent: "claude".into(), prompt: "tidy up".into(), args: vec![] })).unwrap();
 
         let list = call(&client, "mito_sessions", &json!({})).await.unwrap();
@@ -850,7 +850,7 @@ mod tests {
 
     #[tokio::test]
     async fn lists_tools_and_ignores_notifications() {
-        let client = Client::new(&crate::client::Profile { url: "http://127.0.0.1:1".into(), token: "t".into() });
+        let client = Client::new(&crate::client::Profile { url: "http://127.0.0.1:1".into(), token: "t".into(), ..Default::default() });
         assert!(handle(&client, r#"{"jsonrpc":"2.0","method":"notifications/initialized"}"#).await.is_none());
         let r = handle(&client, r#"{"jsonrpc":"2.0","id":1,"method":"tools/list"}"#).await.unwrap();
         let names: Vec<&str> = r["result"]["tools"].as_array().unwrap().iter().map(|t| t["name"].as_str().unwrap()).collect();

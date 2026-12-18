@@ -318,7 +318,7 @@ async fn run(cli: Cli) -> Result<i32> {
             Ok(0)
         }
         Cmd::Login { url, token } => {
-            let p = Profile { url: normalize_url(&url), token };
+            let p = Profile { url: normalize_url(&url), token, fallbacks: vec![] };
             let c = Client::new(&p);
             let s = c.summary().await?;
             p.save()?;
@@ -345,7 +345,7 @@ async fn run(cli: Cli) -> Result<i32> {
                     paired.role.as_str()
                 );
             }
-            Profile { url: base.clone(), token }.save()?;
+            Profile { url: base.clone(), token, fallbacks: vec![] }.save()?;
             println!("Paired with {base}.");
             Ok(0)
         }
