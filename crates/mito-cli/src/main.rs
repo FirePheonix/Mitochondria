@@ -2,6 +2,7 @@ mod agent_out;
 mod attach;
 mod changes_cmd;
 mod client;
+mod install;
 mod mcp;
 mod monitor_cmd;
 mod schedule;
@@ -24,6 +25,20 @@ struct Cli {
     cell: Option<std::path::PathBuf>,
     #[command(subcommand)]
     cmd: Cmd,
+}
+
+#[derive(clap::Subcommand)]
+enum McpCmd {
+    /// Add the mito MCP server to your coding agents (Claude Code, Codex,
+    /// Gemini CLI, OpenCode), so they can use your devices themselves.
+    Install {
+        /// claude, codex, gemini, opencode, or all of them that are installed.
+        #[arg(long, default_value = "all")]
+        agent: String,
+        /// Show what would change, and change nothing.
+        #[arg(long)]
+        dry_run: bool,
+    },
 }
 
 #[derive(clap::Args, Clone, Default)]
@@ -230,8 +245,11 @@ enum Cmd {
         #[command(subcommand)]
         cmd: schedule::SchedCmd,
     },
-    /// Serve the Model Context Protocol on stdio for agents.
-    Mcp,
+    /// Serve the Model Context Protocol on stdio for agents, or `install` it into them.
+    Mcp {
+        #[command(subcommand)]
+        action: Option<McpCmd>,
+    },
     /// Runs: each orchestrator session and the jobs it started.
     Runs {
         #[arg(long)]
@@ -289,6 +307,15 @@ async fn run(cli: Cli) -> Result<i32> {
         client::set_cell(path)?;
     }
     match cli.cmd {
+        Cmd::Mcp { action: Some(McpCmd::Install { agent, dry_run }) } => {
+            for line in install::install(&agent, dry_run)? {
+                println!("{line}");
+            }
+            if !dry_run {
+                println!("Restart your agents to load it. They also need this computer logged in: `mito pair` or `mito login`.");
+            }
+            Ok(0)
+        }
         Cmd::Login { url, token } => {
             let p = Profile { url: normalize_url(&url), token };
             let c = Client::new(&p);
@@ -499,10 +526,11 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
             Ok(0)
         }
         Cmd::Schedule { cmd } => schedule::dispatch(c, cmd).await,
-        Cmd::Mcp => {
+        Cmd::Mcp { action: None } => {
             mcp::serve(c.clone()).await?;
             Ok(0)
         }
+        Cmd::Mcp { action: Some(McpCmd::Install { .. }) } => unreachable!(),
         Cmd::Runs { json } => {
             let runs: Vec<mito_proto::RunView> = c.get("/api/runs").await?;
             if json {
