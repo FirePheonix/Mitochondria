@@ -320,21 +320,46 @@ fn spawn_spec(args: &Value) -> Result<JobSpec> {
     Ok(spec)
 }
 
-/// One value per `mito mcp` process: the orchestrator session its jobs belong to.
-pub fn session_group() -> &'static str {
-    static GROUP: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+fn group_lock() -> &'static std::sync::RwLock<String> {
+    static GROUP: std::sync::OnceLock<std::sync::RwLock<String>> = std::sync::OnceLock::new();
     GROUP.get_or_init(|| {
-        let host = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "host".into());
-        let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
-        format!("mcp-{host}-{:04x}", (nanos ^ std::process::id().rotate_left(7)) as u16)
+        // A cell without a run starts one named after itself, so its MCP
+        // server and its `mito` commands share it.
+        std::sync::RwLock::new(inherited_group().or_else(|| caller_job().map(|j| format!("run-{j}"))).unwrap_or_else(|| {
+            let host = std::env::var("COMPUTERNAME").or_else(|_| std::env::var("HOSTNAME")).unwrap_or_else(|_| "host".into());
+            let nanos = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.subsec_nanos()).unwrap_or(0);
+            format!("mcp-{host}-{:04x}", (nanos ^ std::process::id().rotate_left(7)) as u16)
+        }))
     })
+}
+
+/// The run a cell joined: its `--cell` file's, or `MITO_GROUP`.
+pub fn inherited_group() -> Option<String> {
+    crate::client::cell()
+        .and_then(|c| c.group.clone())
+        .or_else(|| std::env::var("MITO_GROUP").ok())
+        .filter(|g| !g.is_empty())
+}
+
+/// The run this `mito mcp` process belongs to: the orchestrator session its
+/// jobs are grouped under (`JobSpec::group`).
+pub fn session_group() -> String {
+    group_lock().read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// The job this process runs in, when an agent running under mito calls.
+pub fn caller_job() -> Option<String> {
+    crate::client::cell()
+        .and_then(|c| c.job_id.clone())
+        .or_else(|| std::env::var("MITO_JOB_ID").ok())
+        .filter(|v| !v.is_empty())
 }
 
 /// Mark a job as belonging to this session, and as the child of the job whose
 /// agent is calling (`MITO_JOB_ID`, set for jobs running under Mitochondria).
 pub fn stamp(spec: &mut JobSpec) {
-    spec.group = Some(session_group().to_string());
-    spec.parent = std::env::var("MITO_JOB_ID").ok().filter(|v| !v.is_empty());
+    spec.group = Some(session_group());
+    spec.parent = caller_job();
 }
 
 /// Wait for a job this call just submitted and report it.
@@ -597,7 +622,7 @@ mod tests {
         unsafe { std::env::remove_var("MITO_JOB_ID") };
         let args = json!({ "agent": "claude", "prompt": "hi" });
         let spec = spawn_spec(&args).unwrap();
-        assert_eq!(spec.group.as_deref(), Some(session_group()));
+        assert_eq!(spec.group, Some(session_group()));
         assert!(session_group().starts_with("mcp-"));
         assert_eq!(spec.parent, None);
         unsafe { std::env::set_var("MITO_JOB_ID", "abc") };
