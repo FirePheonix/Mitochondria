@@ -539,43 +539,121 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
   .dl-main {
     @apply inline-flex items-center gap-2.5 pr-5 pl-6 text-[16.5px] font-medium whitespace-nowrap transition;
   }
-  .dl-more {
-    @apply grid w-[52px] place-items-center transition;
-    border-left: 1px solid color-mix(in srgb, var(--primary-fg) 18%, transparent);
+  .dl-main:hover {
+    background: color-mix(in srgb, var(--primary-fg) 10%, var(--primary-bg));
   }
-  .dl-main:hover,
-  .dl-more:hover {
-    background: color-mix(in srgb, var(--primary-fg) 10%, transparent);
+  a.dl-main {
+    padding-right: 1.6rem;
   }
 
-  /* Buy me a coffee, in its own yellow */
-  .coffee-btn {
-    @apply inline-flex h-[54px] items-center justify-center gap-2.5 rounded-full px-7 text-[16.5px] font-medium whitespace-nowrap transition;
-    color: #2a1c00;
-    background: #ffdd00;
+  /* The hero's row of downloads: the visitor's system, two others, and "+n" */
+  .dl-row {
+    @apply flex flex-wrap items-center justify-center gap-3;
   }
-  .coffee-btn:hover {
-    background: #f5d000;
-  }
-  .dl-menu {
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: calc(100% + 8px);
-    z-index: 20;
-    min-width: 260px;
-    padding: 6px;
-    border-radius: 18px;
-    text-align: left;
+  .os-pill {
+    @apply inline-flex h-[54px] items-center gap-2.5 rounded-full px-5 text-[15.5px] font-medium whitespace-nowrap;
+    color: var(--hi);
     background: var(--panel);
-    box-shadow: var(--win-shadow);
-    animation: rise 0.18s ease-out both;
+    border: 1px solid var(--line);
+    transition:
+      background 0.2s,
+      border-color 0.2s,
+      opacity 0.3s,
+      transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
   }
-  .dl-item {
-    @apply flex items-center gap-3 rounded-xl px-3 py-2.5 transition-colors;
-  }
-  .dl-item:hover {
+  .os-pill:hover {
     background: var(--chip);
+    border-color: color-mix(in srgb, var(--hi) 22%, var(--line));
+  }
+  .os-more {
+    @apply min-w-[54px] justify-center gap-0.5 px-4 tabular-nums;
+  }
+  .os-more-plus {
+    display: inline-block;
+    font-size: 19px;
+    line-height: 1;
+    transition: transform 0.45s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .os-more-n {
+    display: inline-block;
+    max-width: 2ch;
+    overflow: hidden;
+    transition:
+      max-width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1),
+      opacity 0.3s;
+  }
+  /* Open, the "+3" turns into a close mark */
+  .os-more[aria-expanded="true"] .os-more-plus {
+    transform: rotate(45deg) scale(1.15);
+  }
+  .os-more[aria-expanded="true"] .os-more-n {
+    max-width: 0;
+    opacity: 0;
+  }
+
+  /* The extra downloads slide open sideways (grid columns 0fr to 1fr) */
+  .dl-extra {
+    display: grid;
+    grid-template-columns: 0fr;
+    margin-left: -0.75rem; /* closed, it doesn't add a gap */
+    margin-right: 0;
+    transition:
+      grid-template-columns 0.55s cubic-bezier(0.2, 0.8, 0.2, 1),
+      margin 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+  }
+  .dl-extra > div {
+    display: flex;
+    gap: 0.75rem;
+    min-width: 0;
+    overflow: hidden;
+    padding: 2px;
+    margin: -2px;
+  }
+  .dl-extra .os-pill {
+    padding-inline: 1.1rem;
+    opacity: 0;
+    transform: translateX(-10px) scale(0.96);
+  }
+  .dl-extra[data-open="true"] {
+    grid-template-columns: 1fr;
+    margin-left: 0;
+  }
+  .dl-extra[data-open="true"] .os-pill {
+    opacity: 1;
+    transform: none;
+    transition-delay: calc(var(--i, 0) * 70ms + 140ms);
+  }
+  /* On a phone they open downwards, on a row of their own */
+  @media (max-width: 760px) {
+    .dl-extra {
+      flex-basis: 100%;
+      grid-template-columns: none;
+      grid-template-rows: 0fr;
+      margin: -0.75rem 0 0;
+      transition:
+        grid-template-rows 0.55s cubic-bezier(0.2, 0.8, 0.2, 1),
+        margin 0.55s cubic-bezier(0.2, 0.8, 0.2, 1);
+    }
+    .dl-extra > div {
+      flex-wrap: wrap;
+      justify-content: center;
+      min-height: 0;
+    }
+    .dl-extra[data-open="true"] {
+      grid-template-rows: 1fr;
+      margin-top: 0;
+    }
+    .dl-extra .os-pill {
+      transform: translateY(-8px) scale(0.96);
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .dl-extra,
+    .dl-extra .os-pill,
+    .os-more-plus,
+    .os-more-n {
+      transition: none !important;
+    }
   }
   .pill-btn {
     @apply inline-flex h-[54px] items-center justify-center rounded-full px-8 text-[16.5px] font-medium whitespace-nowrap transition;
