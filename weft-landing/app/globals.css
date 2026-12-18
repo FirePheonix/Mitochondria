@@ -391,14 +391,13 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
     }
   }
 
-  /* The cast band: always dark, like a stage with the lights down. */
+  /* The cast band, in the page's own colours. */
   .cast-band {
-    background: #111113;
-    color: #9a9aa2;
+    color: var(--mut);
     overflow: hidden;
   }
   .cast-title {
-    color: #fff;
+    color: var(--hi);
     font-weight: 600;
     font-size: clamp(2.4rem, 5.4vw, 4.4rem);
     line-height: 1.02;
@@ -422,7 +421,7 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
     scale: 1.12;
   }
   .cast-one svg {
-    filter: drop-shadow(0 10px 0 rgb(0 0 0 / 0.35));
+    filter: drop-shadow(0 8px 0 color-mix(in srgb, var(--hi) 9%, transparent));
   }
   @media (max-width: 760px) {
     .cast-one:nth-child(n + 6) {
@@ -701,19 +700,71 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
   }
 }
 
-/* Header gets its border once you scroll. */
+/* Header: flat across the top of the page; once you scroll past the hero
+   it drops down as a floating bar, and the section you're in is marked. */
 .site-header {
   position: sticky;
   top: 0;
   z-index: 50;
-  background: color-mix(in srgb, var(--bg) 78%, transparent);
-  backdrop-filter: blur(14px) saturate(1.4);
-  -webkit-backdrop-filter: blur(14px) saturate(1.4);
-  border-bottom: 1px solid transparent;
-  transition: border-color 0.2s;
+  height: 64px;
+  pointer-events: none;
 }
-.site-header.scrolled {
-  border-bottom-color: var(--line);
+.site-nav {
+  pointer-events: auto;
+  max-width: 1200px;
+  height: 64px;
+  margin: 0 auto;
+  border: 1px solid transparent;
+  border-radius: 0;
+  transition:
+    max-width 0.45s cubic-bezier(0.2, 0.8, 0.2, 1),
+    height 0.45s cubic-bezier(0.2, 0.8, 0.2, 1),
+    border-radius 0.45s cubic-bezier(0.2, 0.8, 0.2, 1),
+    background-color 0.3s,
+    border-color 0.3s,
+    box-shadow 0.3s;
+}
+.site-header.floating .site-nav {
+  max-width: 1010px;
+  height: 56px;
+  margin-top: 10px;
+  border-radius: 999px;
+  border-color: var(--line);
+  background: color-mix(in srgb, var(--bg) 80%, transparent);
+  backdrop-filter: blur(16px) saturate(1.5);
+  -webkit-backdrop-filter: blur(16px) saturate(1.5);
+  box-shadow:
+    0 1px 2px rgb(0 0 0 / 0.04),
+    0 12px 32px -16px rgb(0 0 0 / 0.28);
+  animation: nav-drop 0.55s cubic-bezier(0.2, 0.9, 0.25, 1.15);
+}
+@keyframes nav-drop {
+  from {
+    translate: 0 -90px;
+    opacity: 0;
+  }
+}
+.nav-link {
+  display: inline-block;
+  padding: 6px 12px;
+  border-radius: 999px;
+  color: var(--mut);
+  transition:
+    color 0.2s,
+    background-color 0.2s;
+}
+.nav-link:hover {
+  color: var(--hi);
+  background: color-mix(in srgb, var(--hi) 6%, transparent);
+}
+.nav-link[aria-current="true"] {
+  color: var(--hi);
+  background: var(--chip-2);
+}
+@media (prefers-reduced-motion: reduce) {
+  .site-header.floating .site-nav {
+    animation: none;
+  }
 }
 
 /* Reveal on scroll */
