@@ -245,6 +245,17 @@ enum Cmd {
         #[arg(long)]
         run: Option<String>,
     },
+    /// Read your messages in a run.
+    Inbox {
+        #[arg(long)]
+        run: Option<String>,
+        /// Wait up to this many seconds for one to arrive.
+        #[arg(long, default_value_t = 0)]
+        wait: u64,
+        /// Every message in the run, without marking anything read.
+        #[arg(long)]
+        all: bool,
+    },
     /// Run a finished job again from the start, in the same run.
     Restart {
         id: String,
@@ -501,6 +512,22 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
             let from = if mcp::caller_job().is_some() { None } else { Some("user") };
             let m: mito_proto::Message = c.post(&format!("/api/runs/{}/messages", enc(&run)), &serde_json::json!({ "to": to, "text": text, "from": from })).await?;
             eprintln!("mito: sent to {} in {run}", m.to);
+            Ok(0)
+        }
+        Cmd::Inbox { run, wait, all } => {
+            let run = pick_run(c, run).await?;
+            let msgs: Vec<mito_proto::Message> = if all {
+                c.get(&format!("/api/runs/{}/messages", enc(&run))).await?
+            } else {
+                let me = mcp::caller_job().unwrap_or_else(|| "user".into());
+                c.get(&format!("/api/runs/{}/inbox?as={}&wait={}", enc(&run), enc(&me), wait.min(120))).await?
+            };
+            if msgs.is_empty() {
+                eprintln!("mito: no new messages in {run}");
+            }
+            for m in msgs {
+                println!("{} → {}: {}", m.from, m.to, m.text);
+            }
             Ok(0)
         }
         Cmd::Restart { id, device } => {
