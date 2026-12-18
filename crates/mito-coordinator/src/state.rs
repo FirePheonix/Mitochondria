@@ -39,6 +39,9 @@ pub struct Config {
     /// After a failed pairing attempt, further attempts within this long are
     /// refused without being checked.
     pub pair_throttle_ms: i64,
+    /// This is a standby that took over from the main machine: it serves
+    /// until the main machine takes its copy back (`POST /api/stepdown`).
+    pub serving_as_standby: bool,
 }
 
 impl Default for Config {
@@ -51,6 +54,7 @@ impl Default for Config {
             log_cap_bytes: 32 << 20,
             admin_token: None,
             pair_throttle_ms: 1_000,
+            serving_as_standby: false,
         }
     }
 }
