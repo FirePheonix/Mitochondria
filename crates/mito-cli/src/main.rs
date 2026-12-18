@@ -612,7 +612,11 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
             if s.serving_as_standby {
                 println!("This is the standby, serving while the main machine is away.");
             }
-            match (&s.standby, s.fallbacks.first()) {
+            let name = match &s.standby {
+                Some(id) => Some(device_name(c, id).await),
+                None => None,
+            };
+            match (&name, s.fallbacks.first()) {
                 (None, _) => println!("No standby. Choose a device with the desktop app: mito standby <device>"),
                 (Some(d), Some(addr)) => println!("Standby: {d}, keeping a copy; takes over at {addr} if this machine goes away."),
                 (Some(d), None) => println!("Standby: {d}. It hasn't pulled a copy yet (it needs the desktop app running)."),
@@ -627,6 +631,11 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
         Cmd::Monitor(m) => monitor_cmd::run(c, m).await,
         Cmd::Login { .. } | Cmd::Pair { .. } => unreachable!(),
     }
+}
+
+/// A device's name for people, falling back to its id.
+async fn device_name(c: &Client, id: &str) -> String {
+    c.devices().await.ok().and_then(|ds| ds.into_iter().find(|d| d.info.device_id == id)).map(|d| d.info.name).unwrap_or_else(|| id.to_string())
 }
 
 /// The run a command is about: the one given, this cell's, or the most recent.
