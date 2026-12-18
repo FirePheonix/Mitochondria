@@ -74,6 +74,8 @@ jobs:
           if-no-files-found: error
 
   desktop:
+    # The Electron app, with weftd (the background service) and the weft CLI
+    # bundled next to it. Closing the window leaves weftd sharing.
     name: desktop app (${{ matrix.name }})
     runs-on: ${{ matrix.os }}
     strategy:
@@ -83,6 +85,10 @@ jobs:
           - { name: windows, os: windows-latest }
           - { name: macos,   os: macos-latest }
           - { name: linux,   os: ubuntu-22.04 }
+    env:
+      # Installers are not code-signed yet; don't let electron-builder look
+      # for a signing identity on the runner.
+      CSC_IDENTITY_AUTO_DISCOVERY: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable (branch head)
@@ -90,28 +96,23 @@ jobs:
           toolchain: stable
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
-          workspaces: desktop/src-tauri
+          key: desktop
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
-      - name: WebView and tray libraries
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev patchelf
+      - name: Build weftd and the CLI
+        run: cargo build --release -p weft-daemon -p weft
       - name: Build the UI
         working-directory: desktop/ui
         run: npm ci && npm run build
       - name: Build installers
-        working-directory: desktop/src-tauri
-        run: npx --yes @tauri-apps/cli@2.13.1 build
+        working-directory: desktop/electron
+        run: npm ci && npm run build && npx electron-builder --publish never
       - name: Collect
         shell: bash
         run: |
           mkdir -p out
-          # Only Weft's own installers: the bundle folder also holds build tools
-          # such as linuxdeploy-x86_64.AppImage.
-          find desktop/src-tauri/target/release/bundle -type f -name 'Weft*' \( -name '*.msi' -o -name '*-setup.exe' -o -name '*.dmg' -o -name '*.AppImage' -o -name '*.deb' \) -exec cp {} out/ \;
+          find desktop/electron/dist -maxdepth 1 -type f \( -name 'Weft-*.exe' -o -name 'Weft-*.dmg' -o -name 'Weft-*.AppImage' -o -name 'Weft-*.deb' \) -exec cp {} out/ \;
           ls -l out
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

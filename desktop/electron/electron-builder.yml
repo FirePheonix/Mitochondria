@@ -17,6 +17,8 @@ extraResources:
     filter: [weftd, weftd.exe, weft, weft.exe]
   - from: ../src-tauri/icons/32x32.png
     to: icon.png
+# Stable names for the release page and the website's download links.
+artifactName: Weft-${version}-${os}-${arch}.${ext}
 win:
   icon: ../src-tauri/icons/icon.ico
   target: [nsis]
@@ -26,9 +28,11 @@ nsis:
   allowToChangeInstallationDirectory: true
 mac:
   icon: ../src-tauri/icons/icon.icns
+  identity: null
   category: public.app-category.developer-tools
   target: [dmg]
 linux:
   icon: ../src-tauri/icons
   category: Development
+  maintainer: Weft contributors
   target: [AppImage, deb]
