@@ -1,4 +1,4 @@
-import { FleetSection } from "@/components/iso-fleet";
+import { FleetSection, IsoBand } from "@/components/iso/sections";
 import { AgentsSection } from "@/components/agents-section";
 import {
   DownloadSection,
@@ -25,6 +25,7 @@ export default function Home() {
         <Hero />
         <AgentsSection />
         <FleetSection />
+        <IsoBand />
         <How />
         <Product />
         <Terminals />
