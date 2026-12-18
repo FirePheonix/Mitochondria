@@ -34,6 +34,33 @@ pub fn default_reserve_mb(platform: Platform, total_mb: u64) -> u64 {
     }
 }
 
+/// What an npm `.cmd` shim runs: `node <script>` or a bundled `.exe`, so it
+/// can be started directly. Batch files can't take arguments with line
+/// breaks (an agent's prompt usually has some), and Windows refuses to try.
+pub fn npm_shim(shim: &Path) -> Option<(PathBuf, Vec<std::ffi::OsString>)> {
+    let ext = shim.extension()?.to_str()?.to_ascii_lowercase();
+    if ext != "cmd" && ext != "bat" {
+        return None;
+    }
+    let text = std::fs::read_to_string(shim).ok().filter(|t| t.len() < 16_384)?;
+    let dir = shim.parent()?;
+    // The last quoted "%dp0%\…" path is what the shim hands its arguments to.
+    let rel = text.rsplit("\"%dp0%\\").next().filter(|_| text.contains("\"%dp0%\\"))?.split('"').next()?;
+    let target = rel.split('\\').fold(dir.to_path_buf(), |p, part| p.join(part));
+    if !target.is_file() {
+        return None;
+    }
+    match target.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase).as_deref() {
+        Some("js" | "mjs" | "cjs") => {
+            let local = dir.join("node.exe");
+            let node = if local.is_file() { local } else { which("node")? };
+            Some((node, vec![target.into_os_string()]))
+        }
+        Some("exe") => Some((target, Vec::new())),
+        _ => None,
+    }
+}
+
 /// Find an executable on PATH (honouring PATHEXT on Windows, so npm's
 /// `claude.cmd` shims are found).
 pub fn which(name: &str) -> Option<PathBuf> {
