@@ -299,4 +299,112 @@ mod tests {
         assert!(!worth_taking(&summary(3, 1, 4), &summary(1, 0, 4)));
         assert!(!worth_taking(&summary(1, 0, 4), &summary(1, 0, 4)));
     }
+
+    fn free_port() -> u16 {
+        std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().port()
+    }
+
+    async fn until<T>(what: &str, secs: u64, mut f: impl AsyncFnMut() -> Option<T>) -> T {
+        let end = std::time::Instant::now() + Duration::from_secs(secs);
+        loop {
+            if let Some(v) = f().await {
+                return v;
+            }
+            assert!(std::time::Instant::now() < end, "timed out waiting for {what}");
+            tokio::time::sleep(Duration::from_millis(200)).await;
+        }
+    }
+
+    async fn summary_at(http: &reqwest::Client, base: &str, token: &str) -> Option<ClusterSummary> {
+        let r = http.get(format!("{base}/api/cluster")).bearer_auth(token).timeout(Duration::from_secs(2)).send().await.ok()?;
+        r.json().await.ok()
+    }
+
+    async fn job_count(http: &reqwest::Client, base: &str, token: &str) -> Option<usize> {
+        let r = http.get(format!("{base}/api/jobs")).bearer_auth(token).timeout(Duration::from_secs(2)).send().await.ok()?;
+        Some(r.json::<Vec<serde_json::Value>>().await.ok()?.len())
+    }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_standby_takes_over_and_hands_back() {
+        let t = Timings { pull: Duration::from_millis(300), take_over: Duration::from_secs(2), check: Duration::from_millis(500) };
+        let dir = std::env::temp_dir().join(format!("mito-failover-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let admin = "failover-admin-token-0123456789".to_string();
+        let config = mito_coordinator::Config { db_path: Some(dir.join("main").join("mito.db")), admin_token: Some(admin.clone()), ..Default::default() };
+        let http = reqwest::Client::new();
+        let (main_port, standby_port) = (free_port(), free_port());
+        let main = format!("http://127.0.0.1:{main_port}");
+        let standby = format!("http://127.0.0.1:{standby_port}");
+
+        // The main machine, with a device that has the app chosen as standby.
+        let c = mito_coordinator::Coordinator::new(config.clone()).unwrap();
+        let (tx, mut rx) = tokio::sync::mpsc::unbounded_channel();
+        let device = mito_proto::DeviceInfo {
+            device_id: "dev-desk".into(),
+            name: "desk".into(),
+            platform: mito_proto::Platform::Other,
+            os_version: String::new(),
+            arch: String::new(),
+            hostname: String::new(),
+            backends: vec![],
+            agents: vec![],
+            tags: vec![],
+            max_concurrent_jobs: 1,
+            reserve_mb: 0,
+            worker_version: String::new(),
+            remote_share: true,
+            can_standby: true,
+        };
+        let hello = mito_proto::WorkerMsg::Hello { protocol: mito_proto::PROTOCOL_VERSION, token: admin.clone(), device, resources: Default::default(), running_jobs: vec![], paused_jobs: vec![] };
+        c.worker_connected(hello, tx).unwrap();
+        c.set_standby(Some("desk")).unwrap();
+        let token = std::iter::from_fn(|| rx.try_recv().ok()).find_map(|m| match m {
+            mito_proto::CoordMsg::Standby { token } => token,
+            _ => None,
+        });
+        c.submit(mito_proto::JobSpec::shell("echo before")).unwrap();
+        let listener = tokio::net::TcpListener::bind(("0.0.0.0", main_port)).await.unwrap();
+        let (stop_main, stop_rx) = tokio::sync::oneshot::channel();
+        let host = tokio::spawn(run_host(c, config.clone(), listener, stop_rx, http.clone(), t));
+
+        // The standby keeps a copy.
+        let status = mito_worker::Status { standby: token.map(mito_worker::StandbyGrant), ..Default::default() };
+        let (_status_tx, status_rx) = tokio::sync::watch::channel(status);
+        let (stop_standby, stop_standby_rx) = tokio::sync::watch::channel(false);
+        let standby_dir = dir.join("standby");
+        let standby_task = tokio::spawn(run_standby(http.clone(), main.clone(), status_rx, standby_dir.clone(), standby_port, format!("127.0.0.1:{standby_port}"), stop_standby_rx, t));
+        until("the first copy and the fallback", 10, async || {
+            let s = summary_at(&http, &main, &admin).await?;
+            (standby_dir.join("mito.db").exists() && s.fallbacks == vec![format!("127.0.0.1:{standby_port}")]).then_some(())
+        })
+        .await;
+
+        // The main machine goes away; the standby takes over with what it had.
+        stop_main.send(()).unwrap();
+        host.await.unwrap();
+        let s = until("the standby to take over", 15, async || summary_at(&http, &standby, &admin).await).await;
+        assert!(s.serving_as_standby);
+        assert_eq!(job_count(&http, &standby, &admin).await, Some(1), "the job from before is there");
+        let r = http.post(format!("{standby}/api/jobs")).bearer_auth(&admin).json(&mito_proto::JobSpec::shell("echo meanwhile")).send().await.unwrap();
+        assert!(r.status().is_success());
+
+        // The main machine comes back with its old state, takes the standby's
+        // copy, and the standby steps down.
+        let c = mito_coordinator::Coordinator::new(config.clone()).unwrap();
+        let listener = tokio::net::TcpListener::bind(("0.0.0.0", main_port)).await.unwrap();
+        let (stop_main, stop_rx) = tokio::sync::oneshot::channel();
+        let host = tokio::spawn(run_host(c, config.clone(), listener, stop_rx, http.clone(), t));
+        until("the main machine to have the work done meanwhile", 20, async || (job_count(&http, &main, &admin).await == Some(2)).then_some(())).await;
+        until("the standby to step down", 15, async || summary_at(&http, &standby, &admin).await.is_none().then_some(())).await;
+        let s = summary_at(&http, &main, &admin).await.unwrap();
+        assert!(!s.serving_as_standby);
+        assert_eq!(s.standby.as_deref(), Some("dev-desk"), "still the standby");
+
+        stop_main.send(()).unwrap();
+        host.await.unwrap();
+        stop_standby.send(true).unwrap();
+        standby_task.await.unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
