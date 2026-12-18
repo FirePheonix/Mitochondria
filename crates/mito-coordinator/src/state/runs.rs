@@ -367,4 +367,24 @@ mod tests {
         assert!(c.send_message("nope", ORCHESTRATOR, EVERYONE, "hi").is_err());
     }
 
+    #[test]
+    fn mail_survives_a_restart() {
+        let dir = std::env::temp_dir().join(format!("mito-mail-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cfg = || Config { db_path: Some(dir.join("mito.db")), ..Default::default() };
+        let c = Coordinator::new(cfg()).unwrap();
+        let a = agent_in(&c, "r1", None);
+        c.send_message("r1", ORCHESTRATOR, &a.id, "one").unwrap();
+        c.send_message("r1", ORCHESTRATOR, &a.id, "two").unwrap();
+        assert_eq!(c.inbox("r1", &a.id).len(), 2);
+        c.send_message("r1", ORCHESTRATOR, &a.id, "three").unwrap();
+        drop(c);
+        let c = Coordinator::new(cfg()).unwrap();
+        let unread = c.inbox("r1", &a.id);
+        assert_eq!(unread.iter().map(|m| m.text.as_str()).collect::<Vec<_>>(), ["three"]);
+        assert_eq!(c.messages("r1").len(), 3);
+        drop(c);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
 }
