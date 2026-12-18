@@ -99,6 +99,44 @@ impl Cell {
         vec!["mcp".to_string(), "--cell".to_string(), dir.join("mito.json").to_string_lossy().into_owned()]
     }
 
+    /// The job as this cell runs it: the brief added, and for claude and
+    /// codex the MCP server passed as arguments. Other jobs are unchanged.
+    pub fn adjust(&self, mut spec: JobSpec, dir: &Path) -> JobSpec {
+        let JobKind::Agent { agent, prompt, args } = &mut spec.kind else { return spec };
+        let kind = agent.to_ascii_lowercase();
+        let brief = self.brief();
+        let mut extra = Vec::new();
+        if let Some(mito) = &self.mito {
+            match kind.as_str() {
+                "claude" => {
+                    extra.push("--mcp-config".to_string());
+                    extra.push(dir.join("claude-mcp.json").to_string_lossy().into_owned());
+                    if !has_flag(args, "--allowedTools") && !has_flag(args, "--dangerously-skip-permissions") {
+                        extra.push("--allowedTools".to_string());
+                        extra.push("mcp__mito".to_string());
+                    }
+                }
+                "codex" => {
+                    // TOML literal strings, so Windows paths need no escaping.
+                    let list = self.server_args(dir).iter().map(|a| format!("'{a}'")).collect::<Vec<_>>().join(",");
+                    extra.push("-c".to_string());
+                    extra.push(format!("mcp_servers.mito.command='{}'", mito.to_string_lossy()));
+                    extra.push("-c".to_string());
+                    extra.push(format!("mcp_servers.mito.args=[{list}]"));
+                }
+                _ => {}
+            }
+        }
+        if kind == "claude" {
+            extra.push("--append-system-prompt".to_string());
+            extra.push(brief);
+        } else {
+            *prompt = format!("{brief}\n\n---\n\nYour task:\n\n{prompt}");
+        }
+        extra.append(args);
+        *args = extra;
+        spec
+    }
 
     /// What the agent is told about where it runs and how its work goes home.
     pub fn brief(&self) -> String {
@@ -129,6 +167,10 @@ impl Cell {
         }
         s
     }
+}
+
+fn has_flag(args: &[String], flag: &str) -> bool {
+    args.iter().any(|a| a == flag || a.starts_with(&format!("{flag}=")))
 }
 
 fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
