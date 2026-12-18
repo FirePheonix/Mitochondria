@@ -1110,10 +1110,13 @@ impl Coordinator {
                         e.job.device_id = Some(dev_id.clone());
                         e.job.pending_reason = None;
                         e.placed_ms = now;
+                        // An agent job gets a token of its own, so it can use mito too.
+                        let access = matches!(e.job.spec.kind, JobKind::Agent { .. }).then(|| self.mint_job_token(&mut inner.tokens, &job_id)).flatten();
                         let _ = conn.tx.send(CoordMsg::StartJob {
                             job_id: job_id.clone(),
                             attempt: e.job.attempt,
                             spec: e.job.spec.clone(),
+                            access,
                         });
                         info!(job = %job_id, device = %dev_id, mem_mb = e.job.spec.resources.mem_mb, "job placed");
                         changed.push(e.job.clone());
