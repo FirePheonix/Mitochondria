@@ -232,6 +232,7 @@ pub fn raw_info(device_id: &str, max_jobs: u32) -> DeviceInfo {
         reserve_mb: 0,
         worker_version: "chaos".into(),
         remote_share: true,
+        can_standby: false,
     }
 }
 

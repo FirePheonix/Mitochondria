@@ -66,6 +66,9 @@ pub struct WorkerConfig {
     pub keep_workspaces: Duration,
     /// Let other devices change the sharing limits (`SetShare`).
     pub remote_share: bool,
+    /// This device can keep a copy of the coordinator and take over (the
+    /// desktop app's runtime watches [`WorkerHandle::standby`]).
+    pub can_standby: bool,
     /// The sharing limits above came from the command line or the app, so a
     /// limit saved from an earlier remote change must not override them.
     pub sharing_pinned: bool,
@@ -133,6 +136,7 @@ impl WorkerConfig {
             sharing: Sharing::default(),
             keep_workspaces: Duration::from_secs(24 * 3600),
             remote_share: true,
+            can_standby: false,
             sharing_pinned: false,
         }
     }
@@ -369,6 +373,7 @@ async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Contr
         reserve_mb: cfg.reserve_mb.unwrap_or_else(|| platform::default_reserve_mb(platform, first.mem_total_mb)),
         worker_version: env!("CARGO_PKG_VERSION").into(),
         remote_share: cfg.remote_share,
+        can_standby: cfg.can_standby,
     };
     info!(
         name = %info.name, id = %info.device_id, platform = platform.as_str(),

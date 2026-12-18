@@ -246,6 +246,7 @@ mod tests {
             reserve_mb: 512,
             worker_version: "0".into(),
             remote_share: true,
+            can_standby: false,
         }
     }
 

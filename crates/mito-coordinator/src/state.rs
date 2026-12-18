@@ -1389,6 +1389,7 @@ mod tests {
                 reserve_mb: 0,
                 worker_version: String::new(),
                 remote_share: true,
+                can_standby: false,
             },
             resources: Resources::default(),
             running_jobs: vec![],

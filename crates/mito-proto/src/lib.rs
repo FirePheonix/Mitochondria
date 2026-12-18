@@ -195,6 +195,10 @@ pub struct DeviceInfo {
     /// (`PUT /api/devices/{id}/share`). Older workers allow it.
     #[serde(default = "yes")]
     pub remote_share: bool,
+    /// Whether this device can keep a copy of the coordinator and take over
+    /// when the main machine goes away (the desktop app's daemon can).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub can_standby: bool,
 }
 
 // ---------------------------------------------------------------------------
