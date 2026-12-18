@@ -294,6 +294,11 @@ fn tools() -> Value {
             "name": "mito_runs",
             "description": "Runs on this network: each orchestrator session and the jobs it started, whether its orchestrator is still there, job counts and unread messages. A run whose orchestrator stopped can be picked up with mito_adopt.",
             "inputSchema": { "type": "object", "properties": {} }
+        },
+        {
+            "name": "mito_adopt",
+            "description": "Take over a run, e.g. one whose orchestrator stopped: jobs you start join it, its agents' messages come to you, and you get every job's state and result so far.",
+            "inputSchema": { "type": "object", "required": ["run"], "properties": { "run": { "type": "string", "description": "A run id from mito_runs." } } }
         }
     ])
 }
@@ -395,6 +400,12 @@ pub fn session_group() -> String {
 pub fn orchestrates() -> bool {
     let _ = group_lock();
     inherited_group().is_none() || ORCHESTRATES.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+/// Take over `run`: new jobs join it, and this session reads its orchestrator's mail.
+pub fn adopt(run: &str) {
+    *group_lock().write().unwrap_or_else(|e| e.into_inner()) = run.to_string();
+    ORCHESTRATES.store(true, std::sync::atomic::Ordering::Relaxed);
 }
 
 /// The job this process runs in, when an agent running under mito calls.
@@ -655,6 +666,36 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
                 "cancelled": r.cancelled,
                 "unread": r.unread,
             })).collect::<Vec<_>>()))
+        }
+        "mito_adopt" => {
+            let run = s(args, "run").ok_or_else(|| anyhow::anyhow!("run is required"))?;
+            let view: mito_proto::RunView = client.get(&format!("/api/runs/{}", crate::client::enc(&run))).await?;
+            if view.alive && view.id != session_group() {
+                anyhow::bail!("run {run}'s orchestrator is still running ({}); adopt a run whose orchestrator stopped", view.agent.as_deref().unwrap_or("an agent"));
+            }
+            adopt(&run);
+            let mut jobs = Vec::new();
+            for id in &view.jobs {
+                let j = client.job(id).await?;
+                jobs.push(json!({
+                    "job_id": j.id,
+                    "state": j.state,
+                    "device": j.device_id,
+                    "parent": j.spec.parent,
+                    "task": j.spec.kind.summary().chars().take(200).collect::<String>(),
+                    "result": j.summary.as_ref().map(|s| s.text.clone()),
+                    "error": j.error,
+                    "changes": j.changes,
+                }));
+            }
+            let path = format!("/api/runs/{}/inbox?as=orchestrator", crate::client::enc(&run));
+            let mail: Vec<mito_proto::Message> = client.get(&path).await?;
+            Ok(json!({
+                "adopted": run,
+                "jobs": jobs,
+                "unread_messages": mail.iter().map(|m| json!({ "from": m.from, "text": m.text })).collect::<Vec<_>>(),
+                "next": "Jobs you start now join this run. Collect finished results with mito_job / mito_diff, restart failed ones with mito_restart, and answer the agents' messages with mito_send.",
+            }))
         }
         "mito_pause" | "mito_resume" => {
             let id = s(args, "job_id").ok_or_else(|| anyhow::anyhow!("job_id is required"))?;
