@@ -1,4 +1,4 @@
-import { Pause, Play, Trash2 } from "lucide-react";
+import { LifeBuoy, Pause, Play, Trash2 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { devices as devApi } from "../lib/api";
 import { ago, deviceStatus, gb, jobTitle, isDone, agentName } from "../lib/format";
@@ -117,7 +117,7 @@ export function StorageCard({ deviceId, auto }: { deviceId: string; auto?: boole
 // ----- the device peek ---------------------------------------------------------------
 
 export function DevicePeek({ deviceId, full }: { deviceId: string; full: boolean }) {
-  const { device, jobs, app, myDeviceId, toast, fail, refresh } = useStore();
+  const { device, jobs, app, cluster, myDeviceId, toast, fail, refresh } = useStore();
   const dlg = useDialogs();
   const [tab, setTab] = useState<"overview" | "storage">("overview");
   const d = device(deviceId);
@@ -130,12 +130,25 @@ export function DevicePeek({ deviceId, full }: { deviceId: string; full: boolean
   const max = Math.max(512, r.mem_total_mb);
   const lines = memJobLines(d, jobs);
   const drain = async (v: boolean) => { try { await devApi.drain(deviceId, v); void refresh(); } catch (e) { fail(e); } };
+  // The standby: a device with the desktop app, other than the one hosting the network.
+  const isStandby = cluster?.standby === deviceId;
+  const canStandby = admin && !!d.info.can_standby && !(mine && app?.mode === "host") && !cluster?.serving_as_standby;
+  const standby = async (v: boolean) => {
+    try {
+      await devApi.setStandby(v ? deviceId : null);
+      toast(v ? `${d.info.name} is the standby` : "No standby");
+      void refresh();
+    } catch (e) { fail(e); }
+  };
 
   return (
     <PeekFrame id={deviceId} page="devices" full={full} onClose={() => navigate("devices")}
-      title={<span className="flex items-center gap-2"><Dot tone={deviceStatus(d).tone} /><span className="truncate">{d.info.name}</span>{mine && <Chip>This computer</Chip>}</span>}
+      title={<span className="flex items-center gap-2"><Dot tone={deviceStatus(d).tone} /><span className="truncate">{d.info.name}</span>{mine && <Chip>This computer</Chip>}{isStandby && <Chip>Standby</Chip>}</span>}
       actions={admin ? <>
         {d.draining ? <Button size="sm" onClick={() => drain(false)}><Play size={12} />Accept work</Button> : <Button size="sm" onClick={() => drain(true)}><Pause size={12} />Stop new work</Button>}
+        {(canStandby || isStandby) && (isStandby
+          ? <Button size="sm" onClick={() => standby(false)}><LifeBuoy size={12} />Not the standby</Button>
+          : <Button size="sm" onClick={() => standby(true)}><LifeBuoy size={12} />Make standby</Button>)}
         {!d.online && <Button size="sm" variant="danger" onClick={() => dlg.confirm({ title: `Forget ${d.info.name}?`, text: "It disappears from the list. If it comes back online with its token it reappears.", ok: "Forget", onOk: async () => { await devApi.forget(deviceId); navigate("devices"); void refresh(); } })}><Trash2 size={12} />Forget</Button>}
       </> : undefined}>
       <Tabs value={tab} onChange={setTab} tabs={[{ id: "overview", label: "Overview" }, ...(admin && d.online ? [{ id: "storage" as const, label: "Storage" }] : [])]} />
@@ -152,6 +165,7 @@ export function DevicePeek({ deviceId, full }: { deviceId: string; full: boolean
               ["Battery", r.battery ? `${Math.round(r.battery.percent)}%${r.battery.charging ? ", charging" : ""}` : null],
               ["Not sharing", r.not_accepting_reason],
               ["Agents", d.info.agents.length ? <span className="flex flex-wrap gap-1.5">{d.info.agents.map((a) => <Chip key={a.kind}><AgentIcon agent={a.kind} size={12} />{agentName(a.kind)}</Chip>)}</span> : "-"],
+              ["Standby", isStandby ? (cluster?.fallbacks?.length ? `Takes over at ${cluster.fallbacks[0]} if the main machine goes away` : "Chosen; it hasn't pulled a copy yet") : null],
               ["Last seen", d.online ? "now" : ago(d.last_seen_ms)],
             ]} />
             {d.online && (
