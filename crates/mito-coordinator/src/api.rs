@@ -75,6 +75,7 @@ pub fn router(c: Shared) -> Router {
         .route("/api/pair/code", post(new_pairing_code))
         .route("/api/tokens", get(list_tokens))
         .route("/api/tokens/{id}", axum::routing::delete(revoke_token))
+        .route("/api/replica", get(replica))
         .merge(crate::monitor::admin_router())
         .route_layer(middleware::from_fn(require_admin));
 
@@ -188,6 +189,28 @@ async fn new_pairing_code(State(c): State<Shared>, body: Option<Json<PairCodeReq
 
 async fn cluster(State(c): State<Shared>) -> Json<mito_proto::ClusterSummary> {
     Json(c.summary())
+}
+
+#[derive(Deserialize)]
+struct ReplicaQuery {
+    /// The version of the copy the standby already has.
+    since: Option<u64>,
+    /// Where the standby would serve from (`host:port`).
+    addr: Option<String>,
+}
+
+/// A copy of the database for the standby, or 304 if it has the latest.
+async fn replica(State(c): State<Shared>, Query(q): Query<ReplicaQuery>) -> Result<Response, ApiError> {
+    let dir = c.config.db_path.as_deref().and_then(std::path::Path::parent).map(|d| d.join("replicas")).unwrap_or_else(std::env::temp_dir);
+    // VACUUM INTO reads the whole database: off the async threads.
+    let r = tokio::task::spawn_blocking(move || c.replica(q.since, q.addr.as_deref(), &dir))
+        .await
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, e.to_string()))?
+        .map_err(|e| ApiError(StatusCode::INTERNAL_SERVER_ERROR, format!("could not copy the database: {e:#}")))?;
+    Ok(match r {
+        None => StatusCode::NOT_MODIFIED.into_response(),
+        Some(r) => ([(header::CONTENT_TYPE, "application/vnd.sqlite3".to_string()), (header::HeaderName::from_static("x-mito-version"), r.version.to_string())], r.bytes).into_response(),
+    })
 }
 
 async fn devices(State(c): State<Shared>) -> Json<Vec<mito_proto::DeviceView>> {
