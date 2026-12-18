@@ -121,8 +121,8 @@ impl Runtime {
             mem_total_mb: r.mem_total_mb,
             disk_total_mb: r.disk_total_mb,
         };
-        let http = reqwest::Client::builder().timeout(Duration::from_secs(15)).build().expect("http client");
-        Runtime { dir, http, machine, inner: Mutex::new(Inner { saved, ..Default::default() }), lifecycle: Mutex::new(()) }
+        let http = reqwest::Client::builder().timeout(Duration::from_secs(15)).connect_timeout(Duration::from_secs(3)).build().expect("http client");
+        Runtime { dir, http, machine, inner: Mutex::new(Inner { saved, ..Default::default() }), lifecycle: Mutex::new(()), api_base: Default::default() }
     }
 
     /// Start whatever was running last time. Returns whether sharing is paused.
