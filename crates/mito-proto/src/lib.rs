@@ -510,7 +510,37 @@ pub struct Job {
     pub restarts: u32,
 }
 
-/// What an agent job came to: its final message and the size of its work.
+/// One orchestrator session and every job it started: `JobSpec::group`.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct RunView {
+    pub id: String,
+    /// The orchestrating agent, as its MCP client named itself ("claude-code").
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub agent: Option<String>,
+    /// Where the orchestrator runs.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    /// The orchestrator's own job, when it is itself running under mito.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub orchestrator_job: Option<JobId>,
+    /// Whether the orchestrator is still there: a recent heartbeat, or its
+    /// own job still active.
+    pub alive: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub last_seen_ms: Option<i64>,
+    pub started_ms: i64,
+    pub queued: u32,
+    pub running: u32,
+    pub succeeded: u32,
+    pub failed: u32,
+    pub cancelled: u32,
+    /// Messages to the orchestrator nobody has read yet.
+    pub unread: u32,
+    /// Its jobs, oldest first.
+    pub jobs: Vec<JobId>,
+}
+
+// What an agent job came to: its final message and the size of its work.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct JobSummary {
     /// The agent's final message, at most [`SUMMARY_MAX_CHARS`] characters.
