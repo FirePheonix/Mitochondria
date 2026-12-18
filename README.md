@@ -112,11 +112,17 @@ The dashboard shows the same diff on the job's page, and agents get it through t
 
 ### From inside an agent (MCP)
 
+Agents don't run inside mito; they call it. Add the mito MCP server to every coding agent on this computer:
+
 ```sh
-claude mcp add mito -- mito mcp
+mito mcp install                  # Claude Code, Codex, Gemini CLI and OpenCode, whichever are installed
+mito mcp install --agent codex    # just one
+mito mcp install --dry-run        # say what would change
 ```
 
-This gives Claude Code (or any MCP client) these tools: `mito_devices` (free memory, battery and installed agents per device), `mito_run`, `mito_spawn_agent`, `mito_job`, `mito_jobs`, `mito_diff` (what a job changed) and `mito_cancel`, plus the scheduling tools below. An agent can then fan work out across your machines and collect the results.
+Claude Code gets it through `claude mcp add` (user scope); Codex in `~/.codex/config.toml`; Gemini CLI in `~/.gemini/settings.json`; OpenCode in its config. Every other setting stays as it was, and running it again changes nothing that is already right. Restart the agents afterwards. The computer also needs to be logged in to the network (`mito pair` or `mito login`). By hand, for any MCP client, the server is `mito mcp` on stdio.
+
+The tools: `mito_devices` (free memory, battery and installed agents per device), `mito_run`, `mito_spawn_agent`, `mito_continue`, `mito_job`, `mito_jobs`, `mito_diff` (what a job changed), `mito_cancel`, `mito_pause`, `mito_resume`, `mito_restart`, and the run tools below, plus the scheduling tools. An agent can then fan work out across your machines and collect the results.
 
 ### Scheduled jobs
 
