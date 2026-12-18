@@ -59,6 +59,7 @@ pub fn router(c: Shared) -> Router {
         .route("/api/runs/{run}", get(run_one))
         .route("/api/runs/{run}/heartbeat", post(run_heartbeat))
         .route("/api/runs/{run}/peers", get(run_peers))
+        .route("/api/runs/{run}/messages", get(run_messages).post(run_send))
         .route("/api/sessions", get(sessions))
         .route("/api/agents", post(spawn_agent))
         .route("/api/events", get(events))
@@ -367,6 +368,35 @@ async fn run_heartbeat(
 async fn run_peers(State(c): State<Shared>, axum::Extension(caller): axum::Extension<Caller>, Path(run): Path<String>) -> ApiResult<Vec<mito_proto::Peer>> {
     own_run(&c, &caller, &run)?;
     Ok(Json(c.peers(&run)))
+}
+
+async fn run_messages(State(c): State<Shared>, axum::Extension(caller): axum::Extension<Caller>, Path(run): Path<String>) -> ApiResult<Vec<mito_proto::Message>> {
+    own_run(&c, &caller, &run)?;
+    Ok(Json(c.messages(&run)))
+}
+
+#[derive(Deserialize)]
+struct SendBody {
+    to: String,
+    text: String,
+    /// `orchestrator` (default) or `user`; a job always sends as itself.
+    from: Option<String>,
+}
+
+async fn run_send(
+    State(c): State<Shared>,
+    axum::Extension(caller): axum::Extension<Caller>,
+    Path(run): Path<String>,
+    Json(b): Json<SendBody>,
+) -> Result<(StatusCode, Json<mito_proto::Message>), ApiError> {
+    own_run(&c, &caller, &run)?;
+    let from = match (&caller.job, b.from.as_deref()) {
+        (Some(job), _) => job.clone(),
+        (None, None | Some("orchestrator")) => crate::state::runs::ORCHESTRATOR.to_string(),
+        (None, Some("user")) => crate::state::runs::USER.to_string(),
+        (None, Some(other)) => return Err(bad(format!("send as orchestrator or user, not {other}"))),
+    };
+    c.send_message(&run, &from, &b.to, &b.text).map(|m| (StatusCode::CREATED, Json(m))).map_err(bad)
 }
 
 async fn cancel(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<mito_proto::Job> {
