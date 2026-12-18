@@ -6,6 +6,7 @@ import { ProductTour } from "./walkthrough";
 import { OsDownload } from "./os-download";
 import { MARKS } from "./platform-marks";
 import { TerminalsShowcase } from "./terminals";
+import { AgentChip } from "./agent-mark";
 import { Pixel } from "./pixel";
 import {
   BatteryClip,
@@ -100,7 +101,7 @@ export function Hero() {
   ];
   return (
     <>
-      <section className="relative isolate z-10 px-5 pt-14 pb-20 text-center sm:px-8 sm:pt-16 sm:pb-24">
+      <section className="relative isolate z-10 px-5 pt-14 pb-20 text-center [container-type:inline-size] sm:px-8 sm:pt-16 sm:pb-24">
         <div className="avail mx-auto">
           <span className="text-mut">available on</span>
           {platforms.map(({ k, label }, i) => {
@@ -113,7 +114,7 @@ export function Hero() {
             );
           })}
         </div>
-        <h1 className="h-meet mx-auto mt-10 flex flex-wrap items-center justify-center gap-x-[0.22em]">
+        <h1 className="h-meet mx-auto mt-10 flex flex-nowrap items-center justify-center gap-x-[0.22em] whitespace-nowrap">
           <span>meet</span>
           <span className="relative inline-flex">
             <Pixel name="mito" height="0.78em" label="the Mitochondria mascot" />
@@ -130,12 +131,13 @@ export function Hero() {
           </span>
         </h1>
         <p className="meet-sub mx-auto mt-7 max-w-[900px]">your personal compute network for AI agents, builds, and heavy workloads.</p>
-        <p className="hero-sub mx-auto mt-5 max-w-[860px]">
+        <p className="hero-sub mx-auto mt-5 max-w-[980px]">
           turn your devices into a{" "}
           <span className="cell-chip">
             <Pixel name="cell" height={18} still /> living compute cell.
           </span>{" "}
-          connect your laptops, PCs, and more, share their compute, and run real work without slowing down your main machine.
+          connect your laptops, PCs, and more, and let them run your <AgentChip agent="claude" />, <AgentChip agent="codex" />,{" "}
+          <AgentChip agent="gemini" /> or <AgentChip agent="opencode" /> agents without slowing down your main machine.
         </p>
 
         <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">

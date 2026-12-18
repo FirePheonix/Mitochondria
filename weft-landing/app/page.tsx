@@ -25,10 +25,10 @@ export default function Home() {
       <Header />
       <main className="frame">
         <Hero />
+        <LoomStage />
         <FleetSection />
         <Anatomy />
         <AgentsSection />
-        <LoomStage />
         <IsoBand />
         <How />
         <Product />

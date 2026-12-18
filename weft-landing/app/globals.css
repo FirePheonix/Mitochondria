@@ -413,7 +413,9 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
   .h-meet {
     color: var(--hi);
     font-weight: 700;
-    font-size: clamp(3rem, 8.6vw, 7.6rem);
+    /* one line at every width: the size follows the hero's own width
+       (the line is about 11.5em wide), never the window's */
+    font-size: min(8.2cqi, 6.6rem);
     line-height: 1;
     letter-spacing: -0.055em;
   }
