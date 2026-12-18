@@ -58,6 +58,7 @@ pub fn router(c: Shared) -> Router {
         .route("/api/runs", get(runs))
         .route("/api/runs/{run}", get(run_one))
         .route("/api/runs/{run}/heartbeat", post(run_heartbeat))
+        .route("/api/runs/{run}/peers", get(run_peers))
         .route("/api/sessions", get(sessions))
         .route("/api/agents", post(spawn_agent))
         .route("/api/events", get(events))
@@ -361,6 +362,11 @@ async fn run_heartbeat(
     }
     c.heartbeat(&run, hb);
     Ok(StatusCode::NO_CONTENT)
+}
+
+async fn run_peers(State(c): State<Shared>, axum::Extension(caller): axum::Extension<Caller>, Path(run): Path<String>) -> ApiResult<Vec<mito_proto::Peer>> {
+    own_run(&c, &caller, &run)?;
+    Ok(Json(c.peers(&run)))
 }
 
 async fn cancel(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<mito_proto::Job> {
