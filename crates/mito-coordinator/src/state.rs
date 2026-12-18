@@ -936,6 +936,31 @@ impl Coordinator {
                     }
                     _ => None,
                 };
+                // Run it again if it may be restarted after failing, preferring another device.
+                if matches!(e.job.state, JobState::Failed | JobState::TimedOut | JobState::MemoryExceeded)
+                    && !e.cancel_requested
+                    && e.job.restarts < e.job.spec.restart_on_fail
+                {
+                    e.job.restarts += 1;
+                    let why = e.job.error.take().unwrap_or_else(|| "it failed".into());
+                    e.job.state = JobState::Queued;
+                    e.job.device_id = None;
+                    e.job.started_ms = None;
+                    e.job.finished_ms = None;
+                    e.job.exit_code = None;
+                    e.job.changes = None;
+                    e.job.agent_session = None;
+                    e.job.summary = None;
+                    e.job.activity = None;
+                    e.job.pending_reason =
+                        Some(format!("restarted ({} of {}) because {why}", e.job.restarts, e.job.spec.restart_on_fail));
+                    e.avoid = Some((device_id.to_string(), now));
+                    let job = e.job.clone();
+                    info!(job = %job_id, restarts = job.restarts, "job failed; restarting it");
+                    self.persist_job(&job);
+                    self.kick();
+                    return;
+                }
                 let job = e.job.clone();
                 info!(job = %job_id, state = job.state.as_str(), "job finished");
                 self.persist_job(&job);
