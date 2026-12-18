@@ -203,6 +203,66 @@ async fn standby_took_over(c: &mito_coordinator::Coordinator, http: &reqwest::Cl
     }
 }
 
+/// The main machine's coordinator, served until `stop`. When this machine
+/// comes back (from sleep, a crash, a lost network) to find its standby took
+/// over, it takes the standby's copy, restarts from it, and tells the
+/// standby to step down; workers come home as their connections drop.
+pub async fn run_host(
+    c: std::sync::Arc<mito_coordinator::Coordinator>,
+    config: mito_coordinator::Config,
+    listener: tokio::net::TcpListener,
+    mut stop: tokio::sync::oneshot::Receiver<()>,
+    http: reqwest::Client,
+) {
+    let port = listener.local_addr().map(|a| a.port()).unwrap_or(mito_proto::DEFAULT_PORT);
+    let mut listener = Some(listener);
+    let mut c = c;
+    loop {
+        let l = match listener.take() {
+            Some(l) => l,
+            None => match bind(port).await {
+                Ok(l) => l,
+                Err(e) => {
+                    tracing::warn!(error = %e, "could not serve again after taking the standby's copy");
+                    return;
+                }
+            },
+        };
+        let (down_tx, down_rx) = tokio::sync::oneshot::channel::<()>();
+        let server = tokio::spawn(mito_coordinator::serve_until(c.clone(), l, async {
+            let _ = down_rx.await;
+        }));
+        let found = tokio::select! {
+            _ = &mut stop => None,
+            found = standby_took_over(&c, &http) => Some(found),
+        };
+        let _ = down_tx.send(());
+        match server.await {
+            Ok(Err(e)) => tracing::warn!(error = %e, "coordinator stopped"),
+            Err(e) => tracing::warn!(error = %e, "coordinator task failed"),
+            Ok(Ok(())) => {}
+        }
+        let Some((addr, copy)) = found else { return };
+        let token = c.admin_token().to_string();
+        // Nothing else holds the database open once the server has stopped.
+        drop(c);
+        if let Some(db) = &config.db_path {
+            match mito_coordinator::db::adopt_copy(db, &copy) {
+                Ok(()) => tracing::info!(%addr, "took the standby's copy back"),
+                Err(e) => tracing::warn!(error = %e, "could not take the standby's copy; carrying on with ours"),
+            }
+        }
+        c = match mito_coordinator::Coordinator::new(config.clone()) {
+            Ok(c) => c,
+            Err(e) => {
+                tracing::warn!(error = %e, "could not restart the coordinator");
+                return;
+            }
+        };
+        let _ = http.post(format!("http://{addr}/api/stepdown")).bearer_auth(&token).timeout(Duration::from_secs(5)).send().await;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
