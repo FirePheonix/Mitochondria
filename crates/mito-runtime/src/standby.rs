@@ -19,6 +19,20 @@ pub const TAKE_OVER_AFTER: Duration = Duration::from_secs(20);
 /// How often the main machine checks whether its standby took over.
 pub const CHECK_EVERY: Duration = Duration::from_secs(10);
 
+/// The timings above, as one value (tests shorten them).
+#[derive(Clone, Copy, Debug)]
+pub struct Timings {
+    pub pull: Duration,
+    pub take_over: Duration,
+    pub check: Duration,
+}
+
+impl Default for Timings {
+    fn default() -> Self {
+        Timings { pull: PULL_EVERY, take_over: TAKE_OVER_AFTER, check: CHECK_EVERY }
+    }
+}
+
 /// What a pull got.
 #[derive(Debug, PartialEq)]
 pub enum Pulled {
@@ -80,11 +94,11 @@ async fn bind(port: u16) -> Result<tokio::net::TcpListener> {
 
 /// Serve the copy at `db` as the coordinator until the main machine takes it
 /// back (or `stop`).
-async fn serve_copy(db: &std::path::Path, port: u16, stop: &tokio::sync::watch::Receiver<bool>) -> Result<()> {
+async fn serve_copy(db: &std::path::Path, port: u16, stop: &tokio::sync::watch::Receiver<bool>, t: Timings) -> Result<()> {
     let config = mito_coordinator::Config { db_path: Some(db.to_path_buf()), serving_as_standby: true, ..Default::default() };
     let c = mito_coordinator::Coordinator::new(config)?;
     let listener = bind(port).await?;
-    tracing::warn!(port, "the main machine has been away for {}s: this standby is serving as the coordinator", TAKE_OVER_AFTER.as_secs());
+    tracing::warn!(port, "the main machine has been away for {}s: this standby is serving as the coordinator", t.take_over.as_secs());
     let watch = c.clone();
     let mut stop = stop.clone();
     mito_coordinator::serve_until(c, listener, async move {
@@ -110,6 +124,7 @@ pub async fn run_standby(
     port: u16,
     addr: String,
     stop: tokio::sync::watch::Receiver<bool>,
+    t: Timings,
 ) {
     let db = dir.join("mito.db");
     let mut since = None;
@@ -136,8 +151,8 @@ pub async fn run_standby(
                 }
                 Err(e) => {
                     tracing::debug!(error = %e, "the main machine didn't answer");
-                    if last_ok.elapsed() >= TAKE_OVER_AFTER && db.exists() {
-                        if let Err(e) = serve_copy(&db, port, &stop).await {
+                    if last_ok.elapsed() >= t.take_over && db.exists() {
+                        if let Err(e) = serve_copy(&db, port, &stop, t).await {
                             tracing::warn!(error = %e, "could not take over as the coordinator");
                         } else {
                             tracing::info!("handed the coordinator back to the main machine");
@@ -155,7 +170,7 @@ pub async fn run_standby(
         }
         let mut stop = stop.clone();
         tokio::select! {
-            _ = tokio::time::sleep(PULL_EVERY) => {}
+            _ = tokio::time::sleep(t.pull) => {}
             _ = stop.wait_for(|s| *s) => return,
         }
     }
@@ -172,9 +187,9 @@ pub fn worth_taking(ours: &mito_proto::ClusterSummary, theirs: &mito_proto::Clus
 /// Wait until a standby has taken over with work worth taking back; return
 /// its address and copy. A standby serving with nothing worth taking is
 /// told to step down on the spot.
-async fn standby_took_over(c: &mito_coordinator::Coordinator, http: &reqwest::Client) -> (String, Vec<u8>) {
+async fn standby_took_over(c: &mito_coordinator::Coordinator, http: &reqwest::Client, t: Timings) -> (String, Vec<u8>) {
     loop {
-        tokio::time::sleep(CHECK_EVERY).await;
+        tokio::time::sleep(t.check).await;
         // Our admin token is in the copy too, so it works there.
         let token = c.admin_token().to_string();
         for addr in c.fallbacks() {
@@ -213,6 +228,7 @@ pub async fn run_host(
     listener: tokio::net::TcpListener,
     mut stop: tokio::sync::oneshot::Receiver<()>,
     http: reqwest::Client,
+    t: Timings,
 ) {
     let port = listener.local_addr().map(|a| a.port()).unwrap_or(mito_proto::DEFAULT_PORT);
     let mut listener = Some(listener);
@@ -234,7 +250,7 @@ pub async fn run_host(
         }));
         let found = tokio::select! {
             _ = &mut stop => None,
-            found = standby_took_over(&c, &http) => Some(found),
+            found = standby_took_over(&c, &http, t) => Some(found),
         };
         let _ = down_tx.send(());
         match server.await {

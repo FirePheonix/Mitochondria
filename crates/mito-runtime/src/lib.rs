@@ -345,7 +345,7 @@ impl Runtime {
         g.saved.worker_token = g.saved.token.clone();
         let (stop, stop_rx) = tokio::sync::oneshot::channel::<()>();
         // Serves until stopped, and takes control back if the standby took over.
-        let server = tokio::spawn(standby::run_host(c, config, listener, stop_rx, self.http.clone()));
+        let server = tokio::spawn(standby::run_host(c, config, listener, stop_rx, self.http.clone(), standby::Timings::default()));
         let name = g.saved.name.clone().unwrap_or_else(|| self.machine.hostname.clone());
         let beacon = tokio::spawn(mito_coordinator::discovery::announce(port, name));
         info!(port, "hosting a Mitochondria network");
@@ -369,7 +369,7 @@ impl Runtime {
         let (stop, stop_rx) = tokio::sync::watch::channel(false);
         let port = DEFAULT_PORT;
         let addr = format!("{}:{port}", lan_ip().unwrap_or_else(|| self.machine.hostname.clone()));
-        let task = tokio::spawn(standby::run_standby(self.http.clone(), main, status, self.dir.join("standby"), port, addr, stop_rx));
+        let task = tokio::spawn(standby::run_standby(self.http.clone(), main, status, self.dir.join("standby"), port, addr, stop_rx, standby::Timings::default()));
         StandbyTask { stop, task }
     }
 
