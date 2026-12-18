@@ -1032,12 +1032,57 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
   transition-delay: 0.32s;
 }
 
+/* The top of the page on load: the sky settles, the bar fades in, and the
+   hero comes up out of the blur, line by line. */
+@keyframes blur-in {
+  from {
+    opacity: 0;
+    translate: 0 16px;
+    filter: blur(12px);
+  }
+}
+@keyframes sky-in {
+  from {
+    opacity: 0;
+    scale: 1.06;
+  }
+}
+.hero-sky::before {
+  animation: sky-in 1.6s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.site-header:not(.floating) .site-nav {
+  animation: blur-in 0.9s cubic-bezier(0.2, 0.7, 0.2, 1) 0.1s both;
+}
+.hero-sky > * {
+  animation: blur-in 1s cubic-bezier(0.2, 0.7, 0.2, 1) both;
+}
+.hero-sky > :nth-child(1) {
+  animation-delay: 0.15s;
+}
+.hero-sky > :nth-child(2) {
+  animation-delay: 0.28s;
+}
+.hero-sky > :nth-child(3) {
+  animation-delay: 0.42s;
+}
+.hero-sky > :nth-child(4) {
+  animation-delay: 0.56s;
+}
+.hero-sky > :nth-child(5) {
+  animation-delay: 0.68s;
+}
+
 @media (prefers-reduced-motion: reduce) {
   .reveal {
     opacity: 1;
     transform: none;
     filter: none;
     transition: none;
+  }
+  .hero-sky::before,
+  .hero-sky > *,
+  .site-header:not(.floating) .site-nav {
+    animation: none;
   }
 }
 
