@@ -160,3 +160,28 @@ pub fn upsert_json(text: &str, path: &[&str], value: Value) -> Result<String> {
     }
     Ok(serde_json::to_string_pretty(&root)? + "\n")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn codex_gets_a_table_and_keeps_everything_else() {
+        let mito = Path::new("/usr/local/bin/mito");
+        let fresh = upsert_codex("", mito);
+        assert_eq!(fresh, "[mcp_servers.mito]\ncommand = '/usr/local/bin/mito'\nargs = [\"mcp\"]\n");
+
+        let mine = "# my settings\nmodel = \"o4\"\n\n[mcp_servers.other]\ncommand = \"x\"\n";
+        let once = upsert_codex(mine, mito);
+        assert!(once.starts_with(mine.trim_end()));
+        assert!(once.ends_with("[mcp_servers.mito]\ncommand = '/usr/local/bin/mito'\nargs = [\"mcp\"]\n"));
+        assert_eq!(upsert_codex(&once, mito), once, "running it again changes nothing");
+
+        // An older entry in the middle is replaced in place.
+        let old = "[mcp_servers.mito]\ncommand = '/old/mito'\nargs = [\"mcp\"]\n\n[profiles.fast]\nmodel = \"x\"\n";
+        let new = upsert_codex(old, mito);
+        assert!(new.contains("/usr/local/bin/mito") && !new.contains("/old/mito"));
+        assert!(new.contains("[profiles.fast]\nmodel = \"x\""));
+    }
+
+}
