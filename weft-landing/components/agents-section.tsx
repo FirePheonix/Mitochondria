@@ -41,22 +41,65 @@ function Card({ a }: { a: Agent }) {
   );
 }
 
-const LINES: [string, string][] = [
-  ["cmd", 'mito agent claude "Fix the flaky login test"'],
-  ["out", "placed on desktop · 20.6 GB free after placing"],
-  ["cmd", 'mito agent codex -d macbook "Write the release notes"'],
-  ["out", "placed on macbook · streaming"],
-  ["cmd", 'mito agent gemini -d pixel-8 --linux-box "Triage new issues"'],
-  ["out", "placed on pixel-8 · in its Linux box"],
-  ["cmd", "mito run --pty -d desktop -- cursor-agent"],
-  ["out", "terminal open on desktop · type to talk to it"],
+/* An agent's own session: it calls mito, and a cell it started writes back. */
+type Line = ["cmd" | "ok" | "you" | "tool" | "mail" | "done", string, string?];
+
+const LINES: Line[] = [
+  ["cmd", "mito mcp install"],
+  ["ok", "claude, codex, gemini, opencode: mito added"],
+  ["you", "Fix the failing tests on my machines"],
+  ["tool", "mito_devices", "desktop 20G · macbook 9G · pixel 3G"],
+  ["tool", "mito_spawn_agent", "claude on desktop · auth tests"],
+  ["tool", "mito_spawn_agent", "codex on macbook · API tests"],
+  ["mail", "desktop:", "snapshot or fixture?"],
+  ["tool", "mito_send", "desktop · \"The fixture.\""],
+  ["done", "2 agents done · 7 files changed · patches back"],
 ];
 
+function Row({ l, first }: { l: Line; first: boolean }) {
+  const [k, a, b] = l;
+  const gap = first ? "" : k === "cmd" || k === "you" ? "pt-2" : "";
+  if (k === "cmd")
+    return (
+      <p className={`text-hi ${gap}`}>
+        <span className="text-faint">$ </span>
+        {a}
+      </p>
+    );
+  if (k === "you")
+    return (
+      <p className={`text-hi ${gap}`}>
+        <span className="text-faint">&gt; </span>
+        {a}
+      </p>
+    );
+  if (k === "tool")
+    return (
+      <p className="text-mut">
+        <span className="text-[#d97757]">⏺ </span>
+        <span className="text-hi">{a}</span> <span className="text-faint">{b}</span>
+      </p>
+    );
+  if (k === "mail")
+    return (
+      <p className="text-mut">
+        <span className="text-[#5b9cf5]">✉ </span>
+        <span className="text-hi">{a}</span> {b}
+      </p>
+    );
+  return (
+    <p className="text-mut">
+      <span className="text-[#34c77b]">✓ </span>
+      {a}
+    </p>
+  );
+}
+
 const DEVICES: [string, number, string][] = [
-  ["your laptop", 34, "just you"],
-  ["desktop", 46, "claude, cursor"],
+  ["your laptop", 34, "orchestrator"],
+  ["desktop", 46, "claude"],
   ["macbook", 41, "codex"],
-  ["pixel-8", 58, "gemini"],
+  ["pixel-8", 18, "free"],
 ];
 
 export function AgentsSection() {
@@ -89,24 +132,14 @@ export function AgentsSection() {
           <div className="ag-term mt-8 flex flex-1 flex-col">
             <div className="flex items-center gap-2 border-b border-[var(--line)] px-4 py-3">
               <span className="size-2 rounded-full bg-[#34c77b]" />
-              <span className="text-[13px] text-hi">your laptop</span>
-              <span className="text-[13px] text-faint">· 3 devices online</span>
-              <span className="ml-auto rounded-md bg-[var(--chip-2)] px-2 py-0.5 font-mono text-[11px] text-mut">4 running</span>
+              <span className="text-[13px] text-hi">claude</span>
+              <span className="text-[13px] text-faint">· your laptop</span>
+              <span className="ml-auto rounded-md bg-[var(--chip-2)] px-2 py-0.5 font-mono text-[11px] text-mut">2 cells</span>
             </div>
             <div className="space-y-1.5 px-4 py-4 font-mono text-[12.5px] leading-[1.6]">
-              {LINES.map(([k, t], i) =>
-                k === "cmd" ? (
-                  <p key={i} className={`text-hi ${i ? "pt-2" : ""}`}>
-                    <span className="text-faint">$ </span>
-                    {t}
-                  </p>
-                ) : (
-                  <p key={i} className="text-mut">
-                    <span className="text-[#34c77b]">✓ </span>
-                    {t}
-                  </p>
-                ),
-              )}
+              {LINES.map((l, i) => (
+                <Row key={i} l={l} first={i === 0} />
+              ))}
               <p className="pt-2 text-hi">
                 <span className="text-faint">$ </span>
                 <span className="inline-block h-[1.1em] w-[0.55em] translate-y-[0.2em] animate-pulse bg-[var(--hi)]" />
