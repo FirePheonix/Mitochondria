@@ -133,8 +133,9 @@ export function Hero() {
         </h1>
         {/* two lines, a little wider than the headline above */}
         <p className="hero-sub mx-auto mt-8 max-w-[min(100%,80cqi,1000px)] text-[clamp(17px,1.95cqi,23px)]">
-          Your laptop has work to do. Let your other machines handle the <AgentChip agent="claude" />, <AgentChip agent="codex" />,{" "}
-          <AgentChip agent="gemini" /> or <AgentChip agent="opencode" /> agents.
+          Your laptop has work to do. Let your other machines handle the <span className="whitespace-nowrap"><AgentChip agent="claude" />,</span>{" "}
+          <span className="whitespace-nowrap"><AgentChip agent="codex" />,</span> <AgentChip agent="gemini" /> or{" "}
+          <span className="whitespace-nowrap"><AgentChip agent="opencode" /> agents.</span>
         </p>
 
         <div className="mt-10">
