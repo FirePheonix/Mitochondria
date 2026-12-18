@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Arrow, Check, Download, Github, Logo } from "./icons";
-import { ThemeToggle } from "./site-client";
+import { MobileMenu, ThemeToggle } from "./site-client";
 import { LoomDemo } from "./loom-demo";
 import { ProductTour } from "./walkthrough";
 import { OsDownload } from "./os-download";
@@ -84,6 +84,7 @@ export function Header() {
           <a href="#download" className="btn sm primary">
             Download
           </a>
+          <MobileMenu links={nav} extra={[["/login", "Sign in"], [REPO, "GitHub"]]} />
         </div>
       </nav>
     </header>
@@ -586,7 +587,7 @@ export function FinalCta() {
         <h2 className="h-sec mx-auto mt-8 max-w-3xl">
           Your machines are already enough.
           <br />
-          <span className="dim">Weave them together.</span>
+          <span className="dim">Weave them together & run agents.</span>
         </h2>
         <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
           <a href="#download" className="btn lg primary">

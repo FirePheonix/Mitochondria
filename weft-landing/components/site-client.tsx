@@ -1,7 +1,7 @@
 "use client";
 
 import Lenis from "lenis";
-import { useEffect, useSyncExternalStore } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 
 /** Smooth scrolling, smooth in-page links, the header's border and reveal-on-scroll. */
 export function SiteEffects() {
@@ -114,6 +114,56 @@ export function ThemeToggle() {
         </svg>
       )}
     </button>
+  );
+}
+
+/** The section links on a phone, where the header has no room for them. */
+export function MobileMenu({ links, extra }: { links: string[][]; extra: string[][] }) {
+  const [open, setOpen] = useState(false);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => {
+      if (!(e.target as HTMLElement).closest(".mnav")) setOpen(false);
+    };
+    const esc = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setOpen(false);
+    };
+    document.addEventListener("click", away);
+    document.addEventListener("keydown", esc);
+    return () => {
+      document.removeEventListener("click", away);
+      document.removeEventListener("keydown", esc);
+    };
+  }, [open]);
+  return (
+    <div className="mnav relative md:hidden">
+      <button
+        type="button"
+        onClick={() => setOpen((v) => !v)}
+        aria-expanded={open}
+        aria-controls="mnav-sheet"
+        aria-label={open ? "Close the menu" : "Open the menu"}
+        className="grid size-8 place-items-center rounded-lg bg-chip text-hi shadow-[inset_0_0_0_1px_var(--line)]"
+      >
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" aria-hidden>
+          <path className="mnav-bar" d={open ? "M6 6l12 12" : "M4 8h16"} />
+          <path className="mnav-bar" d={open ? "M18 6L6 18" : "M4 16h16"} />
+        </svg>
+      </button>
+      <div id="mnav-sheet" className="mnav-sheet" data-open={open} inert={!open}>
+        {links.map(([h, l]) => (
+          <a key={h} href={h} onClick={() => setOpen(false)}>
+            {l}
+          </a>
+        ))}
+        <hr />
+        {extra.map(([h, l]) => (
+          <a key={h} href={h} onClick={() => setOpen(false)} {...(h.startsWith("http") ? { target: "_blank", rel: "noreferrer" } : {})}>
+            {l}
+          </a>
+        ))}
+      </div>
+    </div>
   );
 }
 
