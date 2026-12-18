@@ -99,6 +99,36 @@ impl Cell {
         vec!["mcp".to_string(), "--cell".to_string(), dir.join("mito.json").to_string_lossy().into_owned()]
     }
 
+
+    /// What the agent is told about where it runs and how its work goes home.
+    pub fn brief(&self) -> String {
+        let from = match &self.parent {
+            Some(p) => format!("by job {p}"),
+            None => "by the orchestrator".to_string(),
+        };
+        let run = self.run.as_deref().unwrap_or("(none)");
+        let mut s = format!(
+            "You are a cell in a Mitochondria run: an agent started {from} on the device \"{}\", one of several devices working on the same run.\n\
+             - Run: {run}. Your job id: {}.\n\
+             - Your final message is your result. It goes back to whoever started you, so make it complete and self-contained.\n\
+             - Changes in your workspace go home as a patch, which the orchestrator reviews and applies. Do not push, open pull requests or deploy unless your task says to.\n\
+             - Send work to another device only if your task asks for it.\n",
+            self.device, self.job_id
+        );
+        if self.mito.is_some() {
+            s.push_str(
+                "- The `mito` tools let you work with the rest of the run: mito_peers (who else is in it, where, doing what), \
+                 mito_send (a message to a job id, \"parent\", \"orchestrator\" or \"run\" for everyone), mito_inbox (your messages; wait_secs waits for one), \
+                 and mito_spawn_agent / mito_run to split off work, which joins this run as your children.\n\
+                 - The same is there as the `mito` command: `mito peers`, `mito send <to> \"text\"`, `mito inbox --wait 60`.\n\
+                 - If only the orchestrator can answer a question, send it to \"parent\" and wait on mito_inbox rather than guessing.\n\
+                 - Check mito_inbox before you finish, in case someone needs something from you.\n",
+            );
+        } else {
+            s.push_str("- The mito tools are not installed on this device, so work on your own and put everything in your final message.\n");
+        }
+        s
+    }
 }
 
 fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
