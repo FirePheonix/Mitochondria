@@ -289,6 +289,11 @@ fn tools() -> Value {
             "name": "mito_inbox",
             "description": "Your unread messages from the other agents in this run. Set wait_secs to wait for one to arrive (at most 120), e.g. after asking your parent a question.",
             "inputSchema": { "type": "object", "properties": { "wait_secs": { "type": "integer" } } }
+        },
+        {
+            "name": "mito_runs",
+            "description": "Runs on this network: each orchestrator session and the jobs it started, whether its orchestrator is still there, job counts and unread messages. A run whose orchestrator stopped can be picked up with mito_adopt.",
+            "inputSchema": { "type": "object", "properties": {} }
         }
     ])
 }
@@ -633,6 +638,23 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
             let path = format!("/api/runs/{}/inbox?as={}&wait={wait}", crate::client::enc(&session_group()), crate::client::enc(&reader()));
             let msgs: Vec<mito_proto::Message> = client.get(&path).await?;
             Ok(json!(msgs.iter().map(|m| json!({ "from": m.from, "to": m.to, "text": m.text, "sent_ms": m.sent_ms })).collect::<Vec<_>>()))
+        }
+        "mito_runs" => {
+            let runs: Vec<mito_proto::RunView> = client.get("/api/runs").await?;
+            let me = session_group();
+            Ok(json!(runs.iter().map(|r| json!({
+                "run": r.id,
+                "this_session": r.id == me,
+                "orchestrator": if r.alive { "running" } else { "stopped" },
+                "agent": r.agent,
+                "device": r.device,
+                "queued": r.queued,
+                "running": r.running,
+                "succeeded": r.succeeded,
+                "failed": r.failed,
+                "cancelled": r.cancelled,
+                "unread": r.unread,
+            })).collect::<Vec<_>>()))
         }
         "mito_pause" | "mito_resume" => {
             let id = s(args, "job_id").ok_or_else(|| anyhow::anyhow!("job_id is required"))?;
