@@ -238,6 +238,13 @@ enum Cmd {
         #[arg(long)]
         run: Option<String>,
     },
+    /// Send a message to an agent in a run: a job id, parent, orchestrator, or run (everyone).
+    Send {
+        to: String,
+        text: String,
+        #[arg(long)]
+        run: Option<String>,
+    },
     /// Run a finished job again from the start, in the same run.
     Restart {
         id: String,
@@ -487,6 +494,13 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
             for p in peers {
                 println!("{:<14} {:<9} {:<10} {:<12} {}", p.id, p.agent, p.state, p.device.unwrap_or_default(), p.title);
             }
+            Ok(0)
+        }
+        Cmd::Send { to, text, run } => {
+            let run = pick_run(c, run).await?;
+            let from = if mcp::caller_job().is_some() { None } else { Some("user") };
+            let m: mito_proto::Message = c.post(&format!("/api/runs/{}/messages", enc(&run)), &serde_json::json!({ "to": to, "text": text, "from": from })).await?;
+            eprintln!("mito: sent to {} in {run}", m.to);
             Ok(0)
         }
         Cmd::Restart { id, device } => {
