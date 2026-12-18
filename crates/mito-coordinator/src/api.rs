@@ -54,6 +54,7 @@ pub fn router(c: Shared) -> Router {
         .route("/api/jobs/{id}/logs", get(logs))
         .route("/api/jobs/{id}/changes", get(changes))
         .route("/api/jobs/{id}/continue", post(continue_job))
+        .route("/api/jobs/{id}/restart", post(restart_job))
         .route("/api/sessions", get(sessions))
         .route("/api/agents", post(spawn_agent))
         .route("/api/events", get(events))
@@ -298,6 +299,23 @@ async fn spawn_agent(State(c): State<Shared>, Json(req): Json<AgentRequest>) -> 
 
 async fn job(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<mito_proto::Job> {
     c.job(&id).map(Json).ok_or_else(|| not_found("job"))
+}
+
+#[derive(Deserialize, Default)]
+struct RestartBody {
+    device: Option<String>,
+}
+
+async fn restart_job(
+    State(c): State<Shared>,
+    Path(id): Path<String>,
+    body: Option<Json<RestartBody>>,
+) -> Result<(StatusCode, Json<mito_proto::Job>), ApiError> {
+    let device = body.and_then(|b| b.0.device).filter(|d| !d.trim().is_empty());
+    match c.job(&id) {
+        None => Err(not_found("job")),
+        Some(_) => c.restart_job(&id, device).map(|j| (StatusCode::CREATED, Json(j))).map_err(bad),
+    }
 }
 
 async fn cancel(State(c): State<Shared>, Path(id): Path<String>) -> ApiResult<mito_proto::Job> {
