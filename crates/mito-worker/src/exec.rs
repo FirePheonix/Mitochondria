@@ -662,8 +662,27 @@ fn build_command(job_id: &str, spec: &JobSpec, ws: &Path, ctx: &ExecCtx) -> Resu
                 .cloned()
                 .or_else(|| platform::which(agent))
                 .ok_or_else(|| format!("{agent} is not installed on this device"))?;
-            let mut c = tokio::process::Command::new(exe);
-            c.args(agent_args(spec, agent, prompt, args));
+            // npm installs agents on Windows as .cmd shims; run what they point at.
+            let shim = platform::npm_shim(&exe);
+            let batch = shim.is_none() && exe.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("cmd") || e.eq_ignore_ascii_case("bat"));
+            let mut c = match shim {
+                Some((program, pre)) => {
+                    let mut c = tokio::process::Command::new(program);
+                    c.args(pre);
+                    c
+                }
+                None => tokio::process::Command::new(&exe),
+            };
+            let mut argv = agent_args(spec, agent, prompt, args);
+            if batch {
+                // A batch file can't be handed a line break; spaces keep the meaning.
+                for a in &mut argv {
+                    if a.contains('\n') {
+                        *a = a.replace("\r\n", " ").replace('\n', " ");
+                    }
+                }
+            }
+            c.args(argv);
             c
         }
     })
