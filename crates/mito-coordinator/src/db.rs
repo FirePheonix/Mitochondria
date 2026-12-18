@@ -72,6 +72,12 @@ CREATE TABLE IF NOT EXISTS messages (
     sent_ms INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS messages_run ON messages(run);
+CREATE TABLE IF NOT EXISTS mail_read (
+    run TEXT NOT NULL,
+    reader TEXT NOT NULL,
+    last_id INTEGER NOT NULL,
+    PRIMARY KEY (run, reader)
+);
 "#;
 
 impl Db {
@@ -223,6 +229,22 @@ impl Db {
                 sent_ms: r.get(5)?,
             })
         })?;
+        Ok(rows.collect::<std::result::Result<_, _>>()?)
+    }
+
+    pub fn set_read(&self, run: &str, reader: &str, last_id: u64) -> Result<()> {
+        self.conn.execute(
+            "INSERT INTO mail_read (run, reader, last_id) VALUES (?1, ?2, ?3)
+             ON CONFLICT(run, reader) DO UPDATE SET last_id = excluded.last_id",
+            params![run, reader, last_id as i64],
+        )?;
+        Ok(())
+    }
+
+    /// (run, reader, last message read)
+    pub fn reads(&self) -> Result<Vec<(String, String, u64)>> {
+        let mut st = self.conn.prepare("SELECT run, reader, last_id FROM mail_read")?;
+        let rows = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get::<_, i64>(2)? as u64)))?;
         Ok(rows.collect::<std::result::Result<_, _>>()?)
     }
 
