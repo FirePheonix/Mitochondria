@@ -97,6 +97,8 @@ pub async fn handle(client: &Client, line: &str) -> Option<Value> {
                 && let Ok(mut slot) = CLIENT_NAME.write()
             {
                 *slot = Some(name.to_string());
+                drop(slot);
+                BEAT_NOW.notify_one();
             }
             Ok(json!({
             "protocolVersion": params.get("protocolVersion").and_then(|v| v.as_str()).unwrap_or(PROTOCOL),
@@ -408,6 +410,8 @@ pub fn orchestrates() -> bool {
 pub fn adopt(run: &str) {
     *group_lock().write().unwrap_or_else(|e| e.into_inner()) = run.to_string();
     ORCHESTRATES.store(true, std::sync::atomic::Ordering::Relaxed);
+    // Say so now, so others see the run has an orchestrator again.
+    BEAT_NOW.notify_one();
 }
 
 /// The job this process runs in, when an agent running under mito calls.
@@ -425,6 +429,8 @@ fn reader() -> String {
 
 /// The agent on the other end, as it named itself in `initialize`.
 static CLIENT_NAME: std::sync::RwLock<Option<String>> = std::sync::RwLock::new(None);
+/// Beat now rather than at the next tick (once the agent has named itself).
+static BEAT_NOW: tokio::sync::Notify = tokio::sync::Notify::const_new();
 
 /// Mark a job as belonging to this session, and as the child of the job whose
 /// agent is calling (`MITO_JOB_ID`, set for jobs running under Mitochondria).
@@ -448,7 +454,10 @@ async fn heartbeat(client: Client) {
                 let _ = e; // the coordinator may be restarting; the next beat tries again
             }
         }
-        tokio::time::sleep(std::time::Duration::from_secs(10)).await;
+        tokio::select! {
+            _ = tokio::time::sleep(std::time::Duration::from_secs(10)) => {}
+            _ = BEAT_NOW.notified() => {}
+        }
     }
 }
 
