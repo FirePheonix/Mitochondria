@@ -123,6 +123,10 @@ async fn auth(State(c): State<Shared>, Query(q): Query<TokenQuery>, headers: Hea
     let token = bearer.or(query_token);
     let role = token.as_deref().and_then(|t| c.token_role(t.trim()));
     let caller = Caller { job: token.as_deref().and_then(|t| c.token_job(t.trim())) };
+    // A standby's token pulls copies and does nothing else.
+    if token.as_deref().is_some_and(|t| c.is_standby_token(t.trim())) && req.uri().path() != "/api/replica" {
+        return ApiError(StatusCode::FORBIDDEN, "a standby's token only pulls copies".into()).into_response();
+    }
     match role {
         None => ApiError(StatusCode::UNAUTHORIZED, "missing or invalid token".into()).into_response(),
         Some(role) if !role.can_use_api() => {
