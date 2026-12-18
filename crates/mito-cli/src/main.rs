@@ -578,7 +578,7 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
                 c.get(&format!("/api/runs/{}/messages", enc(&run))).await?
             } else {
                 let me = mcp::caller_job().unwrap_or_else(|| "user".into());
-                c.get(&format!("/api/runs/{}/inbox?as={}&wait={}", enc(&run), enc(&me), wait.min(120))).await?
+                c.get_waiting(&format!("/api/runs/{}/inbox?as={}&wait={}", enc(&run), enc(&me), wait.min(120)), wait.min(120)).await?
             };
             if msgs.is_empty() {
                 eprintln!("mito: no new messages in {run}");
