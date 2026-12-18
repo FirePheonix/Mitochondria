@@ -266,6 +266,7 @@ mod tests {
         let profile: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("mito.json")).unwrap()).unwrap();
         assert_eq!(profile["token"], "secret");
         assert_eq!(profile["group"], "mcp-laptop-1");
+        assert_eq!(profile["fallbacks"][0], "http://10.0.0.9:7070", "the standby, for when the main machine goes away");
         let mcp: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(dir.join("claude-mcp.json")).unwrap()).unwrap();
         assert_eq!(mcp["mcpServers"]["mito"]["args"][0], "mcp");
         let env = c.prepare(&dir, "opencode").unwrap();
