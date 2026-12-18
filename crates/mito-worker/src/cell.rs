@@ -22,6 +22,9 @@ pub struct Cell {
     pub device: String,
     /// The `mito` command, when this device has it.
     pub mito: Option<PathBuf>,
+    /// Where else the coordinator can be reached (`host:port`), for the
+    /// agent's `mito` when the main machine goes away.
+    pub fallbacks: Vec<String>,
 }
 
 /// The `mito` command next to this program (the desktop app and the CLI
@@ -66,7 +69,8 @@ impl Cell {
     /// environment (OpenCode, Gemini CLI).
     pub fn prepare(&self, dir: &Path, agent: &str) -> std::io::Result<Vec<(String, String)>> {
         std::fs::create_dir_all(dir)?;
-        let profile = json!({ "url": self.url, "token": self.token, "group": self.run, "job_id": self.job_id });
+        let fallbacks: Vec<String> = self.fallbacks.iter().map(|a| format!("http://{a}")).collect();
+        let profile = json!({ "url": self.url, "token": self.token, "group": self.run, "job_id": self.job_id, "fallbacks": fallbacks });
         write_private(&dir.join("mito.json"), &profile.to_string())?;
         let Some(mito) = &self.mito else { return Ok(Vec::new()) };
         let server_args = self.server_args(dir);
@@ -200,6 +204,7 @@ mod tests {
             parent: None,
             device: "desktop".into(),
             mito: mito.then(|| PathBuf::from("/opt/mito/mito")),
+            fallbacks: vec!["10.0.0.9:7070".into()],
         }
     }
 

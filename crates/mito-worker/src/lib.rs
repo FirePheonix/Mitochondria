@@ -931,6 +931,7 @@ impl Worker {
                         parent: spec.parent.clone(),
                         device: self.info.name.clone(),
                         mito: self.mito.clone().filter(|_| spec.backend == BackendKind::Process),
+                        fallbacks: self.fallbacks.clone(),
                     }),
                 };
                 let out = self.out_tx.clone();
