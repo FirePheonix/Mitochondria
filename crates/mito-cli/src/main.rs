@@ -377,7 +377,13 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
                 gb(s.mem_total_mb),
                 gb(s.mem_reserved_mb)
             );
-            println!("jobs: {} queued, {} running, {} finished\n", s.jobs_queued, s.jobs_running, s.jobs_finished);
+            println!("jobs: {} queued, {} running, {} finished", s.jobs_queued, s.jobs_running, s.jobs_finished);
+            if s.serving_as_standby {
+                println!("this is the standby, serving while the main machine is away");
+            } else if let Some(d) = &s.standby {
+                println!("standby: {d}{}", s.fallbacks.first().map(|a| format!(" (takes over at {a})")).unwrap_or_default());
+            }
+            println!();
             print_devices(&c.devices().await?);
             Ok(0)
         }
