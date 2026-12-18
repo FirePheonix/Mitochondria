@@ -60,4 +60,57 @@ impl Cell {
         }
         v
     }
+
+    /// Write the private files the agent's MCP config points at. Returns the
+    /// variables that wire it up for agents configured through the
+    /// environment (OpenCode, Gemini CLI).
+    pub fn prepare(&self, dir: &Path, agent: &str) -> std::io::Result<Vec<(String, String)>> {
+        std::fs::create_dir_all(dir)?;
+        let profile = json!({ "url": self.url, "token": self.token, "group": self.run, "job_id": self.job_id });
+        write_private(&dir.join("mito.json"), &profile.to_string())?;
+        let Some(mito) = &self.mito else { return Ok(Vec::new()) };
+        let server_args = self.server_args(dir);
+        let mito = mito.to_string_lossy().into_owned();
+        let mut env = Vec::new();
+        match agent.to_ascii_lowercase().as_str() {
+            "claude" => {
+                let cfg = json!({ "mcpServers": { "mito": { "type": "stdio", "command": mito, "args": server_args } } });
+                write_private(&dir.join("claude-mcp.json"), &cfg.to_string())?;
+            }
+            "opencode" => {
+                let mut cmd = vec![mito];
+                cmd.extend(server_args);
+                let cfg = json!({ "mcp": { "mito": { "type": "local", "command": cmd, "enabled": true } } });
+                env.push(("OPENCODE_CONFIG_CONTENT".to_string(), cfg.to_string()));
+            }
+            "gemini" => {
+                // System defaults: the lowest-precedence settings, merged with the user's own servers.
+                let cfg = json!({ "mcpServers": { "mito": { "command": mito, "args": server_args, "trust": true } } });
+                let file = dir.join("gemini-defaults.json");
+                write_private(&file, &cfg.to_string())?;
+                env.push(("GEMINI_CLI_SYSTEM_DEFAULTS_PATH".to_string(), file.to_string_lossy().into_owned()));
+            }
+            _ => {}
+        }
+        Ok(env)
+    }
+
+    fn server_args(&self, dir: &Path) -> Vec<String> {
+        vec!["mcp".to_string(), "--cell".to_string(), dir.join("mito.json").to_string_lossy().into_owned()]
+    }
+
+}
+
+fn write_private(path: &Path, text: &str) -> std::io::Result<()> {
+    #[cfg(unix)]
+    {
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut f = std::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path)?;
+        f.write_all(text.as_bytes())
+    }
+    #[cfg(not(unix))]
+    {
+        std::fs::write(path, text)
+    }
 }
