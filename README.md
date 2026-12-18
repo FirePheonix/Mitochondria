@@ -261,7 +261,7 @@ See [docs/monitoring.md](docs/monitoring.md).
 ## Development
 
 ```sh
-cargo test --workspace          # 36 tests: unit, a real multi-worker cluster, and the HTTP API
+cargo test --workspace          # about 290 tests: unit, real multi-worker clusters, chaos, failover, and the HTTP API
 cargo test -p mito-worker --test cluster -- --ignored   # also runs the real Claude Code CLI as a job
 cd mobile && npx tsc --noEmit
 ```
