@@ -134,17 +134,56 @@ fn backoff(attempt: u32) -> Duration {
 #[derive(Clone)]
 pub struct Client {
     http: reqwest::Client,
-    pub base: String,
+    /// The address in use: the profile's, or a fallback once it stopped
+    /// answering. Shared by clones, so they all move together.
+    current: std::sync::Arc<std::sync::RwLock<String>>,
+    /// The profile's address, then its fallbacks.
+    candidates: std::sync::Arc<Vec<String>>,
     token: String,
 }
 
 impl Client {
     pub fn new(p: &Profile) -> Client {
+        let main = normalize_url(&p.url);
+        let mut candidates = vec![main.clone()];
+        for f in &p.fallbacks {
+            let f = normalize_url(f);
+            if !candidates.contains(&f) {
+                candidates.push(f);
+            }
+        }
         Client {
             http: reqwest::Client::builder().timeout(Duration::from_secs(30)).build().expect("http client"),
-            base: normalize_url(&p.url),
+            current: std::sync::Arc::new(std::sync::RwLock::new(main)),
+            candidates: std::sync::Arc::new(candidates),
             token: p.token.clone(),
         }
+    }
+
+    /// The coordinator's address in use.
+    pub fn base(&self) -> String {
+        self.current.read().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Send the request `build` makes for an address. If the address in use
+    /// can't be connected to (so the request never left), try the others:
+    /// the main one first, then the fallbacks, and stay on the one that
+    /// answers.
+    async fn send(&self, build: impl Fn(&str) -> reqwest::RequestBuilder) -> Result<reqwest::Response> {
+        let first = self.base();
+        let err = match build(&first).send().await {
+            Ok(r) => return Ok(r),
+            Err(e) if !e.is_connect() => return Err(anyhow::Error::from(e).context(format!("cannot reach {first}"))),
+            Err(e) => e,
+        };
+        for other in self.candidates.iter().filter(|c| **c != first) {
+            if let Ok(r) = build(other).send().await {
+                eprintln!("mito: {first} isn't answering; using {other}");
+                *self.current.write().unwrap_or_else(|e| e.into_inner()) = other.clone();
+                return Ok(r);
+            }
+        }
+        Err(anyhow::Error::from(err).context(format!("cannot reach {first}")))
     }
 
     async fn read<T: DeserializeOwned>(resp: reqwest::Response) -> Result<T> {
@@ -164,21 +203,14 @@ impl Client {
     }
 
     pub async fn get<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
-        let r = self.http.get(format!("{}{path}", self.base)).bearer_auth(&self.token).send().await.with_context(|| format!("cannot reach {}", self.base))?;
+        let r = self.send(|b| self.http.get(format!("{b}{path}")).bearer_auth(&self.token)).await?;
         Self::read(r).await
     }
 
     /// `get` for a request the server holds open for up to `wait_secs` (a
     /// long poll), so the usual 30 s limit doesn't cut it off.
     pub async fn get_waiting<T: DeserializeOwned>(&self, path: &str, wait_secs: u64) -> Result<T> {
-        let r = self
-            .http
-            .get(format!("{}{path}", self.base))
-            .bearer_auth(&self.token)
-            .timeout(Duration::from_secs(wait_secs + 30))
-            .send()
-            .await
-            .with_context(|| format!("cannot reach {}", self.base))?;
+        let r = self.send(|b| self.http.get(format!("{b}{path}")).bearer_auth(&self.token).timeout(Duration::from_secs(wait_secs + 30))).await?;
         Self::read(r).await
     }
 
@@ -200,31 +232,17 @@ impl Client {
     }
 
     pub async fn delete<T: DeserializeOwned>(&self, path: &str) -> Result<T> {
-        let r = self.http.delete(format!("{}{path}", self.base)).bearer_auth(&self.token).send().await.with_context(|| format!("cannot reach {}", self.base))?;
+        let r = self.send(|b| self.http.delete(format!("{b}{path}")).bearer_auth(&self.token)).await?;
         Self::read(r).await
     }
 
     pub async fn post<T: DeserializeOwned>(&self, path: &str, body: &impl Serialize) -> Result<T> {
-        let r = self
-            .http
-            .post(format!("{}{path}", self.base))
-            .bearer_auth(&self.token)
-            .json(body)
-            .send()
-            .await
-            .with_context(|| format!("cannot reach {}", self.base))?;
+        let r = self.send(|b| self.http.post(format!("{b}{path}")).bearer_auth(&self.token).json(body)).await?;
         Self::read(r).await
     }
 
     pub async fn put<T: DeserializeOwned>(&self, path: &str, body: &impl Serialize) -> Result<T> {
-        let r = self
-            .http
-            .put(format!("{}{path}", self.base))
-            .bearer_auth(&self.token)
-            .json(body)
-            .send()
-            .await
-            .with_context(|| format!("cannot reach {}", self.base))?;
+        let r = self.send(|b| self.http.put(format!("{b}{path}")).bearer_auth(&self.token).json(body)).await?;
         Self::read(r).await
     }
 
@@ -289,7 +307,7 @@ impl Client {
 
     async fn open_events(&self, id: &str) -> Result<EventStream> {
         use tokio_tungstenite::tungstenite::client::IntoClientRequest;
-        let ws_url = format!("{}/api/events?job={}", self.base.replacen("http", "ws", 1), enc(id));
+        let ws_url = format!("{}/api/events?job={}", self.base().replacen("http", "ws", 1), enc(id));
         let mut req = ws_url.as_str().into_client_request()?;
         // In a header, so the token never lands in a URL or a proxy's log.
         req.headers_mut().insert("authorization", format!("Bearer {}", self.token).parse()?);

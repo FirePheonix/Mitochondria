@@ -322,7 +322,7 @@ async fn run(cli: Cli) -> Result<i32> {
             let c = Client::new(&p);
             let s = c.summary().await?;
             p.save()?;
-            println!("Logged in to {} ({} of {} devices online).", c.base, s.devices_online, s.devices_total);
+            println!("Logged in to {} ({} of {} devices online).", c.base(), s.devices_online, s.devices_total);
             Ok(0)
         }
         Cmd::Pair { url, code } => {
@@ -518,11 +518,12 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
             let v: serde_json::Value = c.post("/api/pair/code", &serde_json::json!({ "role": role })).await?;
             let code = v["code"].as_str().unwrap_or("?");
             println!("Pairing code: {code}  ({role}; valid 10 minutes)");
-            let addr = c.base.trim_start_matches("http://").trim_start_matches("https://");
+            let base = c.base();
+            let addr = base.trim_start_matches("http://").trim_start_matches("https://");
             if role == "worker" {
                 println!("On the new device: mito-worker --coordinator {addr} --pair {code}");
             } else {
-                println!("On the new device: mito pair --url {} {code}", c.base);
+                println!("On the new device: mito pair --url {} {code}", c.base());
             }
             Ok(0)
         }
