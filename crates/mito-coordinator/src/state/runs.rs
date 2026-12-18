@@ -242,6 +242,25 @@ impl Coordinator {
         Ok(msg)
     }
 
+    /// Unread messages for `reader` in `run`, marked read.
+    pub fn inbox(&self, run: &str, reader: &str) -> Vec<Message> {
+        let is_orchestrator = reader == ORCHESTRATOR || self.orchestrator_job(run).as_deref() == Some(reader);
+        let key = (run.to_string(), reader.to_string());
+        let mut m = self.mail();
+        let after = m.read.get(&key).copied().unwrap_or(0);
+        let out: Vec<Message> = m.for_reader(run, reader, is_orchestrator, after).cloned().collect();
+        if let Some(last) = out.last().map(|x| x.id) {
+            m.read.insert(key, last);
+            let _ = self.db().set_read(run, reader, last);
+        }
+        out
+    }
+
+    /// Every message of a run, for people reading along.
+    pub fn messages(&self, run: &str) -> Vec<Message> {
+        self.mail().messages.iter().filter(|m| m.run == run).cloned().collect()
+    }
+
 }
 
 #[cfg(test)]
