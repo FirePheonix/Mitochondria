@@ -208,6 +208,40 @@ impl Coordinator {
         out
     }
 
+    /// Send a message within `run`. `from` is the caller's job when it calls
+    /// with a job's own token, else `orchestrator` or `user`. `to` may be a
+    /// job id, `parent`, `orchestrator`, `user` or `run`.
+    pub fn send_message(&self, run: &str, from: &str, to: &str, text: &str) -> Result<Message> {
+        let text = text.trim();
+        if text.is_empty() {
+            bail!("the message is empty");
+        }
+        if text.chars().count() > mito_proto::MESSAGE_MAX_CHARS {
+            bail!("a message is at most {} characters", mito_proto::MESSAGE_MAX_CHARS);
+        }
+        let jobs = self.run_jobs(run);
+        let in_run = |id: &str| jobs.iter().any(|j| j.id == id);
+        if self.run_view(run).is_none() {
+            bail!("no run {run}");
+        }
+        let to = match to.trim() {
+            "parent" => match jobs.iter().find(|j| j.id == from) {
+                Some(j) => j.spec.parent.clone().filter(|p| in_run(p)).unwrap_or_else(|| ORCHESTRATOR.into()),
+                None => bail!("only a job has a parent"),
+            },
+            t @ (ORCHESTRATOR | EVERYONE | USER) => t.to_string(),
+            id if in_run(id) => id.to_string(),
+            other => bail!("{other} is not in run {run}: send to a job id from mito_peers, parent, orchestrator or run"),
+        };
+        let mut m = self.mail();
+        let msg = Message { id: m.next_id(), run: run.into(), from: from.into(), to, text: text.into(), sent_ms: now_ms() };
+        self.db().add_message(&msg)?;
+        m.messages.push(msg.clone());
+        drop(m);
+        self.mail_notify.notify_waiters();
+        Ok(msg)
+    }
+
 }
 
 #[cfg(test)]
