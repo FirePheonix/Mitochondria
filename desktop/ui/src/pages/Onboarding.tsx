@@ -4,7 +4,6 @@ import { app as appApi } from "../lib/api";
 import { useStore } from "../lib/store";
 import { navigate } from "../lib/router";
 import { Button, Field, Input } from "../components/ui";
-import { DotField } from "../components/DotField";
 
 export const Mark = ({ size = 28 }: { size?: number }) => (
   <svg width={size} height={size} viewBox="0 0 32 32" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" aria-hidden><path d="M9 11h14M9 16h14M9 21h14M13 7v18M19 7v18" /></svg>
@@ -38,8 +37,8 @@ export function Onboarding() {
 
   return (
     <div className="drag relative isolate flex h-full items-center justify-center overflow-auto g-canvas p-6">
-      <DotField variant="full" className="inset-0 h-full w-full" />
-      <div className="no-drag w-full max-w-[640px]">
+      <div className="ob-sky" aria-hidden />
+      <div className="no-drag ob-glass w-full max-w-[640px] p-7">
         <div className="mb-6 flex items-center gap-2"><Mark /><span className="text-xl font-semibold">mito</span></div>
         {step === "choose" ? (
           <>
