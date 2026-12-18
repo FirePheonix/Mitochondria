@@ -184,4 +184,17 @@ mod tests {
         assert!(new.contains("[profiles.fast]\nmodel = \"x\""));
     }
 
+    #[test]
+    fn json_settings_get_the_server_and_keep_the_rest() {
+        let v = json!({ "command": "/bin/mito", "args": ["mcp"] });
+        let out = upsert_json("{\"theme\":\"dark\",\"mcpServers\":{\"github\":{\"command\":\"gh\"}}}", &["mcpServers", "mito"], v.clone()).unwrap();
+        let parsed: Value = serde_json::from_str(&out).unwrap();
+        assert_eq!(parsed["theme"], "dark");
+        assert_eq!(parsed["mcpServers"]["github"]["command"], "gh");
+        assert_eq!(parsed["mcpServers"]["mito"], v);
+        assert_eq!(upsert_json(&out, &["mcpServers", "mito"], v.clone()).unwrap(), out, "already set up");
+        assert!(upsert_json("", &["mcp", "mito"], v.clone()).unwrap().contains("\"mito\""));
+        assert!(upsert_json("{ // comment\n}", &["mcp", "mito"], v).is_err());
+    }
+
 }
