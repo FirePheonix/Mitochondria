@@ -809,6 +809,32 @@ mod tests {
     use super::*;
 
     #[test]
+    fn npm_shims_resolve_to_what_they_run() {
+        let dir = std::env::temp_dir().join(format!("mito-shim-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("node_modules/@openai/codex/bin")).unwrap();
+        std::fs::create_dir_all(dir.join("node_modules/@opencode/cli/bin")).unwrap();
+        std::fs::write(dir.join("node_modules/@openai/codex/bin/codex.js"), "").unwrap();
+        std::fs::write(dir.join("node_modules/@opencode/cli/bin/opencode.exe"), "").unwrap();
+        std::fs::write(dir.join("node.exe"), "").unwrap();
+        let codex = dir.join("codex.cmd");
+        std::fs::write(&codex, "@ECHO off\r\nIF EXIST \"%dp0%\\node.exe\" (\r\n  SET \"_prog=%dp0%\\node.exe\"\r\n)\r\nendLocal & \"%_prog%\"  \"%dp0%\\node_modules\\@openai\\codex\\bin\\codex.js\" %*\r\n").unwrap();
+        let (prog, pre) = npm_shim(&codex).unwrap();
+        assert_eq!(prog, dir.join("node.exe"));
+        assert_eq!(PathBuf::from(&pre[0]), dir.join("node_modules/@openai/codex/bin/codex.js"));
+        let opencode = dir.join("opencode.cmd");
+        std::fs::write(&opencode, "CALL :find_dp0\r\n\"%dp0%\\node_modules\\@opencode\\cli\\bin\\opencode.exe\"   %*\r\n").unwrap();
+        let (prog, pre) = npm_shim(&opencode).unwrap();
+        assert_eq!(prog, dir.join("node_modules/@opencode/cli/bin/opencode.exe"));
+        assert!(pre.is_empty());
+        // Not a shim, or pointing nowhere: run it as it is.
+        std::fs::write(dir.join("other.cmd"), "echo hi %*\r\n").unwrap();
+        assert!(npm_shim(&dir.join("other.cmd")).is_none());
+        assert!(npm_shim(&dir.join("node.exe")).is_none());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn reserves_more_on_phones() {
         assert_eq!(default_reserve_mb(Platform::Android, 8192), 2730);
         assert_eq!(default_reserve_mb(Platform::Android, 3000), 1536);
