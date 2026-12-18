@@ -15,7 +15,7 @@ interface ConfirmOpts { title: string; text: string; ok: string; onOk: () => Pro
 interface Dialogs {
   newSession: (o?: NewSessionOpts) => void;
   runCommand: (script?: string) => void;
-  palette: () => void;
+  palette: (initial?: string) => void;
   shortcuts: () => void;
   confirm: (o: ConfirmOpts) => void;
   open: boolean;
@@ -31,7 +31,7 @@ export const useDialogs = () => {
 type State =
   | { kind: "session"; o: NewSessionOpts }
   | { kind: "command"; script: string }
-  | { kind: "palette" }
+  | { kind: "palette"; q: string }
   | { kind: "shortcuts" }
   | { kind: "confirm"; o: ConfirmOpts }
   | null;
@@ -42,7 +42,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
   const value = useMemo<Dialogs>(() => ({
     newSession: (o = {}) => setS({ kind: "session", o }),
     runCommand: (script = "") => setS({ kind: "command", script }),
-    palette: () => setS((p) => (p?.kind === "palette" ? null : { kind: "palette" })),
+    palette: (initial = "") => setS((p) => (p?.kind === "palette" && p.q === initial ? null : { kind: "palette", q: initial })),
     shortcuts: () => setS({ kind: "shortcuts" }),
     confirm: (o) => setS({ kind: "confirm", o }),
     open: s != null,
@@ -52,7 +52,7 @@ export function DialogProvider({ children }: { children: ReactNode }) {
       {children}
       {s?.kind === "session" && <NewSession opts={s.o} onClose={close} />}
       {s?.kind === "command" && <RunCommand script={s.script} onClose={close} />}
-      {s?.kind === "palette" && <CommandPalette onClose={close} />}
+      {s?.kind === "palette" && <CommandPalette key={s.q} initial={s.q} onClose={close} />}
       {s?.kind === "shortcuts" && <Shortcuts onClose={close} />}
       {s?.kind === "confirm" && <Confirm o={s.o} onClose={close} />}
     </Ctx.Provider>

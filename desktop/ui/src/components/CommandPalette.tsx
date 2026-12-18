@@ -1,105 +1,214 @@
-import { Bot, CornerDownLeft, Cpu, Home, Layers, ListChecks, Moon, Pause, Play, Plus, Search, Settings, Smartphone, Terminal, Timer, Workflow } from "lucide-react";
+import {
+  Bot, ChevronRight, Cpu, Hash, HelpCircle, Home, Keyboard, Layers, ListChecks, Moon, PanelLeft, Pause, Play, Plus, Settings, Smartphone, SquareTerminal, Sun, Terminal, Timer, Workflow,
+} from "lucide-react";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { app as appApi } from "../lib/api";
-import { jobTitle, agentName } from "../lib/format";
+import { agentName, ago, jobAgent, jobTitle, stateLabel } from "../lib/format";
 import { navigate, type Page } from "../lib/router";
 import { useStore } from "../lib/store";
 import { useTheme } from "../lib/theme";
 import { AgentIcon } from "./AgentIcon";
 import { useDialogs } from "./dialogs";
+import { useLayout } from "./layout";
+import { PlatformIcon } from "./PlatformIcon";
+import { StateIcon } from "./ui";
 
-interface Item { id: string; group: string; label: string; hint?: string; icon: ReactNode; run: () => void }
+/**
+ * Quick open, dropped from the top of the window. A prefix picks the mode:
+ *   >  actions and pages      !  run a shell command     ?  ask an agent
+ *   #  find a job             @  find a device           (none) everything
+ */
+type Mode = ">" | "!" | "?" | "#" | "@" | "";
+const MODES: Mode[] = [">", "!", "?", "#", "@"];
 
-export function CommandPalette({ onClose }: { onClose: () => void }) {
+interface Item {
+  id: string;
+  label: ReactNode;
+  text: string;        // what the filter matches against
+  hint?: ReactNode;    // dim text after the label
+  right?: ReactNode;   // keys or a note at the right edge
+  icon: ReactNode;
+  run: () => void;
+  keep?: boolean;      // choosing it changes the query instead of closing
+  section?: string;
+}
+
+function Keys({ k }: { k: string[] }) {
+  return (
+    <span className="flex items-center gap-1 text-[11px] text-faint">
+      {k.map((x, i) => (
+        <span key={i} className="flex items-center gap-1">
+          {i > 0 && <span>+</span>}
+          <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded-[4px] border border-line-strong bg-chip px-1.5 font-sans text-[11px] text-muted">{x}</kbd>
+        </span>
+      ))}
+    </span>
+  );
+}
+
+export function CommandPalette({ onClose, initial = "" }: { onClose: () => void; initial?: string }) {
   const store = useStore();
   const d = useDialogs();
+  const { toggle: toggleSidebar } = useLayout();
   const [pref, setTheme] = useTheme();
-  const [q, setQ] = useState("");
+  const [q, setQ] = useState(initial);
   const [sel, setSel] = useState(0);
+  const input = useRef<HTMLInputElement>(null);
   const list = useRef<HTMLDivElement>(null);
-  const { app, sessions, jobs } = store;
+  const { app, sessions, jobs, devices } = store;
 
-  const items = useMemo<Item[]>(() => {
+  const mode: Mode = MODES.includes(q.slice(0, 1) as Mode) ? (q.slice(0, 1) as Mode) : "";
+  const rest = (mode ? q.slice(1) : q).trim();
+  const dark = document.documentElement.classList.contains("dark");
+  const control = !!app?.can_control;
+
+  const actions = useMemo<Item[]>(() => {
     if (!app) return [];
-    const go = (page: Page, label: string, icon: ReactNode): Item => ({ id: `go-${page}`, group: "Go to", label, icon, run: () => navigate(page) });
+    const go = (page: Page, label: string, icon: ReactNode, keys?: string[]): Item => ({ id: `go-${page}`, label: `Go to ${label}`, text: `go ${label} page`, icon, right: keys && <Keys k={keys} />, run: () => navigate(page) });
     const out: Item[] = [];
-    if (app.can_control) {
-      out.push(
-        { id: "new-session", group: "Actions", label: "New session", hint: "Start an agent", icon: <Plus size={14} />, run: () => d.newSession() },
-        { id: "run-command", group: "Actions", label: "Run a command", icon: <Terminal size={14} />, run: () => d.runCommand() },
-      );
-    }
-    if (app.is_admin) out.push({ id: "pair", group: "Actions", label: "Pair a device", hint: "Get a one-time code", icon: <Smartphone size={14} />, run: () => navigate("settings", "network") });
-    if (app.worker) {
-      out.push({
-        id: "sharing", group: "Actions", label: app.sharing.paused ? "Resume sharing this computer" : "Pause sharing this computer",
-        icon: app.sharing.paused ? <Play size={14} /> : <Pause size={14} />,
-        run: () => appApi.setSharing({ ...app.sharing, paused: !app.sharing.paused }).then(store.setApp).then(() => store.toast(app.sharing.paused ? "Sharing resumed" : "Sharing paused")).catch(store.fail),
-      });
-    }
-    out.push({ id: "theme", group: "Actions", label: `Theme: ${pref === "dark" ? "switch to light" : "switch to dark"}`, icon: <Moon size={14} />, run: () => setTheme(pref === "dark" ? "light" : "dark") });
-    if (app.can_control) {
-      out.push(
-        go("home", "Home", <Home size={14} />), go("sessions", "Sessions", <Layers size={14} />), go("jobs", "Jobs", <ListChecks size={14} />),
-        go("devices", "Devices", <Cpu size={14} />), go("loom", "Loom", <Workflow size={14} />), go("schedules", "Schedules", <Timer size={14} />),
-      );
-    } else out.push(go("home", "Home", <Home size={14} />));
-    out.push(go("settings", "Settings", <Settings size={14} />));
-    for (const s of sessions.filter((x) => x.resumable).slice(0, 8)) {
-      out.push({ id: `cont-${s.id}`, group: "Continue a session", label: s.title, hint: agentName(s.agent), icon: <AgentIcon agent={s.agent} size={14} />, run: () => navigate("sessions", s.id) });
-    }
-    for (const j of jobs.slice(0, 40)) {
-      out.push({ id: `job-${j.id}`, group: "Jobs", label: jobTitle(j), hint: j.id, icon: <Bot size={14} />, run: () => navigate("jobs", j.id) });
-    }
+    if (control) out.push(
+      { id: "new-session", label: "New session", text: "new session agent start", icon: <Plus size={15} />, right: <Keys k={["N"]} />, run: () => d.newSession() },
+      { id: "run-command", label: "Run a command", text: "run command shell", icon: <Terminal size={15} />, right: <Keys k={["C"]} />, run: () => d.runCommand() },
+      { id: "terminal", label: "Open a terminal", hint: "Claude Code, Codex or a shell on any device", text: "terminal open claude codex shell interactive", icon: <SquareTerminal size={15} />, right: <Keys k={["G", "T"]} />, run: () => navigate("terminals") },
+    );
+    if (app.is_admin) out.push({ id: "pair", label: "Add a device", hint: "get a one-time code", text: "add pair device phone code", icon: <Smartphone size={15} />, run: () => navigate("settings", "network") });
+    if (app.worker) out.push({
+      id: "sharing", label: app.sharing.paused ? "Resume sharing this computer" : "Pause sharing this computer", text: "sharing pause resume", icon: app.sharing.paused ? <Play size={15} /> : <Pause size={15} />,
+      run: () => appApi.setSharing({ ...app.sharing, paused: !app.sharing.paused }).then(store.setApp).then(() => store.toast(app.sharing.paused ? "Sharing resumed" : "Sharing paused")).catch(store.fail),
+    });
+    out.push(
+      { id: "theme", label: dark ? "Switch to light theme" : "Switch to dark theme", text: "theme light dark appearance", icon: dark ? <Sun size={15} /> : <Moon size={15} />, run: () => setTheme(dark || pref === "dark" ? "light" : "dark") },
+      { id: "sidebar", label: "Show or hide the sidebar", text: "sidebar toggle hide show", icon: <PanelLeft size={15} />, right: <Keys k={["Ctrl", "B"]} />, run: toggleSidebar },
+      { id: "keys", label: "Keyboard shortcuts", text: "keyboard shortcuts help", icon: <Keyboard size={15} />, right: <Keys k={["?"]} />, run: () => d.shortcuts() },
+    );
+    if (control) out.push(
+      go("home", "Home", <Home size={15} />, ["G", "H"]), go("sessions", "Sessions", <Layers size={15} />, ["G", "S"]), go("terminals", "Terminals", <SquareTerminal size={15} />, ["G", "T"]), go("jobs", "Jobs", <ListChecks size={15} />, ["G", "J"]),
+      go("devices", "Devices", <Cpu size={15} />, ["G", "D"]), go("loom", "Loom", <Workflow size={15} />, ["G", "L"]), go("schedules", "Schedules", <Timer size={15} />),
+    );
+    else out.push(go("home", "Home", <Home size={15} />));
+    out.push(go("settings", "Settings", <Settings size={15} />));
     return out;
-  }, [app, sessions, jobs, pref, d, store, setTheme]);
+  }, [app, control, dark, pref, d, store, setTheme, toggleSidebar]);
 
-  const shown = useMemo(() => {
-    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    const hit = items.filter((i) => words.every((w) => `${i.label} ${i.hint ?? ""} ${i.group}`.toLowerCase().includes(w)));
-    return q ? hit.slice(0, 30) : hit.filter((i) => i.group !== "Jobs").slice(0, 30);
-  }, [items, q]);
+  const jobItems = useMemo<Item[]>(() => jobs.slice(0, 60).map((j) => {
+    const agent = jobAgent(j);
+    return {
+      id: `job-${j.id}`, label: jobTitle(j), text: `${jobTitle(j)} ${j.id} ${agent ?? "shell"}`,
+      icon: <StateIcon state={j.state} size={15} />, hint: agent ? agentName(agent) : "shell",
+      right: <span className="text-xs text-faint">{stateLabel(j.state)} · {ago(j.created_ms)}</span>, run: () => navigate("jobs", j.id),
+    };
+  }), [jobs]);
+
+  const sessionItems = useMemo<Item[]>(() => sessions.slice(0, 40).map((s) => ({
+    id: `ses-${s.id}`, label: s.title, text: `${s.title} ${s.agent} session`, icon: <AgentIcon agent={s.agent} size={15} />,
+    hint: s.resumable ? "can continue" : undefined, right: <span className="text-xs text-faint">{ago(Date.parse(s.updated_at))}</span>, run: () => navigate("sessions", s.id),
+  })), [sessions]);
+
+  const deviceItems = useMemo<Item[]>(() => devices.map((dv) => ({
+    id: `dev-${dv.info.device_id}`, label: dv.info.name, text: `${dv.info.name} ${dv.info.platform} ${dv.info.hostname} device`,
+    icon: <PlatformIcon platform={dv.info.platform} size={15} />, hint: dv.info.os_version,
+    right: <span className={`text-xs ${dv.online ? "text-ok" : "text-faint"}`}>{dv.online ? "online" : "offline"}</span>, run: () => navigate("devices", dv.info.device_id),
+  })), [devices]);
+
+  const shown = useMemo<Item[]>(() => {
+    const words = rest.toLowerCase().split(/\s+/).filter(Boolean);
+    const match = (xs: Item[]) => xs.filter((i) => words.every((w) => i.text.toLowerCase().includes(w)));
+    const setMode = (m: Mode) => () => { setQ(m); input.current?.focus(); };
+    if (mode === ">") return match(actions);
+    if (mode === "#") return match(jobItems).slice(0, 40);
+    if (mode === "@") return match(deviceItems);
+    if (mode === "!") {
+      if (!control) return [];
+      return [{ id: "run", label: rest ? <>Run <code className="font-mono text-[12.5px]">{rest}</code></> : "Type a shell command to run", text: "", hint: rest ? "on the best device" : undefined, icon: <Terminal size={15} />, right: rest ? <Keys k={["Enter"]} /> : undefined, run: () => rest ? d.runCommand(rest) : undefined, keep: !rest }];
+    }
+    if (mode === "?") {
+      if (!control) return [];
+      const agents = [...new Set(["claude", ...devices.flatMap((dv) => dv.info.agents.map((a) => a.kind))])];
+      return agents.map((a) => ({ id: `ask-${a}`, label: rest ? <>Ask {agentName(a)}: <span className="text-muted">{rest}</span></> : `Ask ${agentName(a)}`, text: a, icon: <AgentIcon agent={a} size={15} />, right: a === "claude" && rest ? <Keys k={["Enter"]} /> : undefined, run: () => d.newSession({ agent: a, prompt: rest }) }));
+    }
+    if (!rest) {
+      const modes: Item[] = [
+        { id: "m>", label: "Show and run actions", hint: ">", text: "", icon: <ChevronRight size={15} />, right: <Keys k={["Ctrl", "Shift", "P"]} />, run: setMode(">"), keep: true, section: "Go" },
+        ...(control ? [
+          { id: "m!", label: "Run a shell command", hint: "!", text: "", icon: <Terminal size={15} />, right: <Keys k={["C"]} />, run: setMode("!"), keep: true },
+          { id: "m?", label: "Ask an agent", hint: "?", text: "", icon: <Bot size={15} />, right: <Keys k={["N"]} />, run: setMode("?"), keep: true },
+          { id: "m#", label: "Find a job", hint: "#", text: "", icon: <Hash size={15} />, run: setMode("#"), keep: true },
+          { id: "m@", label: "Find a device", hint: "@", text: "", icon: <Cpu size={15} />, run: setMode("@"), keep: true },
+        ] : []),
+        { id: "m-help", label: "Keyboard shortcuts", hint: "?", text: "", icon: <HelpCircle size={15} />, right: <Keys k={["?"]} />, run: () => d.shortcuts() },
+      ];
+      const recent = [...sessionItems.slice(0, 3), ...jobItems.slice(0, 3)].map((i, n) => ({ ...i, section: n === 0 ? "Recently opened" : undefined }));
+      return [...modes, ...recent];
+    }
+    const hits = [...match(actions), ...match(sessionItems), ...match(jobItems), ...match(deviceItems)];
+    return hits.slice(0, 40);
+  }, [mode, rest, actions, jobItems, sessionItems, deviceItems, control, devices, d]);
 
   useEffect(() => setSel(0), [q]);
   useEffect(() => { list.current?.querySelector(`[data-i="${sel}"]`)?.scrollIntoView({ block: "nearest" }); }, [sel]);
 
-  const choose = (i: Item | undefined) => { if (!i) return; onClose(); i.run(); };
+  const choose = (i: Item | undefined) => {
+    if (!i) return;
+    if (i.keep) { i.run(); return; }
+    onClose();
+    i.run();
+  };
   const onKey = (e: React.KeyboardEvent) => {
     if (e.key === "ArrowDown") { e.preventDefault(); setSel((s) => Math.min(shown.length - 1, s + 1)); }
     else if (e.key === "ArrowUp") { e.preventDefault(); setSel((s) => Math.max(0, s - 1)); }
     else if (e.key === "Enter") { e.preventDefault(); choose(shown[sel]); }
-    else if (e.key === "Escape") onClose();
+    else if (e.key === "Escape") { e.preventDefault(); onClose(); }
+    else if (e.key === "Backspace" && q.length === 1 && mode) { /* falls through to clear the prefix */ }
   };
 
-  let lastGroup = "";
+  const placeholder = {
+    ">": "Type an action or a page",
+    "!": "Type a shell command, then Enter",
+    "?": "Describe the task for the agent",
+    "#": "Search jobs by name, id or agent",
+    "@": "Search devices",
+    "": control ? "Search sessions, jobs and devices (type > for actions, ! to run, ? to ask an agent)" : "Search pages and actions (type > for actions)",
+  }[mode];
+
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[14vh]" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div role="dialog" aria-label="Command palette" className="fade-in w-[560px] max-w-full overflow-hidden rounded-xl bg-surface shadow-[var(--shadow)]" onKeyDown={onKey}>
-        <div className="flex items-center gap-2 border-b border-line px-3">
-          <Search size={15} className="text-faint" />
-          <input autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder="Type a command or search" spellCheck={false}
-            className="h-11 flex-1 bg-transparent text-base outline-none placeholder:text-faint" />
+    <div className="fixed inset-0 z-50" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
+      <div role="dialog" aria-label="Quick open" onKeyDown={onKey}
+        className="drop-in absolute left-1/2 top-[9px] w-[min(680px,calc(100vw-32px))] -translate-x-1/2 overflow-hidden rounded-xl border border-line-strong g-overlay shadow-[var(--shadow)]">
+        <div className="flex items-center gap-2 px-3">
+          <input ref={input} autoFocus value={q} onChange={(e) => setQ(e.target.value)} placeholder={placeholder} spellCheck={false} aria-label="Quick open"
+            className="h-11 min-w-0 flex-1 bg-transparent text-base outline-none placeholder:text-faint" />
         </div>
-        <div ref={list} className="max-h-[48vh] overflow-auto p-1.5">
-          {shown.length === 0 && <p className="px-3 py-6 text-center text-muted">Nothing matches</p>}
-          {shown.map((i, n) => {
-            const head = i.group !== lastGroup ? i.group : null;
-            lastGroup = i.group;
-            return (
-              <div key={i.id}>
-                {head && <div className="px-2 pb-1 pt-2 text-xs font-medium text-faint">{head}</div>}
-                <button type="button" data-i={n} onMouseMove={() => setSel(n)} onClick={() => choose(i)}
-                  className={`flex h-8 w-full items-center gap-2.5 rounded-md px-2 text-left ${n === sel ? "bg-active" : ""}`}>
-                  <span className="text-muted">{i.icon}</span>
-                  <span className="min-w-0 flex-1 truncate">{i.label}</span>
-                  {i.hint && <span className="shrink-0 font-mono text-xs text-faint">{i.hint}</span>}
-                  {n === sel && <CornerDownLeft size={12} className="text-faint" />}
-                </button>
-              </div>
-            );
-          })}
+        <div ref={list} className="max-h-[min(440px,60vh)] overflow-auto border-t border-line p-1.5">
+          {shown.length === 0 && <p className="px-3 py-6 text-center text-muted">{mode === "!" || mode === "?" ? "Only devices that control the network can start work." : "Nothing matches"}</p>}
+          {shown.map((i, n) => (
+            <div key={i.id}>
+              {i.section && n > 0 && <div className="mx-2 my-1.5 border-t border-line" />}
+              <button type="button" data-i={n} onMouseMove={() => setSel(n)} onClick={() => choose(i)}
+                className={`flex h-[34px] w-full items-center gap-2.5 rounded-md px-2.5 text-left transition-colors duration-75 ${n === sel ? "bg-active" : ""}`}>
+                <span className="flex w-4 shrink-0 justify-center text-muted">{i.icon}</span>
+                <span className="min-w-0 truncate">{i.label}</span>
+                {i.hint && <span className="shrink-0 truncate text-xs text-faint">{i.hint}</span>}
+                <span className="ml-auto flex shrink-0 items-center gap-2 pl-3">
+                  {i.section === "Recently opened" && <span className="text-xs text-muted">recently opened</span>}
+                  {i.right}
+                </span>
+              </button>
+            </div>
+          ))}
         </div>
       </div>
     </div>
+  );
+}
+
+/** The bar in every page header that opens quick open. */
+export function QuickOpenBar() {
+  const d = useDialogs();
+  return (
+    <button type="button" onClick={() => d.palette()} aria-label="Search (Ctrl K)"
+      className="no-drag group flex h-8 w-full max-w-[460px] items-center gap-2 rounded-lg border border-line bg-surface/85 px-3 text-sm text-faint backdrop-blur-md transition-colors hover:border-line-strong hover:text-muted">
+      <span className="min-w-0 flex-1 truncate text-left">Search or run anything</span>
+      <span className="flex items-center gap-1 text-[11px]"><kbd className="rounded-[4px] border border-line-strong px-1 font-sans">Ctrl</kbd><kbd className="rounded-[4px] border border-line-strong px-1 font-sans">K</kbd></span>
+    </button>
   );
 }

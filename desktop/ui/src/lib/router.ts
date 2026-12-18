@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
-export type Page = "home" | "sessions" | "jobs" | "devices" | "loom" | "schedules" | "settings";
-const PAGES: Page[] = ["home", "sessions", "jobs", "devices", "loom", "schedules", "settings"];
+export type Page = "home" | "sessions" | "terminals" | "jobs" | "devices" | "loom" | "schedules" | "settings";
+const PAGES: Page[] = ["home", "sessions", "terminals", "jobs", "devices", "loom", "schedules", "settings"];
 
 export interface Route {
   page: Page;

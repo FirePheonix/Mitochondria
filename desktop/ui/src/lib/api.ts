@@ -30,6 +30,16 @@ export const app = {
   openUrl: (url: string) => invoke<void>("open_url", { url }),
 };
 
+export type AccountUser = { sub: string; email: string; name: string; picture?: string };
+export type Account = { user: AccountUser; expires_at: number; server: string } | null;
+
+/** The Weft account: sign-in happens in the system browser (see docs/accounts-and-sign-in.md). */
+export const account = {
+  get: () => invoke<Account>("account_get"),
+  signIn: () => invoke<AccountUser>("account_sign_in"),
+  signOut: () => invoke<null>("account_sign_out"),
+};
+
 export const jobs = {
   list: () => call<Job[]>("GET", "/api/jobs?limit=500"),
   get: (jobId: string) => call<Job>("GET", `/api/jobs/${id(jobId)}`),
@@ -54,6 +64,16 @@ export const jobs = {
       ...(o.device ? { device: o.device } : {}),
       ...(o.repo ? { repo: o.repo } : {}),
       ...(o.timeout_secs ? { timeout_secs: o.timeout_secs } : {}),
+    }),
+  openTerminal: (o: { name: string; script: string; device?: string; path?: string; mem_mb: number; cols: number; rows: number }) =>
+    call<Job>("POST", "/api/jobs", {
+      name: o.name,
+      kind: { type: "shell", script: o.script },
+      resources: { mem_mb: o.mem_mb, cpu: 1 },
+      limits: {},
+      placement: o.device ? { device: o.device } : {},
+      workspace: o.path ? { type: "path", path: o.path } : { type: "isolated" },
+      pty: { cols: o.cols, rows: o.rows },
     }),
   input: (jobId: string, data: string) => call("POST", `/api/jobs/${id(jobId)}/input`, { data }),
   resize: (jobId: string, cols: number, rows: number) => call("POST", `/api/jobs/${id(jobId)}/resize`, { cols, rows }),
