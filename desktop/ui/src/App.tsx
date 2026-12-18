@@ -2,11 +2,13 @@ import { useEffect } from "react";
 import { DialogProvider, useDialogs } from "./components/dialogs";
 import { LayoutProvider, Sidebar, useLayout } from "./components/layout";
 import { Toasts } from "./components/Toasts";
+import { DotField } from "./components/DotField";
 import { navigate, useRoute, type Page } from "./lib/router";
 import { StoreProvider, useStore } from "./lib/store";
 import { Onboarding } from "./pages/Onboarding";
 import { Home } from "./pages/Home";
 import { Sessions } from "./pages/Sessions";
+import { Terminals } from "./pages/Terminals";
 import { Jobs } from "./pages/Jobs";
 import { Devices } from "./pages/Devices";
 import { Loom } from "./pages/Loom";
@@ -16,12 +18,12 @@ import { SettingsPage } from "./pages/Settings";
 export function App() {
   return (
     <StoreProvider>
-      <DialogProvider>
-        <LayoutProvider>
+      <LayoutProvider>
+        <DialogProvider>
           <Root />
           <Toasts />
-        </LayoutProvider>
-      </DialogProvider>
+        </DialogProvider>
+      </LayoutProvider>
     </StoreProvider>
   );
 }
@@ -33,7 +35,7 @@ function Root() {
   return <Shell />;
 }
 
-const GO: Record<string, Page> = { h: "home", s: "sessions", j: "jobs", d: "devices", l: "loom" };
+const GO: Record<string, Page> = { h: "home", s: "sessions", t: "terminals", j: "jobs", d: "devices", l: "loom" };
 
 function Shell() {
   const route = useRoute();
@@ -42,12 +44,14 @@ function Shell() {
   const { sidebar } = useLayout();
 
   // Keep controllers-only pages away from a shares-only computer.
-  const page: Page = !app?.can_control && ["sessions", "jobs", "devices", "loom", "schedules"].includes(route.page) ? "home" : route.page;
+  const page: Page = !app?.can_control && ["sessions", "terminals", "jobs", "devices", "loom", "schedules"].includes(route.page) ? "home" : route.page;
 
   useEffect(() => {
     let g = 0;
     const on = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") { e.preventDefault(); d.palette(); return; }
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && e.shiftKey && e.key.toLowerCase() === "p") { e.preventDefault(); d.palette(">"); return; }
+      if (mod && (e.key.toLowerCase() === "k" || e.key.toLowerCase() === "p")) { e.preventDefault(); d.palette(); return; }
       const el = e.target as HTMLElement;
       if (e.ctrlKey || e.metaKey || e.altKey || d.open || el.matches("input, textarea, select, [contenteditable]") || el.closest(".xterm, .loom")) return;
       const k = e.key.toLowerCase();
@@ -64,9 +68,11 @@ function Shell() {
   return (
     <div className="flex h-full">
       {sidebar && <Sidebar route={route} />}
-      <main className="flex min-w-0 flex-1 flex-col bg-canvas">
+      <main className="relative isolate flex min-w-0 flex-1 flex-col g-canvas">
+        <DotField variant="hero" className="inset-x-0 top-0 h-[230px]" />
         {page === "home" && <Home />}
         {page === "sessions" && <Sessions route={route} />}
+        {page === "terminals" && <Terminals route={route} />}
         {page === "jobs" && <Jobs route={route} />}
         {page === "devices" && <Devices route={route} />}
         {page === "loom" && <Loom />}

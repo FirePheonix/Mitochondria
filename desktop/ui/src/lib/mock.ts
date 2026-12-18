@@ -18,6 +18,7 @@ let app: AppState = {
   version: "0.1.3",
 };
 let autostart = true;
+let account: { user: { sub: string; email: string; name: string }; expires_at: number; server: string } | null = null;
 
 const dev = (id: string, name: string, platform: string, os: string, o: Partial<Device["resources"]> & { online?: boolean; agents?: string[]; running?: string[]; draining?: boolean } = {}): Device => ({
   info: {
@@ -53,6 +54,9 @@ const job = (id: string, spec: Job["spec"], state: JobState, device: string | nu
 const summary = (text: string, turns: number, cost: number, files: number, added: number, removed: number) => ({ text, turns, cost_usd: cost, files_changed: files, added, removed });
 
 let jobs: Job[] = [
+  job("t-claude", { ...shellSpec("claude"), name: "Claude Code", pty: { cols: 120, rows: 32 }, workspace: { type: "path", path: "D:\\projects\\weft" } }, "running", "dev-desktop", 22, { mem_now_mb: 610 }),
+  job("t-shell", { ...shellSpec("bash -l"), name: "Shell", pty: { cols: 120, rows: 32 } }, "running", "dev-linux", 14, { mem_now_mb: 48 }),
+  job("t-codex", { ...shellSpec("codex"), name: "Codex", pty: { cols: 120, rows: 32 } }, "queued", "dev-mbp", 1, { pending_reason: "waiting for memory on macbook" }),
   job("j-refactor", agentSpec("claude", "Refactor the scheduler so placement and retries live in separate modules", { pty: undefined }), "running", "dev-desktop", 9, { mem_now_mb: 1240, activity: { now: "Editing crates/weft-coordinator/src/place.rs" }, changes: { files: 4, insertions: 212, deletions: 87 } }),
   job("j-bench", shellSpec("cargo bench --workspace -- --save-baseline main"), "running", "dev-desktop", 6, { mem_now_mb: 560 }),
   job("j-docs", agentSpec("gemini", "Write the setup guide for Android with screenshots placeholders"), "running", "dev-mbp", 14, { mem_now_mb: 700, activity: { now: "Reading docs/android.md" } }),
@@ -118,6 +122,31 @@ const claudeLog = (j: Job): LogChunk[] => {
   return lines.map((data, i) => ({ seq: i, stream: "stdout", data: data + "\n" }));
 };
 
+const E = "\u001b[";
+const ptyLog = (j: Job): LogChunk[] => {
+  const lines = j.spec.name === "Claude Code" ? [
+    `${E}38;5;209m✻${E}0m ${E}1mClaude Code${E}0m  ${E}2mD:\\projects\\weft${E}0m`, "",
+    `${E}2m>${E}0m make the pairing code test stop flaking`, "",
+    `${E}38;5;209m●${E}0m I'll look at how the test reads the clock.`, "",
+    `${E}32m●${E}0m ${E}1mRead${E}0m(crates/weft-coordinator/src/pairing.rs)`,
+    `  ${E}2m⎿  Read 214 lines${E}0m`,
+    `${E}32m●${E}0m ${E}1mUpdate${E}0m(crates/weft-coordinator/src/pairing.rs)`,
+    `  ${E}2m⎿  Updated with 2 additions and 1 removal${E}0m`,
+    `${E}32m●${E}0m ${E}1mBash${E}0m(cargo test -p weft-coordinator pairing)`,
+    `  ${E}2m⎿  test result: ok. 12 passed; 0 failed${E}0m`, "",
+    `${E}38;5;209m●${E}0m The test used the wall clock; it now uses the injected clock, so it can't race the expiry.`, "",
+    `${E}2m╭────────────────────────────────────────────────────────────╮${E}0m`,
+    `${E}2m│${E}0m > ${E}2m                                                          │${E}0m`,
+    `${E}2m╰────────────────────────────────────────────────────────────╯${E}0m`,
+  ] : [
+    `${E}32mdev@build-box${E}0m:${E}34m~/weft${E}0m$ git status --short`, " M crates/weft-worker/src/pty.rs",
+    `${E}32mdev@build-box${E}0m:${E}34m~/weft${E}0m$ cargo test -p weft-worker pty`, "   Compiling weft-worker v0.1.3",
+    `${E}32m    Finished${E}0m test [unoptimized + debuginfo] target(s) in 18.02s`, "test result: ok. 6 passed; 0 failed",
+    `${E}32mdev@build-box${E}0m:${E}34m~/weft${E}0m$ `,
+  ];
+  return lines.map((data, i) => ({ seq: i, stream: "stdout", data: data + (i === lines.length - 1 && !j.spec.name?.startsWith("Claude") ? "" : "\r\n") }));
+};
+
 const shellLog = (j: Job): LogChunk[] => {
   const k = j.spec.kind.type === "shell" ? j.spec.kind.script : "";
   const out = [`$ ${k}`, "   Compiling weft-proto v0.1.3", "   Compiling weft-coordinator v0.1.3", "\u001b[32m    Finished\u001b[0m dev [unoptimized + debuginfo] target(s) in 41.20s", j.state === "failed" ? "\u001b[31merror\u001b[0m: could not compile `weft-worker`" : "test result: ok. 218 passed"];
@@ -172,7 +201,7 @@ async function route(method: string, path: string, body: any): Promise<unknown> 
     if (!j) return missing("job");
     if (!sub) return j;
     if (sub === "logs") {
-      const all = j.spec.kind.type === "agent" && j.spec.kind.agent === "claude" ? claudeLog(j) : shellLog(j);
+      const all = j.spec.pty ? ptyLog(j) : j.spec.kind.type === "agent" && j.spec.kind.agent === "claude" ? claudeLog(j) : shellLog(j);
       const after = /after=(\d+)/.exec(query);
       return all.filter((c) => (after ? c.seq > Number(after[1]) : true));
     }
@@ -223,6 +252,9 @@ export async function mockInvoke(cmd: string, args?: object): Promise<unknown> {
     case "autostart_get": return autostart;
     case "autostart_set": autostart = !!a.enabled; return autostart;
     case "open_url": return null;
+    case "account_get": return account;
+    case "account_sign_in": await wait(null, 1200); account = { user: { sub: "google:1", email: "dev@example.com", name: "Dev User" }, expires_at: Date.now() + 30 * 86400_000, server: "http://localhost:3000" }; return account.user;
+    case "account_sign_out": account = null; return null;
     default: throw new Error(`unknown command ${cmd}`);
   }
 }
