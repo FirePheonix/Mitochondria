@@ -462,6 +462,13 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
     line-height: 1;
     letter-spacing: -0.035em;
   }
+  /* on a phone, two lines and bigger: "meet" and the mascot, then the name */
+  @media (max-width: 639px) {
+    .h-meet {
+      font-size: 14cqi;
+      row-gap: 0.06em;
+    }
+  }
   /* black and white, top to bottom: full ink at the top, fading to grey */
   .h-meet .g {
     background: linear-gradient(180deg, var(--hi) 30%, color-mix(in srgb, var(--hi) 42%, var(--bg)) 100%);

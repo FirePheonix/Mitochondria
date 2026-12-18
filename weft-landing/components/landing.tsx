@@ -115,7 +115,7 @@ export function Hero() {
             );
           })}
         </div>
-        <h1 className="h-meet mx-auto mt-10 flex flex-nowrap items-center justify-center gap-x-[0.22em] whitespace-nowrap">
+        <h1 className="h-meet mx-auto mt-10 flex flex-wrap items-center justify-center gap-x-[0.22em] sm:flex-nowrap sm:whitespace-nowrap">
           <span className="g first">meet</span>
           <span className="relative inline-flex">
             <Pixel name="mito" height="0.78em" label="the Mitochondria mascot" />
