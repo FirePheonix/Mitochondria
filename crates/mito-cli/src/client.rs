@@ -15,6 +15,33 @@ pub struct Profile {
     pub token: String,
 }
 
+/// What a cell's private file (`mito … --cell <file>`) holds: the job's own
+/// access, written by the worker that runs it.
+#[derive(Deserialize, Clone, Debug, Default)]
+pub struct CellProfile {
+    pub url: String,
+    pub token: String,
+    #[serde(default)]
+    pub group: Option<String>,
+    #[serde(default)]
+    pub job_id: Option<String>,
+}
+
+static CELL: std::sync::OnceLock<CellProfile> = std::sync::OnceLock::new();
+
+/// Use a cell's file for this process (from `--cell`).
+pub fn set_cell(path: &std::path::Path) -> Result<()> {
+    let text = std::fs::read_to_string(path).with_context(|| format!("cannot read {}", path.display()))?;
+    let cell: CellProfile = serde_json::from_str(&text).with_context(|| format!("{} is not a cell file", path.display()))?;
+    let _ = CELL.set(cell);
+    Ok(())
+}
+
+/// The cell this process runs as, if `--cell` was given.
+pub fn cell() -> Option<&'static CellProfile> {
+    CELL.get()
+}
+
 pub fn profile_path() -> PathBuf {
     mito_proto::home_dir().join("cli.json")
 }
@@ -31,6 +58,10 @@ impl Profile {
         }
         if let Ok(t) = std::env::var("MITO_TOKEN") {
             p.token = t;
+        }
+        if let Some(c) = cell() {
+            p.url = c.url.clone();
+            p.token = c.token.clone();
         }
         if p.url.is_empty() {
             p.url = format!("http://localhost:{}", mito_proto::DEFAULT_PORT);

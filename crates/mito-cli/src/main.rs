@@ -18,6 +18,10 @@ use client::{Client, Profile, enc, normalize_url};
 #[derive(Parser)]
 #[command(name = "mito", version)]
 struct Cli {
+    /// Run as a cell, with the access in this file (the worker passes it to
+    /// the agent jobs it runs).
+    #[arg(long, global = true, value_name = "FILE")]
+    cell: Option<std::path::PathBuf>,
     #[command(subcommand)]
     cmd: Cmd,
 }
@@ -242,6 +246,9 @@ async fn main() {
 }
 
 async fn run(cli: Cli) -> Result<i32> {
+    if let Some(path) = &cli.cell {
+        client::set_cell(path)?;
+    }
     match cli.cmd {
         Cmd::Login { url, token } => {
             let p = Profile { url: normalize_url(&url), token };
