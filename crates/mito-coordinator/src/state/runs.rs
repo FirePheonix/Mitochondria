@@ -274,6 +274,21 @@ impl Coordinator {
         self.mail().messages.iter().filter(|m| m.run == run).cloned().collect()
     }
 
+    /// Run a job again from the start: a new job with the same spec, in the
+    /// same run and with the same parent, optionally on another device.
+    pub fn restart_job(&self, id: &str, device: Option<String>) -> Result<Job> {
+        let Some(old) = self.job(id) else { bail!("no job {id}") };
+        if !old.state.is_terminal() {
+            bail!("{id} is still {}: cancel it first", old.state.as_str());
+        }
+        let mut spec = old.spec.clone();
+        spec.continues = None;
+        spec.resume_session = None;
+        if let Some(d) = device {
+            spec.placement.device = Some(d);
+        }
+        self.submit(spec)
+    }
 }
 
 #[cfg(test)]
