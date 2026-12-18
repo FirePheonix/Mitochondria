@@ -62,15 +62,15 @@ export function Anatomy() {
       </div>
       <div className="grid gap-3 px-4 pb-14 sm:grid-cols-2 sm:px-8 lg:grid-cols-3">
         {PARTS.map((p) => (
-          <div key={p.name} className="anat-card">
-            <div className="anat-tile" style={{ background: `color-mix(in oklab, ${p.tint} 16%, var(--panel))` }}>
-              <Pixel name={p.px} height={68} />
+          <div key={p.name} className="anat-card max-sm:grid max-sm:grid-cols-[76px_1fr] max-sm:gap-x-4">
+            <div className="anat-tile max-sm:row-span-2 max-sm:h-[76px]!" style={{ background: `color-mix(in oklab, ${p.tint} 16%, var(--panel))` }}>
+              <Pixel name={p.px} height={68} className="max-sm:h-[46px] max-sm:w-auto" />
             </div>
-            <div className="mt-5 flex items-baseline gap-2">
-              <h3 className="text-[18px] font-semibold text-hi">{p.name}</h3>
+            <div className="mt-5 flex flex-wrap items-baseline gap-x-2 max-sm:mt-0.5">
+              <h3 className="text-[18px] font-semibold text-hi max-sm:text-[17px]">{p.name}</h3>
               <span className="font-mono text-[11.5px] tracking-normal text-faint">{p.is}</span>
             </div>
-            <p className="mt-2 text-[14.5px] leading-[1.6] text-mut">{p.text}</p>
+            <p className="mt-2 text-[14.5px] leading-[1.6] text-mut max-sm:mt-1">{p.text}</p>
           </div>
         ))}
       </div>
