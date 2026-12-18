@@ -84,6 +84,20 @@ impl Coordinator {
         self.mail.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    /// Whether a job (calling with its own token) may use `run`: it is in
+    /// it, it orchestrates it, or one of its children is in it. A run nobody
+    /// has used yet may be started by any job.
+    pub fn may_reach(&self, job: &str, run: &str) -> bool {
+        if self.job(job).is_some_and(|j| j.spec.group.as_deref() == Some(run)) {
+            return true;
+        }
+        if let Some(b) = self.mail().beats.get(run) {
+            return b.hb.job_id.as_deref() == Some(job);
+        }
+        let jobs = self.run_jobs(run);
+        jobs.is_empty() || jobs.iter().any(|j| j.spec.parent.as_deref() == Some(job))
+    }
+
     /// The orchestrator of `run` says it is still there.
     pub fn heartbeat(&self, run: &str, hb: RunHeartbeat) {
         let now = now_ms();
