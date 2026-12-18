@@ -6,27 +6,20 @@ import { Arrow } from "./icons";
    mask so they follow the theme. */
 
 type Kind = "built in" | "any cli" | "soon";
-type Agent = { name: string; by: string; line: string; kind: Kind; logo?: string; mono?: boolean; letter?: string };
+type Agent = { name: string; by: string; line: string; kind: Kind; logo?: string; mono?: boolean };
 
 const AGENTS: Agent[] = [
   { name: "Claude Code", by: "Anthropic", line: "Pick up a finished session where it left off", kind: "built in", logo: "claudecode-color" },
   { name: "Codex", by: "OpenAI", line: "Runs codex exec, streams back every step", kind: "built in", logo: "codex-color" },
   { name: "Gemini CLI", by: "Google", line: "Prompted headless, watched from your laptop", kind: "built in", logo: "gemini-color" },
   { name: "OpenCode", by: "SST", line: "opencode run, on any device you pair", kind: "built in", logo: "opencode", mono: true },
-  { name: "Aider", by: "Open source", line: "Pair-programs in a git workspace of its own", kind: "built in", letter: "A" },
   { name: "Antigravity", by: "Google", line: "Agent-first IDE. Remote runs are on the way", kind: "soon", logo: "antigravity-color" },
-  { name: "Grok", by: "xAI", line: "Any terminal agent runs as a command", kind: "any cli", logo: "grok", mono: true },
-  { name: "Hermes Agent", by: "Nous Research", line: "Interactive in a real terminal you can type into", kind: "any cli", logo: "hermesagent", mono: true },
-  { name: "Qwen Code", by: "Alibaba", line: "Give it the spare desktop's memory", kind: "any cli", logo: "qwen-color" },
-  { name: "Kimi CLI", by: "Moonshot", line: "Run it on the phone's Linux box", kind: "any cli", logo: "kimi", mono: true },
   { name: "Cursor CLI", by: "Anysphere", line: "cursor-agent, away from your editor's RAM", kind: "any cli", logo: "cursor", mono: true },
-  { name: "Goose", by: "Block", line: "Long jobs survive your laptop's lid closing", kind: "any cli", logo: "goose", mono: true },
 ];
 
 const TAG: Record<Kind, string> = { "built in": "built in", "any cli": "weft run", soon: "soon" };
 
 function Logo({ a }: { a: Agent }) {
-  if (a.letter) return <span className="text-[15px] font-semibold text-hi">{a.letter}</span>;
   const url = `/agents/${a.logo}.svg`;
   if (a.mono) return <span className="block size-[18px] bg-[var(--hi)]" style={{ mask: `url(${url}) center/contain no-repeat`, WebkitMask: `url(${url}) center/contain no-repeat` }} />;
   // eslint-disable-next-line @next/next/no-img-element
@@ -53,17 +46,17 @@ const LINES: [string, string][] = [
   ["out", "placed on desktop · 20.6 GB free after placing"],
   ["cmd", 'weft agent codex -d macbook "Write the release notes"'],
   ["out", "placed on macbook · streaming"],
-  ["cmd", "weft run --pty -d pixel-8 --linux-box hermes"],
-  ["out", "terminal open on pixel-8 · type to talk to it"],
-  ["cmd", "weft run -d desktop -- grok"],
-  ["out", "placed on desktop · 2 agents running there"],
+  ["cmd", 'weft agent gemini -d pixel-8 --linux-box "Triage new issues"'],
+  ["out", "placed on pixel-8 · in its Linux box"],
+  ["cmd", "weft run --pty -d desktop -- cursor-agent"],
+  ["out", "terminal open on desktop · type to talk to it"],
 ];
 
 const DEVICES: [string, number, string][] = [
   ["your laptop", 34, "just you"],
-  ["desktop", 46, "claude, grok"],
+  ["desktop", 46, "claude, cursor"],
   ["macbook", 41, "codex"],
-  ["pixel-8", 58, "hermes"],
+  ["pixel-8", 58, "gemini"],
 ];
 
 export function AgentsSection() {
@@ -73,7 +66,7 @@ export function AgentsSection() {
         <div className="ag-panel">
           <h2 className="text-[clamp(22px,2.2vw,27px)] font-medium text-hi">Bring the agents you already use</h2>
           <p className="mt-2.5 max-w-[560px] text-[16px] leading-[1.6] text-mut">
-            Claude Code, Codex, Gemini, OpenCode and Aider are built in. Anything else with a command line runs too, on whichever of your machines has the room.
+            Claude Code, Codex, Gemini and OpenCode are built in. Anything else with a command line runs too, on whichever of your machines has the room.
           </p>
           <a href="#developers" className="mt-5 inline-flex items-center gap-1.5 text-[16px] text-hi hover:opacity-70">
             See how agents run <Arrow />
