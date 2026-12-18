@@ -8,6 +8,7 @@ import { DotField } from "./dot-field";
 import { AgentChip } from "./agent-mark";
 import { MARKS } from "./platform-marks";
 import { TerminalsShowcase } from "./terminals";
+import { AgentSlot } from "./agent-slot";
 import {
   BatteryClip,
   CleanClip,
@@ -104,7 +105,6 @@ export function Hero() {
       <section className="relative isolate z-10 px-5 pt-14 pb-20 text-center sm:px-8 sm:pt-16 sm:pb-24">
         {/* Background only is clipped, so the download menu can hang below. */}
         <div className="pointer-events-none absolute inset-0 -z-10 overflow-hidden" aria-hidden>
-          <div className="wash" />
           <DotField className="inset-x-0 top-0 h-full" />
         </div>
         <div className="avail mx-auto">
@@ -119,15 +119,16 @@ export function Hero() {
             );
           })}
         </div>
-        <h1 className="h-hero mx-auto mt-9 max-w-[1000px]">
-          Your laptop has
+        <h1 className="h-hero mx-auto mt-9 max-w-[1100px]">
+          <span className="grad">Your laptop has work to do.</span>
           <br />
-          work to do.
+          <span className="grad-dim">Let your other machines</span>
+          <br className="hidden sm:block" /> <span className="grad-dim">handle</span> <AgentSlot />
         </h1>
-        <p className="hero-sub mx-auto mt-7 max-w-[1000px]">
-          Let your other machines handle the <AgentChip agent="claude" />, <AgentChip agent="codex" />,{" "}
-          <AgentChip agent="gemini" /> or <AgentChip agent="opencode" /> agents.
-          <br className="hidden sm:block" /> Weft runs them on your desktop, spare laptop or phone, and streams every terminal back.
+        <p className="hero-sub mx-auto mt-8 max-w-[900px]">
+          Start <AgentChip agent="claude" /> on your desktop, <AgentChip agent="codex" /> on the spare laptop and{" "}
+          <AgentChip agent="opencode" /> on your phone. Watch every terminal and type into it from one window, while the
+          laptop in front of you stays fast.
         </p>
 
         <div className="mt-10 flex flex-col items-center justify-center gap-3 sm:flex-row">
