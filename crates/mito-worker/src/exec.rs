@@ -102,6 +102,15 @@ fn sanitize_job_id(id: &str) -> String {
     if s.is_empty() { "invalid".to_string() } else { format!("bad-{s}") }
 }
 
+/// Removes a cell's private files (they hold the job's token) when the job ends.
+struct CellFiles(PathBuf);
+
+impl Drop for CellFiles {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_dir_all(&self.0);
+    }
+}
+
 pub fn workspace_dir(data_dir: &Path, job_id: &str) -> PathBuf {
     debug_assert!(valid_job_id(job_id), "invalid job id {job_id:?}");
     let name = if valid_job_id(job_id) { job_id.to_string() } else { sanitize_job_id(job_id) };
