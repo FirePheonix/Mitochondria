@@ -104,7 +104,9 @@ pub async fn handle(client: &Client, line: &str) -> Option<Value> {
             "serverInfo": { "name": "mito", "version": env!("CARGO_PKG_VERSION") },
             "instructions": "Mitochondria runs work on the user's own devices (laptops, desktops, phones). \
                 Check mito_devices for free memory and installed agents, then use mito_run or \
-                mito_spawn_agent. Each job is an independent process on one device; memory is not pooled.",
+                mito_spawn_agent. Each job is an independent process on one device; memory is not pooled. \
+                The agents you start are cells of your run: they can message you (read mito_inbox) and each \
+                other (mito_peers, mito_send). If an earlier orchestrator stopped, mito_runs and mito_adopt pick its run up.",
             }))
         }
         "ping" => Ok(json!({})),
