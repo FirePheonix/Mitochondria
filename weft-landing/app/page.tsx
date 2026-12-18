@@ -2,6 +2,7 @@ import { FleetSection, IsoBand } from "@/components/iso/sections";
 import { AgentsSection } from "@/components/agents-section";
 import { Anatomy } from "@/components/anatomy";
 import { CastBand } from "@/components/cast";
+import { RunsSection } from "@/components/runs-section";
 import {
   DownloadSection,
   Developers,
@@ -31,6 +32,7 @@ export default function Home() {
         <CastBand />
         <Anatomy />
         <AgentsSection />
+        <RunsSection />
         <IsoBand />
         <How />
         <Product />
