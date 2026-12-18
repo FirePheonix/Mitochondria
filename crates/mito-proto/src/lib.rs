@@ -552,6 +552,22 @@ pub struct RunHeartbeat {
     pub job_id: Option<JobId>,
 }
 
+/// An agent in a run, as its peers see it.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Peer {
+    /// The job id, or `orchestrator` for an orchestrator that is not a job.
+    pub id: String,
+    pub agent: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub device: Option<String>,
+    /// A job's state (`running`, `succeeded`…), or `alive` / `stopped` for
+    /// an orchestrator that is not a job.
+    pub state: String,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent: Option<JobId>,
+}
+
 /// What an agent job came to: its final message and the size of its work.
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Default)]
 pub struct JobSummary {
