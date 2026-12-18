@@ -1,4 +1,5 @@
-import { Cpu, Monitor, Smartphone, Server } from "lucide-react";
+import { Cpu } from "lucide-react";
+import { PlatformIcon } from "./PlatformIcon";
 import type { Device, Job } from "../lib/types";
 import { ago, dur, gb, jobAgent, jobKindLabel, jobNote, jobTitle, shortId, agentName, isDone } from "../lib/format";
 import { hrefOf, navigate } from "../lib/router";
@@ -8,7 +9,7 @@ import { Chip, StateIcon } from "./ui";
 import { Terminal as TerminalIcon } from "lucide-react";
 
 export const platformIcon = (p: string, size = 14) =>
-  p === "android" || p === "ios" ? <Smartphone size={size} /> : p === "linux" ? <Server size={size} /> : <Monitor size={size} />;
+  <PlatformIcon platform={p} size={size} />;
 
 export function AgentChip({ agent }: { agent: string }) {
   return <Chip><AgentIcon agent={agent} size={12} />{agentName(agent)}</Chip>;
@@ -36,14 +37,15 @@ export function JobChips({ job }: { job: Job }) {
 }
 
 /** A dense list row: id, state, title, then property chips. */
-export function JobRow({ job, selected, onSelect }: { job: Job; selected: boolean; onSelect?: () => void }) {
+export function JobRow({ job, selected, onSelect, slot = false }: { job: Job; selected: boolean; onSelect?: () => void; slot?: boolean }) {
+  const command = !jobAgent(job);
   return (
-    <a href={hrefOf("jobs", job.id)} onDoubleClick={() => navigate("jobs", job.id, true)} onClick={onSelect}
-      className={`flex h-10 items-center gap-2.5 border-b border-line px-4 no-underline hover:bg-hover ${selected ? "bg-active" : ""}`}>
-      <span className="w-[62px] shrink-0 font-mono text-xs text-faint">{shortId(job.id)}</span>
+    <a href={hrefOf("jobs", job.id)} onDoubleClick={() => navigate("jobs", job.id, true)} onClick={onSelect} data-selected={selected}
+      className={`mark flex h-11 items-center gap-3 border-b border-line pr-4 no-underline transition-colors duration-150 ${slot ? "pl-9" : "pl-4"} ${selected ? "bg-active" : "hover:bg-hover"}`}>
       <StateIcon state={job.state} />
-      <span className="min-w-0 flex-1 truncate text-base">{jobTitle(job)}</span>
+      <span className={`min-w-0 flex-1 truncate ${command ? "font-mono text-[12.5px] text-ink/75" : "text-base"}`}>{jobTitle(job)}</span>
       <span className="flex shrink-0 items-center gap-1.5"><JobChips job={job} /></span>
+      <span className="hidden w-[58px] shrink-0 text-right font-mono text-[11px] text-faint lg:inline">{shortId(job.id)}</span>
     </a>
   );
 }
@@ -53,7 +55,7 @@ export function JobCard({ job, selected }: { job: Job; selected: boolean }) {
   const agent = jobAgent(job);
   return (
     <a href={hrefOf("jobs", job.id)} onDoubleClick={() => navigate("jobs", job.id, true)}
-      className={`block rounded-lg border bg-surface p-2.5 no-underline hover:border-line-strong ${selected ? "border-ink" : "border-line"}`}>
+      className={`block rounded-lg border g-tile p-2.5 no-underline hover:border-line-strong ${selected ? "border-ink" : "border-line"}`}>
       <div className="mb-1 flex items-center gap-2 text-xs text-faint"><span className="font-mono">{shortId(job.id)}</span><span className="ml-auto">{ago(job.created_ms)}</span></div>
       <div className="line-clamp-2 text-base">{jobTitle(job)}</div>
       <div className="mt-1.5 truncate text-xs text-muted">{jobNote(job)}</div>

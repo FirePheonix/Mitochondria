@@ -1,4 +1,4 @@
-import { ChevronDown, ChevronRight, Filter, LayoutGrid, List, ListChecks, Pause, Play, Plus, Square, Terminal, X } from "lucide-react";
+import { Filter, LayoutGrid, List, ListChecks, Pause, Play, Plus, Square, Terminal, X } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { jobs as jobApi } from "../lib/api";
 import { COLUMNS, jobAgent, jobTitle, jobWhat, stateCol, type Column } from "../lib/format";
@@ -10,7 +10,7 @@ import { useDialogs } from "../components/dialogs";
 import { JobCard, JobRow } from "../components/jobparts";
 import { PageHeader } from "../components/layout";
 import { JobPeek } from "../components/Peek";
-import { Button, Empty, IconButton, Segmented, StateIcon } from "../components/ui";
+import { Button, Empty, GroupHeader, IconButton, Segmented, StateIcon } from "../components/ui";
 
 type Group = "state" | "device" | "agent" | "none";
 const read = <T extends string>(k: string, d: T): T => (localStorage.getItem(`weft.${k}`) as T) || d;
@@ -77,12 +77,12 @@ export function Jobs({ route }: { route: Route }) {
       {route.id && route.full ? <JobPeek jobId={route.id} full page="jobs" /> : (
         <div className="flex min-h-0 flex-1">
           <div className="flex min-w-0 flex-1 flex-col">
-            <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-4">
+            <div className="flex h-12 shrink-0 items-center gap-2 border-b border-line px-4">
               <SearchBox value={q} onChange={setQ} placeholder="Search jobs" />
               <Dropdown icon={<Filter size={12} />} label="State" value={state} onChange={setState} options={[{ id: "all", label: "All" }, ...COLUMNS.map((c) => ({ id: c.id, label: c.label }))]} />
               {agents.length > 0 && <Dropdown label="Agent" value={agent} onChange={setAgent} options={[{ id: "all", label: "All" }, ...agents.map((a) => ({ id: a, label: a }))]} />}
               {view === "list" && <Dropdown label="Group by" value={group} onChange={(g) => { localStorage.setItem("weft.jobs.group", g); setGroup(g); }} options={[{ id: "state", label: "State" }, { id: "device", label: "Device" }, { id: "agent", label: "Agent" }, { id: "none", label: "None" }]} align="right" />}
-              <span className="ml-auto text-xs text-faint">{list.length} of {jobs.length}</span>
+              <span className="ml-auto text-xs tabular-nums text-faint">{list.length === jobs.length ? `${jobs.length} jobs` : `${list.length} of ${jobs.length}`}</span>
             </div>
             <div className="min-h-0 flex-1 overflow-auto">
               {jobs.length === 0 ? (
@@ -95,7 +95,7 @@ export function Jobs({ route }: { route: Route }) {
                   {COLUMNS.map((c) => {
                     const items = list.filter((j) => stateCol(j.state) === c.id);
                     return (
-                      <div key={c.id} className="flex w-[272px] shrink-0 flex-col rounded-lg bg-raised">
+                      <div key={c.id} className="flex w-[272px] shrink-0 flex-col rounded-lg g-column">
                         <div className="flex h-9 items-center gap-2 px-3 font-medium"><StateIcon state={c.id === "queued" ? "queued" : c.id === "running" ? "running" : c.id === "finished" ? "succeeded" : "failed"} />{c.label}<span className="text-xs font-normal text-faint">{items.length}</span></div>
                         <div className="min-h-0 flex-1 space-y-2 overflow-auto px-2 pb-2">
                           {items.length ? items.map((j) => <JobCard key={j.id} job={j} selected={route.id === j.id} />) : <p className="px-2 py-6 text-center text-xs text-faint">{c.empty}</p>}
@@ -109,17 +109,14 @@ export function Jobs({ route }: { route: Route }) {
                 return (
                   <section key={key}>
                     {group !== "none" && (
-                      <button type="button" onClick={() => setOpen((o) => ({ ...o, [key]: collapsed }))} className="sticky top-0 z-10 flex h-8 w-full items-center gap-2 border-b border-line bg-raised px-4 text-left font-medium">
-                        {collapsed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
-                        {g.state && <StateIcon state={g.state} />}{g.label}<span className="text-xs font-normal text-faint">{g.items.length}</span>
-                      </button>
+                      <GroupHeader icon={g.state && <StateIcon state={g.state} />} label={g.label} count={g.items.length} collapsed={collapsed} onToggle={() => setOpen((o) => ({ ...o, [key]: collapsed }))} />
                     )}
                     {!collapsed && g.items.map((j) => (
                       <div key={j.id} className="group relative">
-                        <label className={`absolute left-1 top-0 z-10 flex h-10 w-4 items-center ${sel.has(j.id) || sel.size ? "" : "opacity-0 group-hover:opacity-100"}`}>
-                          <input type="checkbox" aria-label={`Select ${jobTitle(j)}`} checked={sel.has(j.id)} onChange={() => toggle(j.id)} className="size-3 accent-[var(--ink)]" />
+                        <label className={`absolute left-4 top-0 z-10 flex h-11 w-4 items-center transition-opacity ${sel.has(j.id) || sel.size ? "" : "opacity-0 group-hover:opacity-100"}`}>
+                          <input type="checkbox" aria-label={`Select ${jobTitle(j)}`} checked={sel.has(j.id)} onChange={() => toggle(j.id)} className="size-3.5 accent-[var(--accent)]" />
                         </label>
-                        <JobRow job={j} selected={route.id === j.id} />
+                        <JobRow job={j} selected={route.id === j.id} slot />
                       </div>
                     ))}
                   </section>
@@ -127,7 +124,7 @@ export function Jobs({ route }: { route: Route }) {
               })}
             </div>
             {sel.size > 0 && (
-              <div className="flex h-11 shrink-0 items-center gap-2 border-t border-line bg-raised px-4">
+              <div className="flex h-11 shrink-0 items-center gap-2 border-t border-line g-head px-4">
                 <span className="font-medium">{sel.size} selected</span>
                 <Button size="sm" onClick={() => bulk("pause")}><Pause size={12} />Pause</Button>
                 <Button size="sm" onClick={() => bulk("resume")}><Play size={12} />Resume</Button>

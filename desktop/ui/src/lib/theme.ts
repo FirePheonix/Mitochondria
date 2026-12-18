@@ -15,6 +15,8 @@ const read = (): ThemePref => {
 const apply = (pref: ThemePref) => {
   const dark = pref === "dark" || (pref === "system" && window.matchMedia("(prefers-color-scheme: dark)").matches);
   document.documentElement.classList.toggle("dark", dark);
+  // Electron draws the window buttons; tell it which glyph colour to use.
+  window.weft?.invoke("window_theme", { dark }).catch(() => {});
 };
 
 apply(read());

@@ -1,5 +1,5 @@
 import {
-  AlertCircle, CircleAlert, CircleCheck, CircleDashed, CirclePause, CircleX, LoaderCircle, X,
+  AlertCircle, ChevronDown, ChevronRight, CircleAlert, CircleCheck, CircleDashed, CirclePause, CircleX, LoaderCircle, X,
 } from "lucide-react";
 import { useEffect, useRef, type ButtonHTMLAttributes, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, type TextareaHTMLAttributes } from "react";
 import { stateLabel } from "../lib/format";
@@ -11,10 +11,10 @@ const cx = (...a: (string | false | null | undefined)[]) => a.filter(Boolean).jo
 type BtnProps = ButtonHTMLAttributes<HTMLButtonElement> & { variant?: "primary" | "secondary" | "ghost" | "danger"; size?: "sm" | "md" | "lg" };
 export function Button({ variant = "secondary", size = "md", className, ...p }: BtnProps) {
   const v = {
-    primary: "bg-ink text-on-ink hover:opacity-85 border border-ink",
-    secondary: "bg-surface border border-line-strong hover:bg-hover",
+    primary: "g-primary border border-transparent",
+    secondary: "g-btn border border-line-strong",
     ghost: "border border-transparent hover:bg-hover text-muted hover:text-ink",
-    danger: "bg-surface border border-line-strong text-bad hover:bg-hover",
+    danger: "g-btn border border-line-strong text-bad",
   }[variant];
   const s = { sm: "h-6 px-2 text-xs gap-1", md: "h-7 px-2.5 text-sm gap-1.5", lg: "h-9 px-4 text-base gap-2" }[size];
   return <button type="button" {...p} className={cx("inline-flex shrink-0 items-center justify-center whitespace-nowrap rounded-md font-medium transition-colors disabled:pointer-events-none disabled:opacity-45", v, s, className)} />;
@@ -31,7 +31,7 @@ export function Kbd({ children }: { children: ReactNode }) {
 // ----- chips and dots ------------------------------------------------------------
 
 export function Chip({ children, className, title }: { children: ReactNode; className?: string; title?: string }) {
-  return <span title={title} className={cx("inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-md border border-line px-1.5 text-xs text-muted", className)}>{children}</span>;
+  return <span title={title} className={cx("inline-flex h-5 shrink-0 items-center gap-1 whitespace-nowrap rounded-md bg-chip px-1.5 text-xs text-muted", className)}>{children}</span>;
 }
 
 const TONE: Record<string, string> = { green: "bg-ok", gray: "bg-faint", violet: "bg-violet", orange: "bg-orange", red: "bg-bad", blue: "bg-info", amber: "bg-warn" };
@@ -77,7 +77,7 @@ export function Field({ label, hint, children }: { label: string; hint?: string;
 export function Switch({ on, onChange, label, disabled }: { on: boolean; onChange: (v: boolean) => void; label: string; disabled?: boolean }) {
   return (
     <button type="button" role="switch" aria-checked={on} aria-label={label} disabled={disabled} onClick={() => onChange(!on)}
-      className={cx("relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-45", on ? "bg-ink" : "bg-line-strong")}>
+      className={cx("relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:opacity-45", on ? "g-primary" : "bg-line-strong")}>
       <span className={cx("absolute top-0.5 size-4 rounded-full bg-canvas transition-all", on ? "left-[18px]" : "left-0.5")} />
     </button>
   );
@@ -88,7 +88,7 @@ export function Segmented<T extends string>({ value, onChange, options }: { valu
     <div role="tablist" className="inline-flex h-7 items-center rounded-md border border-line bg-raised p-0.5">
       {options.map((o) => (
         <button key={o.id} type="button" role="tab" aria-selected={value === o.id} title={o.title} onClick={() => onChange(o.id)}
-          className={cx("inline-flex h-6 items-center gap-1.5 rounded-[5px] px-2 text-sm", value === o.id ? "bg-surface font-medium shadow-[0_0_0_1px_var(--line)]" : "text-muted hover:text-ink")}>
+          className={cx("inline-flex h-6 items-center gap-1.5 rounded-[5px] px-2 text-sm", value === o.id ? "g-overlay font-medium shadow-[0_0_0_1px_var(--line),var(--edge)]" : "text-muted hover:text-ink")}>
           {o.label}
         </button>
       ))}
@@ -107,6 +107,19 @@ export function Tabs<T extends string>({ value, onChange, tabs }: { value: T; on
       ))}
     </div>
   );
+}
+
+// ----- list group header: label, count, then a dotted lead to the edge -------------
+
+export function GroupHeader({ icon, label, count, collapsed, onToggle }: { icon?: ReactNode; label: ReactNode; count: number; collapsed?: boolean; onToggle?: () => void }) {
+  const inner = (
+    <>
+      {onToggle && (collapsed ? <ChevronRight size={13} className="text-faint" /> : <ChevronDown size={13} className="text-faint" />)}
+      {icon}<span className="font-medium">{label}</span><span className="pill">{count}</span><span className="dot-rule ml-1" />
+    </>
+  );
+  const cls = "sticky top-0 z-10 flex h-9 w-full items-center gap-2 border-b border-line g-head px-4 text-left text-sm";
+  return onToggle ? <button type="button" onClick={onToggle} aria-expanded={!collapsed} className={cls}>{inner}</button> : <div className={cls}>{inner}</div>;
 }
 
 // ----- layout bits ---------------------------------------------------------------
@@ -133,7 +146,7 @@ export function Banner({ children, tone = "info" }: { children: ReactNode; tone?
 
 export function Card({ title, hint, children, className }: { title?: string; hint?: string; children: ReactNode; className?: string }) {
   return (
-    <section className={cx("rounded-lg border border-line bg-surface", className)}>
+    <section className={cx("rounded-lg border border-line g-surface", className)}>
       {title && (
         <header className="border-b border-line px-4 py-2.5">
           <h3 className="text-base font-semibold">{title}</h3>
@@ -168,12 +181,15 @@ export function Kv({ rows }: { rows: [string, ReactNode][] }) {
 }
 
 export function Meter({ value, warn }: { value: number; warn?: boolean }) {
-  return <div className="h-1 w-full overflow-hidden rounded-full bg-active"><i className={cx("block h-full rounded-full", warn ? "bg-orange" : "bg-ink")} style={{ width: `${Math.max(0, Math.min(100, value))}%` }} /></div>;
+  return <div className="h-1 w-full overflow-hidden rounded-full bg-active"><i className={cx("block h-full rounded-full", warn ? "bg-orange" : "g-fill")} style={{ width: `${Math.max(0, Math.min(100, value))}%` }} /></div>;
 }
 
 export function Avatar({ name, size = 22 }: { name: string; size?: number }) {
   const ini = name.split(/\s+/).map((w) => w[0]).join("").slice(0, 2).toUpperCase() || "W";
-  return <span className="inline-flex shrink-0 items-center justify-center rounded-md bg-ink font-semibold text-on-ink" style={{ width: size, height: size, fontSize: size * 0.45 }}>{ini}</span>;
+  // A muted two-stop gradient picked from the name, so each network keeps its own colour.
+  const hues = [[205, 235], [160, 190], [25, 5], [340, 315], [45, 25], [250, 280]];
+  const [a, b] = hues[[...name].reduce((h, c) => (h * 31 + c.charCodeAt(0)) >>> 0, 7) % hues.length];
+  return <span className="inline-flex shrink-0 items-center justify-center rounded-md font-semibold text-white" style={{ width: size, height: size, fontSize: size * 0.45, background: `linear-gradient(145deg, hsl(${a} 62% 58%), hsl(${b} 58% 38%))`, boxShadow: "inset 0 1px 0 rgb(255 255 255 / 0.28), 0 1px 2px rgb(0 0 0 / 0.25)", textShadow: "0 1px 1px rgb(0 0 0 / 0.25)" }}>{ini}</span>;
 }
 
 // ----- modal ----------------------------------------------------------------------
@@ -188,7 +204,7 @@ export function Modal({ title, onClose, children, width = 480, footer }: { title
   }, [onClose]);
   return (
     <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 px-4 pt-[12vh]" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} style={{ width }} className="fade-in max-w-full rounded-xl bg-surface shadow-[var(--shadow)]">
+      <div ref={ref} role="dialog" aria-modal="true" aria-label={title} style={{ width }} className="fade-in max-w-full rounded-xl g-overlay shadow-[var(--shadow)]">
         <div className="max-h-[76vh] overflow-auto rounded-xl">
           <header className="flex items-center justify-between px-5 pt-4">
             <h2 className="text-lg font-semibold">{title}</h2>

@@ -22,7 +22,7 @@ export function PeekFrame({ title, id, page, full, onClose, actions, children }:
     return () => window.removeEventListener("keydown", on);
   }, [onClose]);
   return (
-    <section aria-label="Details" className={`slide-in flex min-h-0 min-w-0 flex-col bg-canvas ${full ? "flex-1" : "w-[45%] min-w-[420px] max-w-[760px] shrink-0 border-l border-line"}`}>
+    <section aria-label="Details" className={`slide-in flex min-h-0 min-w-0 flex-col g-canvas ${full ? "flex-1" : "w-[45%] min-w-[420px] max-w-[760px] shrink-0 border-l border-line"}`}>
       <header className="flex h-11 shrink-0 items-center gap-2 border-b border-line px-3">
         <div className="min-w-0 flex-1 truncate font-medium">{title}</div>
         {actions}
