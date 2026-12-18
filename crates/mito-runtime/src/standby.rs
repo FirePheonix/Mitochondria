@@ -169,6 +169,40 @@ pub fn worth_taking(ours: &mito_proto::ClusterSummary, theirs: &mito_proto::Clus
     theirs.devices_online > ours.devices_online || total(theirs) > total(ours) || theirs.jobs_finished > ours.jobs_finished
 }
 
+/// Wait until a standby has taken over with work worth taking back; return
+/// its address and copy. A standby serving with nothing worth taking is
+/// told to step down on the spot.
+async fn standby_took_over(c: &mito_coordinator::Coordinator, http: &reqwest::Client) -> (String, Vec<u8>) {
+    loop {
+        tokio::time::sleep(CHECK_EVERY).await;
+        // Our admin token is in the copy too, so it works there.
+        let token = c.admin_token().to_string();
+        for addr in c.fallbacks() {
+            let base = format!("http://{addr}");
+            let theirs: mito_proto::ClusterSummary = match http.get(format!("{base}/api/cluster")).bearer_auth(&token).timeout(Duration::from_secs(5)).send().await {
+                Ok(r) if r.status().is_success() => match r.json().await {
+                    Ok(s) => s,
+                    Err(_) => continue,
+                },
+                _ => continue,
+            };
+            if !theirs.serving_as_standby {
+                continue;
+            }
+            if !worth_taking(&c.summary(), &theirs) {
+                tracing::info!(%addr, "the standby took over while this machine was here; telling it to step down");
+                let _ = http.post(format!("{base}/api/stepdown")).bearer_auth(&token).timeout(Duration::from_secs(5)).send().await;
+                continue;
+            }
+            match pull(http, &base, &token, None, None).await {
+                Ok(Pulled::Copy(_, bytes)) => return (addr, bytes),
+                Ok(other) => tracing::warn!(%addr, ?other, "the standby took over but didn't hand over its copy"),
+                Err(e) => tracing::warn!(%addr, error = %e, "could not get the standby's copy"),
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
