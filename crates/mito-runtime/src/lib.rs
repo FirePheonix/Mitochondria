@@ -611,4 +611,12 @@ mod tests {
         assert_eq!(normalize_url("http://box/").unwrap(), "http://box:7070");
         assert!(normalize_url("  ").is_err());
     }
+
+    #[test]
+    fn api_calls_try_the_last_answer_then_the_saved_address_then_the_standby() {
+        let fb = vec!["10.0.0.9:7070".to_string()];
+        assert_eq!(api_bases(None, "http://laptop:7070", &fb), vec!["http://laptop:7070", "http://10.0.0.9:7070"]);
+        assert_eq!(api_bases(Some("http://10.0.0.9:7070".into()), "http://laptop:7070", &fb), vec!["http://10.0.0.9:7070", "http://laptop:7070"]);
+        assert_eq!(api_bases(None, "http://laptop:7070", &[]), vec!["http://laptop:7070"]);
+    }
 }
