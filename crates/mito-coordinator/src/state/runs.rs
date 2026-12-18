@@ -209,3 +209,39 @@ impl Coordinator {
     }
 
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Config, Coordinator};
+    use mito_proto::JobSpec;
+
+    fn coord() -> Arc<Coordinator> {
+        Coordinator::new(Config::default()).unwrap()
+    }
+
+    fn agent_in(c: &Coordinator, run: &str, parent: Option<&str>) -> Job {
+        let mut s = JobSpec::new(JobKind::Agent { agent: "claude".into(), prompt: "Write the README for mito-proto".into(), args: vec![] });
+        s.group = Some(run.into());
+        s.parent = parent.map(str::to_string);
+        c.submit(s).unwrap()
+    }
+
+    #[test]
+    fn a_run_is_its_jobs_and_its_heartbeat() {
+        let c = coord();
+        assert!(c.run_view("r1").is_none());
+        let a = agent_in(&c, "r1", None);
+        c.heartbeat("r1", RunHeartbeat { agent: Some("claude-code".into()), device: Some("laptop".into()), job_id: None });
+        let r = c.run_view("r1").unwrap();
+        assert!(r.alive);
+        assert_eq!((r.queued, r.jobs.clone()), (1, vec![a.id.clone()]));
+        assert_eq!(r.agent.as_deref(), Some("claude-code"));
+        let peers = c.peers("r1");
+        assert_eq!(peers[0].id, ORCHESTRATOR);
+        assert_eq!(peers[1].id, a.id);
+        assert_eq!(peers[1].title, "Write the README for mito-proto");
+        assert_eq!(c.runs().len(), 1);
+    }
+
+}
