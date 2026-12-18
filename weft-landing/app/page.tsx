@@ -1,3 +1,4 @@
+import { FleetSection } from "@/components/iso-fleet";
 import { AgentsSection } from "@/components/agents-section";
 import {
   DownloadSection,
@@ -23,6 +24,7 @@ export default function Home() {
       <main className="frame">
         <Hero />
         <AgentsSection />
+        <FleetSection />
         <How />
         <Product />
         <Terminals />
