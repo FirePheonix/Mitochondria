@@ -106,7 +106,7 @@ export function createFeed({ jobId, getJson, write }) {
   };
 }
 
-export function mountTerminal(el, { jobId, io }) {
+export function mountTerminal(el, { jobId, io, theme, fontSize, autoFocus = true }) {
   let disposed = false;
   let term = null;
   let ro = null;
@@ -148,9 +148,10 @@ export function mountTerminal(el, { jobId, io }) {
     term = new globalThis.Terminal({
       cursorBlink: true,
       scrollback: 5000,
-      fontSize: 13,
+      fontSize: fontSize || 13,
+      lineHeight: 1.15,
       fontFamily: 'ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace',
-      theme: { background: "#0d0f12", foreground: "#d8dde4" },
+      theme: theme || { background: "#0d0f12", foreground: "#d8dde4" },
     });
     const fit = new globalThis.FitAddon.FitAddon();
     term.loadAddon(fit);
@@ -203,7 +204,7 @@ export function mountTerminal(el, { jobId, io }) {
     }
     if (disposed) return;
     sendSize();
-    term.focus();
+    if (autoFocus) term.focus();
   })();
 
   return function unmount() {

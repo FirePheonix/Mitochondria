@@ -12,7 +12,13 @@ declare module "@shared/loom.js" {
 declare module "@shared/terminal.js" {
   export function mountTerminal(
     el: HTMLElement,
-    opts: { jobId: string; io: { getJson(path: string): Promise<any>; postJson(path: string, body: unknown): Promise<any> } },
+    opts: {
+      jobId: string;
+      io: { getJson(path: string): Promise<any>; postJson(path: string, body: unknown): Promise<any> };
+      theme?: Record<string, string>;
+      fontSize?: number;
+      autoFocus?: boolean;
+    },
   ): () => void;
 }
 
