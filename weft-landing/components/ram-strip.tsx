@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useSyncExternalStore } from "react";
 import { AGENT_NAME, AgentMark, type AgentKey } from "./agent-mark";
 import { MARKS } from "./platform-marks";
 
@@ -62,19 +62,20 @@ function DeviceCard({ d, mode }: { d: Dev; mode: Mode }) {
   );
 }
 
+const noop = () => () => {};
+const prefersStill = () => matchMedia("(prefers-reduced-motion: reduce)").matches;
+
 export function RamStrip() {
-  const [mode, setMode] = useState<Mode>("without");
+  const [chosen, setMode] = useState<Mode>("without");
   const [paused, setPaused] = useState(false);
+  const still = useSyncExternalStore(noop, prefersStill, () => false);
+  const mode: Mode = still && !paused ? "with" : chosen;
 
   useEffect(() => {
-    if (matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      setMode("with");
-      return;
-    }
-    if (paused) return;
+    if (still || paused) return;
     const t = setInterval(() => setMode((m) => (m === "without" ? "with" : "without")), 3800);
     return () => clearInterval(t);
-  }, [paused]);
+  }, [paused, still]);
 
   const idleGb = DEVICES.slice(1).reduce((n, d) => n + d.total - used(d, "without"), 0);
 
