@@ -226,6 +226,12 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
     if spec.pty.is_some() {
         cmd.env("TERM", "xterm-256color").env("COLORTERM", "truecolor");
     }
+    for (k, v) in &cell_env {
+        // The job's own variables win.
+        if !spec.env.contains_key(k) {
+            cmd.env(k, v);
+        }
+    }
     cmd.envs(&spec.env)
         .env("MITO_JOB_ID", &job_id)
         .env("MITO_ATTEMPT", attempt.to_string())
