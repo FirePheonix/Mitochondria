@@ -279,6 +279,14 @@ enum Cmd {
         #[arg(long)]
         all: bool,
     },
+    /// The device that takes over if this coordinator goes away (it keeps a
+    /// copy, needs the desktop app). No device: show it.
+    Standby {
+        device: Option<String>,
+        /// No standby.
+        #[arg(long, conflicts_with = "device")]
+        off: bool,
+    },
     /// Run a finished job again from the start, in the same run.
     Restart {
         id: String,
@@ -586,6 +594,22 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
             }
             for m in msgs {
                 println!("{} → {}: {}", m.from, m.to, m.text);
+            }
+            Ok(0)
+        }
+        Cmd::Standby { device, off } => {
+            let s: mito_proto::ClusterSummary = if off || device.is_some() {
+                c.post("/api/standby", &mito_proto::SetStandby { device: if off { None } else { device } }).await?
+            } else {
+                c.summary().await?
+            };
+            if s.serving_as_standby {
+                println!("This is the standby, serving while the main machine is away.");
+            }
+            match (&s.standby, s.fallbacks.first()) {
+                (None, _) => println!("No standby. Choose a device with the desktop app: mito standby <device>"),
+                (Some(d), Some(addr)) => println!("Standby: {d}, keeping a copy; takes over at {addr} if this machine goes away."),
+                (Some(d), None) => println!("Standby: {d}. It hasn't pulled a copy yet (it needs the desktop app running)."),
             }
             Ok(0)
         }
