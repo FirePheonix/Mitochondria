@@ -69,6 +69,8 @@ html {
 }
 body {
   margin: 0;
+  /* the full-width sky is 100vw, which counts the scrollbar */
+  overflow-x: clip;
   background: var(--bg);
   color: var(--fg);
   font: 400 15px/1.6 var(--font-sans-face), ui-sans-serif, system-ui, sans-serif;
@@ -142,6 +144,31 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
     background-image: linear-gradient(100deg, color-mix(in srgb, var(--hi) 62%, var(--bg)) 0%, color-mix(in srgb, var(--hi) 38%, var(--bg)) 100%);
   }
 
+  /* The sky across the top of the page: edge to edge, from behind the
+     header down through the hero, fading into the page as the hero ends */
+  .hero-sky::before {
+    content: "";
+    position: absolute;
+    top: -64px; /* up behind the header */
+    bottom: 0;
+    left: calc(50% - 50vw);
+    width: 100vw;
+    z-index: -1;
+    pointer-events: none;
+    background: url("/bg/hero-sky.webp") center 30% / cover no-repeat;
+    -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 50%, transparent 100%);
+    mask-image: linear-gradient(180deg, #000 0%, #000 50%, transparent 100%);
+  }
+  @media (max-width: 767px) {
+    .hero-sky::before {
+      background-image: url("/bg/hero-sky-sm.webp");
+      background-position: 68% 30%;
+    }
+  }
+  /* at night the same sky, dimmed, so the light text still reads */
+  :root:not([data-theme="light"]) .hero-sky::before {
+    filter: brightness(0.42) saturate(0.85);
+  }
   .hero-sub {
     color: color-mix(in srgb, var(--hi) 72%, var(--bg));
     font-size: clamp(16px, 1.3vw, 18px);
