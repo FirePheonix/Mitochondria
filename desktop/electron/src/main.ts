@@ -1,6 +1,6 @@
 import { app, BrowserWindow, nativeTheme, session } from 'electron';
 import * as path from 'node:path';
-import { registerBridge } from './bridge';
+import { onWindowTheme, registerBridge } from './bridge';
 import { ensureDaemon } from './daemon';
 import { uiDir } from './paths';
 import { CSP, ENTRY, registerScheme, serveUi } from './protocol';
@@ -15,10 +15,14 @@ let win: BrowserWindow | null = null;
 let hasTray = false;
 let quitting = false;
 
+// The caption buttons sit on a transparent overlay so the page's own
+// header (and its dot field) shows through. Their glyphs follow the page's
+// theme, which the page reports through `window_theme`.
+let pageDark = nativeTheme.shouldUseDarkColors;
 const overlay = () => ({
-  color: nativeTheme.shouldUseDarkColors ? '#0a0a0a' : '#ffffff',
-  symbolColor: nativeTheme.shouldUseDarkColors ? '#fafafa' : '#0a0a0a',
-  height: 40,
+  color: '#00000000',
+  symbolColor: pageDark ? '#d6d5d0' : '#2b2b29',
+  height: 52,
 });
 
 function createWindow(): BrowserWindow {
@@ -92,6 +96,10 @@ if (!SMOKE && !app.requestSingleInstanceLock()) {
       return;
     }
     registerBridge();
+    onWindowTheme((dark) => {
+      pageDark = dark;
+      if (win && !win.isDestroyed() && process.platform !== 'darwin') win.setTitleBarOverlay(overlay());
+    });
     serveUi(uiDir());
     nativeTheme.on('updated', () => {
       if (win && process.platform !== 'darwin') win.setTitleBarOverlay(overlay());
