@@ -1618,6 +1618,33 @@ mod tests {
         c.worker_connected(hello(&tok, "desktop"), tx).unwrap()
     }
 
+    fn exited(c: &Coordinator, dev: &str, conn: u64, job_id: &str, code: i32) {
+        let outcome = mito_proto::JobOutcome { reason: mito_proto::ExitReason::Exited, exit_code: Some(code), peak_mem_mb: None, duration_ms: 1 };
+        c.worker_message(dev, conn, WorkerMsg::JobExited { job_id: job_id.to_string(), outcome });
+    }
+
+    #[test]
+    fn a_failing_job_is_restarted_up_to_its_limit() {
+        let c = coord();
+        let (dev, conn) = one_device(&c);
+        let mut spec = agent_spec("claude", "flaky");
+        spec.restart_on_fail = 1;
+        let j = finished_agent(&c, &dev, conn, spec, JobState::Failed);
+        assert_eq!((j.state, j.restarts), (JobState::Queued, 1));
+        assert!(j.pending_reason.unwrap().starts_with("restarted (1 of 1) because exited with code 1"));
+        {
+            let mut inner = c.lock();
+            let e = inner.jobs.get_mut(&j.id).unwrap();
+            e.job.state = JobState::Running;
+            e.job.device_id = Some(dev.clone());
+        }
+        exited(&c, &dev, conn, &j.id, 1);
+        assert_eq!(c.job(&j.id).unwrap().state, JobState::Failed, "no restarts left");
+
+        let mut too_many = agent_spec("claude", "x");
+        too_many.restart_on_fail = mito_proto::MAX_RESTART_ON_FAIL + 1;
+        assert!(c.submit(too_many).is_err());
+    }
     #[test]
     fn continuing_resumes_the_claude_session_on_the_same_device() {
         use crate::sessions::ContinueError;
