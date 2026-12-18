@@ -619,4 +619,23 @@ mod tests {
         assert_eq!(api_bases(Some("http://10.0.0.9:7070".into()), "http://laptop:7070", &fb), vec!["http://10.0.0.9:7070", "http://laptop:7070"]);
         assert_eq!(api_bases(None, "http://laptop:7070", &[]), vec!["http://laptop:7070"]);
     }
+
+    #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+    async fn the_app_follows_the_standby_when_the_main_address_is_gone() {
+        let (c, url) = mito_coordinator::spawn_local(mito_coordinator::Config::default()).await.unwrap();
+        let (code, _) = c.new_pairing_code_with(Role::Client, true);
+        let dir = std::env::temp_dir().join(format!("mito-desktop-test-{}", mito_proto::new_id()));
+        let rt = Runtime::new(dir.clone());
+        rt.join(&url, &code, Some("test-laptop".into())).await.unwrap();
+
+        // The main address stops answering; the worker knows a fallback.
+        rt.inner.lock().await.saved.url = Some("http://127.0.0.1:1".into());
+        std::fs::write(dir.join("worker").join("fallbacks"), url.trim_start_matches("http://")).unwrap();
+        let devices = rt.api("GET", "/api/devices", None).await.unwrap();
+        assert!(devices.is_array());
+        assert_eq!(rt.api_base.lock().unwrap().as_deref(), Some(url.as_str()));
+
+        rt.leave().await.unwrap();
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }
