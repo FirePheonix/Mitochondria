@@ -391,6 +391,50 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
     }
   }
 
+  /* The cast band: always dark, like a stage with the lights down. */
+  .cast-band {
+    background: #111113;
+    color: #9a9aa2;
+    overflow: hidden;
+  }
+  .cast-title {
+    color: #fff;
+    font-weight: 600;
+    font-size: clamp(2.4rem, 5.4vw, 4.4rem);
+    line-height: 1.02;
+    letter-spacing: -0.035em;
+  }
+  .cast-row {
+    display: flex;
+    align-items: flex-start;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 36px clamp(16px, 4vw, 48px) 56px;
+    min-height: 260px;
+  }
+  .cast-one {
+    display: inline-block;
+    transform-origin: 50% 100%;
+    animation: cast-hop 2.8s cubic-bezier(0.3, 0, 0.3, 1) infinite;
+    transition: scale 0.25s ease;
+  }
+  .cast-one:hover {
+    scale: 1.12;
+  }
+  .cast-one svg {
+    filter: drop-shadow(0 10px 0 rgb(0 0 0 / 0.35));
+  }
+  @media (max-width: 760px) {
+    .cast-one:nth-child(n + 6) {
+      display: none;
+    }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .cast-one {
+      animation: none;
+    }
+  }
+
   /* Anatomy: one card per part of a cell, its character on a tinted tile. */
   .anat-card {
     border-radius: 18px;
@@ -697,6 +741,27 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
 .pulse {
   animation: pulse-dot 1.4s ease-in-out infinite;
 }
+@keyframes cast-hop {
+  0%,
+  62%,
+  100% {
+    translate: 0 0;
+    scale: 1 1;
+  }
+  68% {
+    translate: 0 0;
+    scale: 1.06 0.92;
+  }
+  78% {
+    translate: 0 -22px;
+    scale: 0.96 1.05;
+  }
+  88% {
+    translate: 0 0;
+    scale: 1.04 0.95;
+  }
+}
+
 @keyframes px-bob {
   0%,
   100% {
