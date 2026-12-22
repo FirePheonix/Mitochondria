@@ -2,6 +2,7 @@
 import assert from "node:assert/strict";
 import { PARTS, SCENES, part, sceneVideo } from "../anatomy.ts";
 import { mix, parse } from "../color.ts";
+import { cristae } from "../cristae.ts";
 import { needsSignIn, signInLink } from "../signin.ts";
 import { SPRITES } from "../sprites.ts";
 import { TAB_PARTS, TOUR_STEPS, readThemePref, tourDue, tourSteps, type Tab } from "../tour.ts";
@@ -68,5 +69,15 @@ assert.equal(
   signInLink("Open:\r\n\x1b[2mhttps://claude.ai/oauth/authorize?code=true&client\r\n_id=abc\x1b[0m\r\n\r\nPaste code here"),
   "https://claude.ai/oauth/authorize?code=true&client_id=abc",
 );
+
+// The backdrop: the same squares for the same size, inside the grid, mostly in the lower half (the membranes).
+const a = cristae(98, 200), b = cristae(98, 200);
+assert.equal(a.strong, b.strong);
+assert.ok(a.cells > 200 && a.cells < 98 * 200 * 0.4, `cells ${a.cells}`);
+const sq = [...(a.strong + a.soft).matchAll(/M(\d+) (\d+)h1/g)].map((m) => [Number(m[1]), Number(m[2])]);
+assert.equal(sq.length, a.cells);
+assert.ok(sq.every(([x, y]) => x >= 0 && x < 98 && y >= 0 && y < 200));
+assert.ok(sq.filter(([, y]) => y > 100).length > sq.length * 0.6);
+assert.equal(cristae(0, 0).cells >= 0, true);
 
 console.log("logic: ok");
