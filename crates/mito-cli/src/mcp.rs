@@ -142,7 +142,7 @@ fn tools() -> Value {
         "device": { "type": "string", "description": "Device name or id; omit to let the scheduler choose." },
         "platform": { "type": "string", "enum": ["linux", "macos", "windows", "android"] },
         "linux_box": { "type": "boolean", "description": "Run inside a phone's Linux box (Ubuntu with apt, npm, git…). Only devices with \"linux_box\": true can; shell commands only." },
-        "needs": { "type": "array", "items": { "type": "string" }, "description": "Toolchains the device must have, by name as mito_devices lists them (node, python, go…)." },
+        "needs": { "type": "array", "items": { "type": "string", "enum": mito_proto::TOOLCHAINS }, "description": "Toolchains the device must have, by name as mito_devices lists them." },
         "mem_mb": { "type": "integer", "description": "Memory to reserve on the device (MB)." },
         "timeout_secs": { "type": "integer" },
         "restart_on_fail": { "type": "integer", "description": "Run it again (up to 5 times, preferring another device) if it fails." },
@@ -789,6 +789,12 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn needs_offers_only_known_toolchains() {
+        let tools = tools().to_string();
+        assert!(tools.contains(r#""enum":["node","bun","deno""#), "{tools}");
+    }
 
     #[test]
     fn tail_respects_char_boundaries() {
