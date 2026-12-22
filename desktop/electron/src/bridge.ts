@@ -1,10 +1,10 @@
 import { ipcMain, shell } from 'electron';
 import { accountGet, accountSignIn, accountSignOut } from './account';
-import { allowedUrl } from './allow';
+import { allowedSignInUrl, allowedUrl } from './allow';
 import { control } from './control';
 import { ENTRY } from './protocol';
 
-export const COMMANDS = ['state', 'host_here', 'join', 'leave', 'set_sharing', 'api', 'autostart_get', 'autostart_set', 'open_url', 'window_theme', 'account_get', 'account_sign_in', 'account_sign_out'] as const;
+export const COMMANDS = ['state', 'host_here', 'join', 'leave', 'set_sharing', 'api', 'autostart_get', 'autostart_set', 'open_url', 'open_sign_in', 'window_theme', 'account_get', 'account_sign_in', 'account_sign_out'] as const;
 
 /** Set by main: repaint the window's caption buttons for the page's theme. */
 let themeHook: ((dark: boolean) => void) | null = null;
@@ -27,6 +27,13 @@ const handlers: Record<Cmd, (a: Args) => Promise<unknown>> = {
   open_url: async (a) => {
     const url = a.url;
     if (typeof url !== 'string' || !allowedUrl(url)) throw new Error("only links to Mitochondria's repository can be opened");
+    await shell.openExternal(url);
+    return null;
+  },
+  // An agent's sign-in page, from a sign-in terminal on another device.
+  open_sign_in: async (a) => {
+    const url = a.url;
+    if (typeof url !== 'string' || !allowedSignInUrl(url)) throw new Error('that is not an agent sign-in page');
     await shell.openExternal(url);
     return null;
   },

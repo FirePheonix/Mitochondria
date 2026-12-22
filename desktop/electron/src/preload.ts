@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer } from 'electron';
 
-const COMMANDS = new Set(['state', 'host_here', 'join', 'leave', 'set_sharing', 'api', 'autostart_get', 'autostart_set', 'open_url', 'window_theme', 'account_get', 'account_sign_in', 'account_sign_out']);
+const COMMANDS = new Set(['state', 'host_here', 'join', 'leave', 'set_sharing', 'api', 'autostart_get', 'autostart_set', 'open_url', 'open_sign_in', 'window_theme', 'account_get', 'account_sign_in', 'account_sign_out']);
 
 contextBridge.exposeInMainWorld('mito', {
   /** Same names and argument shapes as the Tauri commands. Rejects with a string, like Tauri does. */
