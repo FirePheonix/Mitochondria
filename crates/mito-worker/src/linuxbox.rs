@@ -16,7 +16,7 @@ use std::path::{Path, PathBuf};
 
 use flate2::read::GzDecoder;
 use sha2::{Digest, Sha256};
-use mito_proto::{JobKind, JobSpec};
+use mito_proto::{JobKind, JobSpec, agents};
 
 /// Where the box lives and which proot runs it.
 #[derive(Clone, Debug, PartialEq)]
@@ -30,7 +30,12 @@ pub struct BoxConfig {
     pub loader: Option<PathBuf>,
 }
 
-pub const GUEST_PATH: &str = "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+/// `/root/.local/bin` first: where Claude Code's own installer puts it.
+pub const GUEST_PATH: &str = "/root/.local/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin";
+
+/// Guest directories agent installers put their programs in: npm's global
+/// bin (Node lives in /usr/local), the distribution's, and the per-user ones.
+const AGENT_DIRS: &[&str] = &["/usr/local/bin", "/root/.local/bin", "/usr/bin", "/root/.npm-global/bin", "/root/.opencode/bin"];
 
 impl BoxConfig {
     pub fn rootfs(&self) -> PathBuf {
@@ -53,7 +58,38 @@ impl BoxConfig {
     /// The proot arguments for a job: everything after the executable.
     ///
     /// `ws` is the job's workspace on the host; the job sees it at `/workspace`.
+    /// An agent is found through the guest's PATH, where its installer put it.
     pub fn args(&self, spec: &JobSpec, ws: &Path) -> Result<Vec<OsString>, String> {
+        let mut a = self.base_args(ws)?;
+        match &spec.kind {
+            JobKind::Command { program, args } => {
+                a.push(program.into());
+                a.extend(args.iter().map(OsString::from));
+            }
+            JobKind::Shell { script } => {
+                a.extend(["/bin/sh".into(), "-c".into(), script.into()]);
+            }
+            JobKind::Agent { agent, prompt, args } => {
+                let argv = match &spec.resume_session {
+                    Some(session) => agents::build_resume_args(agent, prompt, args, session),
+                    None => agents::build_args(agent, prompt, args),
+                };
+                a.extend(["/usr/bin/env".into(), agent.into()]);
+                a.extend(argv.into_iter().map(OsString::from));
+            }
+        }
+        Ok(a)
+    }
+
+    /// The proot arguments to run `argv` (program first) in the workspace.
+    pub fn argv_args(&self, argv: &[String], ws: &Path) -> Result<Vec<OsString>, String> {
+        let mut a = self.base_args(ws)?;
+        a.extend(argv.iter().map(OsString::from));
+        Ok(a)
+    }
+
+    /// Everything up to the program: the filesystem, its binds, the workspace.
+    fn base_args(&self, ws: &Path) -> Result<Vec<OsString>, String> {
         // proot reads `host:guest`; a ':' in the host path would split it wrongly
         // and could bind some other directory.
         if ws.to_string_lossy().contains(':') {
@@ -79,26 +115,45 @@ impl BoxConfig {
         a.push(ws_bind);
         a.push("-w".into());
         a.push("/workspace".into());
-        match &spec.kind {
-            JobKind::Command { program, args } => {
-                a.push(program.into());
-                a.extend(args.iter().map(OsString::from));
-            }
-            JobKind::Shell { script } => {
-                a.extend(["/bin/sh".into(), "-c".into(), script.into()]);
-            }
-            JobKind::Agent { agent, .. } => {
-                return Err(format!("{agent}: agents don't run inside the Linux box yet; use a command or shell job"));
+        Ok(a)
+    }
+
+    /// The agents installed in the box, as (kind, path inside the box).
+    pub fn agents(&self) -> Vec<(String, String)> {
+        let root = self.rootfs();
+        let mut out = Vec::new();
+        for def in agents::KNOWN {
+            let found = def.binaries.iter().flat_map(|b| AGENT_DIRS.iter().map(move |d| format!("{d}/{b}"))).find(|guest| {
+                // npm links its programs, so a symlink counts; it isn't followed.
+                safe_join(&root, guest.trim_start_matches('/')).and_then(|p| fs::symlink_metadata(p).ok()).is_some_and(|m| m.is_file() || m.is_symlink())
+            });
+            if let Some(guest) = found {
+                out.push((def.kind.to_string(), guest));
             }
         }
-        Ok(a)
+        out
+    }
+
+    /// Of `kinds` (agents in the box), the ones not signed in there. As on a
+    /// computer, only Claude is judged, from the box's own home folder.
+    pub fn signed_out(&self, kinds: &[String]) -> Vec<String> {
+        let home = self.rootfs().join("root");
+        kinds.iter().filter(|k| k.as_str() == "claude" && !crate::signin::claude_signed_in(&|_| None, Some(&home))).cloned().collect()
     }
 
     /// The command that runs the job. The environment is cleared: Android's
     /// variables (`LD_LIBRARY_PATH`, `ANDROID_ROOT`…) must not reach glibc
     /// programs. The caller adds the job's own variables afterwards.
     pub fn command(&self, spec: &JobSpec, ws: &Path) -> Result<tokio::process::Command, String> {
-        let args = self.args(spec, ws)?;
+        Ok(self.wrap(self.args(spec, ws)?))
+    }
+
+    /// The command that runs `argv` in the box, the same way as a job.
+    pub fn argv_command(&self, argv: &[String], ws: &Path) -> Result<tokio::process::Command, String> {
+        Ok(self.wrap(self.argv_args(argv, ws)?))
+    }
+
+    fn wrap(&self, args: Vec<OsString>) -> tokio::process::Command {
         let _ = fs::create_dir_all(self.tmp());
         let mut c = tokio::process::Command::new(&self.proot);
         c.args(args)
@@ -113,7 +168,7 @@ impl BoxConfig {
         if let Some(l) = &self.loader {
             c.env("PROOT_LOADER", l);
         }
-        Ok(c)
+        c
     }
 
     /// Disk the box takes, in MB (0 when not installed).
@@ -408,11 +463,68 @@ mod tests {
         fs::remove_dir_all(&d).unwrap();
     }
 
+    fn after_workdir(a: &[OsString]) -> Vec<String> {
+        let at = a.iter().position(|x| x == "/workspace" ).unwrap();
+        // "-w /workspace" is the last option; what follows is the program.
+        let at = a.iter().skip(at + 1).position(|x| x == "/workspace").map(|p| p + at + 1).unwrap_or(at);
+        a[at + 1..].iter().map(|x| x.to_string_lossy().into_owned()).collect()
+    }
+
     #[test]
-    fn agents_are_refused_for_now() {
+    fn agents_run_inside_the_box_through_its_path() {
         let c = cfg(Path::new("/box"));
         let spec = JobSpec { kind: JobKind::Agent { agent: "claude".into(), prompt: "hi".into(), args: vec![] }, ..JobSpec::shell("") };
-        assert!(c.args(&spec, Path::new("/w/j")).unwrap_err().contains("claude"));
+        let mut want = vec!["/usr/bin/env".to_string(), "claude".to_string()];
+        want.extend(mito_proto::agents::build_args("claude", "hi", &[]));
+        assert_eq!(after_workdir(&c.args(&spec, Path::new("/w/j")).unwrap()), want);
+    }
+
+    #[test]
+    fn an_agent_in_the_box_can_resume_its_session() {
+        let c = cfg(Path::new("/box"));
+        let mut spec = JobSpec { kind: JobKind::Agent { agent: "claude".into(), prompt: "go on".into(), args: vec![] }, ..JobSpec::shell("") };
+        spec.resume_session = Some("s1".into());
+        let a = after_workdir(&c.args(&spec, Path::new("/w/j")).unwrap());
+        assert!(a.windows(2).any(|w| w == ["--resume", "s1"]), "{a:?}");
+    }
+
+    #[test]
+    fn any_program_can_run_in_the_box() {
+        let c = cfg(Path::new("/box"));
+        let argv: Vec<String> = ["git", "clone", "--", "https://example.com/r.git", "."].map(String::from).to_vec();
+        assert_eq!(after_workdir(&c.argv_args(&argv, Path::new("/w/j")).unwrap()), argv);
+    }
+
+    #[test]
+    fn the_guest_path_has_user_installs() {
+        assert!(GUEST_PATH.split(':').any(|p| p == "/root/.local/bin"));
+    }
+
+    #[test]
+    fn finds_the_agents_installed_in_the_box() {
+        let d = scratch("agents");
+        let c = cfg(&d);
+        assert!(c.agents().is_empty());
+        for p in ["rootfs/usr/local/bin", "rootfs/root/.local/bin", "rootfs/usr/bin"] {
+            fs::create_dir_all(d.join(p)).unwrap();
+        }
+        fs::write(d.join("rootfs/usr/local/bin/claude"), "#!/usr/bin/env node").unwrap();
+        fs::write(d.join("rootfs/root/.local/bin/codex"), "").unwrap();
+        fs::create_dir_all(d.join("rootfs/usr/bin/gemini")).unwrap(); // a directory isn't a program
+        assert_eq!(c.agents(), vec![("claude".to_string(), "/usr/local/bin/claude".to_string()), ("codex".to_string(), "/root/.local/bin/codex".to_string())]);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
+    #[test]
+    fn claude_in_the_box_is_judged_by_the_box_home() {
+        let d = scratch("boxsignin");
+        let c = cfg(&d);
+        let kinds = vec!["claude".to_string(), "codex".to_string()];
+        assert_eq!(c.signed_out(&kinds), vec!["claude".to_string()]);
+        fs::create_dir_all(d.join("rootfs/root/.claude")).unwrap();
+        fs::write(d.join("rootfs/root/.claude/.credentials.json"), "{}").unwrap();
+        assert!(c.signed_out(&kinds).is_empty());
+        fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]
