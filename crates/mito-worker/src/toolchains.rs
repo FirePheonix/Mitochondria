@@ -55,13 +55,18 @@ pub fn from_outputs(outputs: &[(&str, Option<&str>)]) -> Vec<Toolchain> {
         .collect()
 }
 
+/// The first output that holds a version number.
+pub fn first_with_version(outputs: impl IntoIterator<Item = Option<String>>) -> Option<String> {
+    outputs.into_iter().flatten().find(|o| parse_version(o).is_some())
+}
+
 /// Look for every known toolchain. Never fails; a tool that is missing,
 /// hangs or prints no version is left out.
 pub fn detect() -> Vec<Toolchain> {
     let found: Vec<(&str, Option<String>)> = std::thread::scope(|s| {
         let handles: Vec<_> = KNOWN
             .iter()
-            .map(|(name, bins, flag)| (*name, s.spawn(move || bins.iter().find_map(|b| version_of(b, flag)))))
+            .map(|(name, bins, flag)| (*name, s.spawn(move || first_with_version(bins.iter().map(|b| version_of(b, flag))))))
             .collect();
         handles.into_iter().map(|(n, h)| (n, h.join().ok().flatten())).collect()
     });
@@ -129,6 +134,14 @@ mod tests {
         let v = parse_version("/Users/alice/.nvm/versions/node/v20.1.0/bin/node: v20.1.0").unwrap();
         assert_eq!(v, "20.1.0");
         assert!(v.chars().all(|c| c.is_ascii_digit() || c == '.'));
+    }
+
+    #[test]
+    fn skips_a_binary_that_prints_no_version() {
+        // Windows' python3.exe is a Store stub that prints this and exits.
+        let stub = "Python was not found; run without arguments to install from the Microsoft Store";
+        assert_eq!(first_with_version([Some(stub.to_string()), Some("Python 3.12.4".to_string())]).as_deref(), Some("Python 3.12.4"));
+        assert_eq!(first_with_version([None, Some(stub.to_string())]), None);
     }
 
     #[test]
