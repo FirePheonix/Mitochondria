@@ -65,7 +65,8 @@ export function Cristae({ pressure, strength }: { pressure: number; strength: "f
       if (!img) return;
       const dark = document.documentElement.classList.contains("dark");
       const ink = dark ? 236 : 24;
-      const soft = dark ? 40 : 34, strong = dark ? 92 : 78;
+      // Kept light: the backdrop sets a mood, the page's content is what's read.
+      const soft = dark ? 20 : 18, strong = dark ? 54 : 44;
       const p = load.current;
       const fold = 0.7 + 0.7 * p;
       const data = img.data;
@@ -88,11 +89,11 @@ export function Cristae({ pressure, strength }: { pressure: number; strength: "f
           // Haze above the membranes, thickest near the top right.
           // Calmer down the middle, where the page's text sits.
           const side = 0.35 + 0.65 * Math.min(1, Math.abs(u - 0.5) * 2.6);
-          let f = Math.max(0, fbm(x * 0.022 + t * 0.03, y * 0.034 - t * 0.01) - 0.55) * 1.25 * haze * (1 - v * 0.7) * side;
-          f += Math.exp(-((u - 0.78) ** 2) / 0.05 - ((v - 0.12) ** 2) / 0.03) * 0.22;
+          let f = Math.max(0, fbm(x * 0.022 + t * 0.03, y * 0.034 - t * 0.01) - 0.58) * 0.8 * haze * (1 - v * 0.75) * side;
+          f += Math.exp(-((u - 0.78) ** 2) / 0.05 - ((v - 0.12) ** 2) / 0.03) * 0.09;
           if (mouse.x >= 0) {
             const ex = x - mx, ey = y - my;
-            f += Math.exp(-(ex * ex + ey * ey) * mr) * 0.28;
+            f += Math.exp(-(ex * ex + ey * ey) * mr) * 0.16;
           }
           let a = 0;
           let onLine = false;
@@ -103,7 +104,7 @@ export function Cristae({ pressure, strength }: { pressure: number; strength: "f
             const next = x + 1 < w ? ys[x + 1] : ys[x];
             if (v >= Math.min(ys[x], next) - edge && v <= Math.max(ys[x], next) + edge) { onLine = true; break; }
             // Each membrane casts a soft band beneath it; nearer ones are denser.
-            if (d > 0) f = Math.max(f, (0.16 + k * 0.035) * Math.exp(-d * 16));
+            if (d > 0) f = Math.max(f, (0.09 + k * 0.025) * Math.exp(-d * 18));
           }
           if (onLine) a = strong;
           else if (v < RIBBONS[0].base - 0.08 && hash(x, y) > 0.9975 && side > 0.6) a = Math.sin(t * 2 + hash(y, x) * 40) > 0 ? strong : soft;
