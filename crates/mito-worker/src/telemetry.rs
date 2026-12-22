@@ -156,6 +156,7 @@ impl Probe {
             // Filled in by the worker, which owns the sharing settings.
             share: Default::default(),
             mito_mem_mb: 0,
+            signed_out: Vec::new(),
         }
     }
 

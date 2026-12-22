@@ -142,6 +142,10 @@ pub struct Resources {
     /// Memory the worker process itself uses (not its jobs).
     #[serde(default)]
     pub mito_mem_mb: u64,
+    /// Agents installed here that aren't signed in (kinds only). Empty when
+    /// all are, or when the worker can't tell: unknown never blocks a job.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub signed_out: Vec<String>,
 }
 
 /// The owner's limits on what Mitochondria may use on a device. Unset means "anything
@@ -361,6 +365,10 @@ pub struct JobSpec {
     /// cannot start). Separate from `max_retries`, which covers a lost device.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub restart_on_fail: u32,
+    /// Its output is never stored: kept in memory while it runs, for its own
+    /// watchers only, and dropped when it ends (e.g. a sign-in terminal).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub private: bool,
 }
 
 fn is_zero_u32(v: &u32) -> bool {
@@ -410,6 +418,7 @@ impl JobSpec {
             continues: None,
             resume_session: None,
             restart_on_fail: 0,
+            private: false,
         }
     }
 
@@ -1146,6 +1155,19 @@ impl Role {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn older_messages_have_no_sign_in_or_private_fields() {
+        let r: super::Resources = serde_json::from_str(
+            r#"{"cpu_cores":4,"cpu_usage":1.0,"mem_total_mb":8,"mem_available_mb":4,"disk_total_mb":1,"disk_available_mb":1}"#,
+        )
+        .unwrap();
+        assert!(r.signed_out.is_empty());
+        let spec: super::JobSpec = serde_json::from_str(r#"{"kind":{"type":"shell","script":"id"}}"#).unwrap();
+        assert!(!spec.private);
+        assert!(!serde_json::to_string(&spec).unwrap().contains("private"));
+        assert!(!serde_json::to_string(&r).unwrap().contains("signed_out"));
+    }
+
     #[test]
     fn device_info_from_an_older_worker_has_no_toolchains() {
         let old = r#"{"device_id":"d","name":"n","platform":"linux","os_version":"","arch":"x86_64","hostname":"h","backends":[],"agents":[],"max_concurrent_jobs":1,"reserve_mb":512,"worker_version":"0.1.0"}"#;
