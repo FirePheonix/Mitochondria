@@ -149,4 +149,10 @@ mod tests {
         let t: Vec<Toolchain> = from_outputs(&[("node", Some("v22.12.0")), ("python", None), ("secret-tool", Some("1.0"))]);
         assert_eq!(t, vec![Toolchain { name: "node".into(), version: "22.12.0".into() }]);
     }
+
+    #[test]
+    fn looks_for_what_jobs_may_ask_for() {
+        let names: Vec<&str> = KNOWN.iter().map(|k| k.0).collect();
+        assert_eq!(names, mito_proto::TOOLCHAINS);
+    }
 }

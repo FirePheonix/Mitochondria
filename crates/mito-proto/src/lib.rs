@@ -370,6 +370,11 @@ fn is_zero_u32(v: &u32) -> bool {
 /// Most times a failing job is run again.
 pub const MAX_RESTART_ON_FAIL: u32 = 5;
 
+/// The toolchains a worker looks for and a job may ask for in `needs`.
+pub const TOOLCHAINS: &[&str] = &[
+    "node", "bun", "deno", "python", "rust", "go", "java", "dotnet", "ruby", "php", "gcc", "clang", "cmake", "docker", "git",
+];
+
 /// The size of a job's terminal, in character cells.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PtySize {

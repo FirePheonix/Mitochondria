@@ -1222,6 +1222,9 @@ fn validate(spec: &JobSpec) -> Result<()> {
     if spec.restart_on_fail > mito_proto::MAX_RESTART_ON_FAIL {
         bail!("restart_on_fail is at most {}", mito_proto::MAX_RESTART_ON_FAIL);
     }
+    if let Some(n) = spec.placement.needs.iter().find(|n| !mito_proto::TOOLCHAINS.iter().any(|t| t.eq_ignore_ascii_case(n))) {
+        bail!("needs: no device reports {n:?}; known toolchains are {}", mito_proto::TOOLCHAINS.join(", "));
+    }
     if spec.pty.is_some_and(|p| !(1..=1000).contains(&p.cols) || !(1..=1000).contains(&p.rows)) {
         bail!("pty cols and rows must be between 1 and 1000");
     }
@@ -1670,6 +1673,19 @@ mod tests {
         c.worker_message(&dev, conn, WorkerMsg::JobExited { job_id: job.id.clone(), outcome });
         // Over the share or out of memory altogether: the worker's log says which.
         assert_eq!(c.job(&job.id).unwrap().error.as_deref(), Some("stopped: its device ran short of memory"));
+    }
+
+    #[test]
+    fn a_need_outside_the_known_toolchains_is_refused_up_front() {
+        let c = coord();
+        let mut typo = JobSpec::shell("true");
+        typo.placement.needs = vec!["nodejs".into()];
+        let err = format!("{:#}", c.submit(typo).unwrap_err());
+        assert!(err.contains("nodejs") && err.contains("node, bun"), "{err}");
+        let mut ok = JobSpec::shell("true");
+        ok.placement.needs = vec!["Python".into()];
+        assert!(c.submit(ok).is_ok());
+        assert!(mito_proto::TOOLCHAINS.contains(&"git"));
     }
 
     #[test]
