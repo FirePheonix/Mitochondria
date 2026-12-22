@@ -1,0 +1,31 @@
+#!/usr/bin/env bash
+# A stand-in for Claude Code in the Docker test network. It behaves like
+# `claude -p --output-format stream-json --verbose -- "<prompt>"`: prints the
+# same kind of JSON events, holds real memory if the prompt says mem=<MB>,
+# and edits a file in the working directory so the job has changes to return.
+# No model, no login, no network.
+prompt=""
+for a in "$@"; do
+  case "$a" in -p|--print|--verbose|--output-format|stream-json|text|json|--) ;; *) prompt="$a" ;; esac
+done
+mb=$(printf '%s' "$prompt" | sed -n 's/.*mem=\([0-9]\+\).*/\1/p')
+secs=$(printf '%s' "$prompt" | sed -n 's/.*secs=\([0-9]\+\).*/\1/p')
+mb=${mb:-0}; secs=${secs:-4}
+sid="fake-$$"
+esc() { printf '%s' "$1" | sed 's/\\/\\\\/g; s/"/\\"/g'; }
+say() { printf '{"type":"assistant","session_id":"%s","message":{"role":"assistant","content":[{"type":"text","text":"%s"}]}}\n' "$sid" "$(esc "$1")"; }
+
+printf '{"type":"system","subtype":"init","session_id":"%s","model":"stand-in","cwd":"%s","tools":["Bash","Edit"]}\n' "$sid" "$(esc "$PWD")"
+say "Running on $(hostname) with $(awk '/MemTotal/ {printf "%d MB", $2/1024}' /proc/meminfo) visible. Task: $prompt"
+holder=""
+if [ "$mb" -gt 0 ]; then
+  mito-worker stress --mb "$mb" --secs "$secs" --ramp-secs 1 >/dev/null 2>&1 &
+  holder=$!
+  say "Holding $mb MB for ${secs}s."
+fi
+sleep 1
+echo "- $(date -u +%FT%TZ) $(hostname): $prompt" >> NOTES.md
+printf '{"type":"assistant","session_id":"%s","message":{"role":"assistant","content":[{"type":"tool_use","id":"t1","name":"Edit","input":{"file_path":"NOTES.md"}}]}}\n' "$sid"
+say "Added a line to NOTES.md."
+if [ -n "$holder" ]; then wait "$holder"; code=$?; [ $code -ne 0 ] && { printf '{"type":"result","subtype":"error_during_execution","is_error":true,"session_id":"%s","result":"memory holder exited %s"}\n' "$sid" "$code"; exit $code; }; else sleep "$((secs > 1 ? secs - 1 : 0))"; fi
+printf '{"type":"result","subtype":"success","is_error":false,"session_id":"%s","num_turns":1,"duration_ms":%d,"result":"Done on %s."}\n' "$sid" "$((secs*1000))" "$(hostname)"

@@ -1,0 +1,2 @@
+*.sh text eol=lf
+fake-claude text eol=lf

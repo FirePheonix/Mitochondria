@@ -1,0 +1,6 @@
+*
+!Cargo.toml
+!Cargo.lock
+!crates
+!scripts/docker-net/fake-claude
+crates/**/target
