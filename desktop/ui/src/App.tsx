@@ -66,9 +66,9 @@ function Shell() {
   }, [d, app?.can_control]);
 
   return (
-    <div className="flex h-full">
+    <div className="flex h-full g-shell">
       {sidebar && <Sidebar route={route} />}
-      <main className="relative isolate flex min-w-0 flex-1 flex-col g-canvas">
+      <main className={`stage relative isolate flex min-w-0 flex-1 flex-col g-canvas ${sidebar ? "" : "alone"}`}>
         <DotField variant="hero" className="inset-x-0 top-0 h-[230px]" />
         {page === "home" && <Home />}
         {page === "sessions" && <Sessions route={route} />}

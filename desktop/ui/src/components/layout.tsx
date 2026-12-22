@@ -9,7 +9,6 @@ import { useTheme } from "../lib/theme";
 import { AgentIcon } from "./AgentIcon";
 import { useDialogs } from "./dialogs";
 import { Avatar, Button, Dot, IconButton } from "./ui";
-import { DotField } from "./DotField";
 import { QuickOpenBar } from "./CommandPalette";
 import { PlatformIcon } from "./PlatformIcon";
 
@@ -68,7 +67,7 @@ function NavLink({ href, active, icon, label, count, live }: { href: string; act
       className={`mark flex h-8 items-center gap-2.5 rounded-md pl-3 pr-1.5 text-base no-underline transition-colors duration-150 ${active ? "g-active font-medium text-ink" : "text-muted hover:bg-hover hover:text-ink"}`}>
       <span className={active ? "text-ink" : "text-faint"}>{icon}</span>
       <span className="flex-1 truncate">{label}</span>
-      {count != null && count !== 0 && <span className={`pill ${live ? "live" : ""}`}>{live && <span className="pulse mr-1 inline-block size-1.5 rounded-full bg-accent" />}{count}</span>}
+      {count != null && count !== 0 && <span className={`pill ${live ? "live" : ""}`}>{live && <span className="pulse mr-1 inline-block size-1.5 rounded-full bg-ember" />}{count}</span>}
     </a>
   );
 }
@@ -114,16 +113,15 @@ export function Sidebar({ route }: { route: Route }) {
   const health = store.netError ? "red" : onStandby || (app.worker && app.worker.state !== "connected") ? "orange" : "green";
 
   return (
-    <aside className="relative isolate flex h-full w-[256px] shrink-0 flex-col border-r border-line g-sidebar">
-      <DotField variant="corner" strength={0.75} className="inset-x-0 bottom-[53px] h-[230px]" />
+    <aside className="relative isolate flex h-full w-[248px] shrink-0 flex-col">
       <div className="drag flex h-[52px] shrink-0 items-center gap-1 pr-2" style={{ paddingLeft: "var(--mac-inset, 10px)" }}>
         <div ref={wrap} className="no-drag relative min-w-0 flex-1">
           <button type="button" onClick={() => setMenu((v) => !v)} aria-haspopup="menu" aria-expanded={menu}
             className="flex h-10 w-full items-center gap-2.5 rounded-lg px-1.5 text-left transition-colors hover:bg-hover">
-            <span className="relative"><Avatar name={netName} size={26} /><span className="absolute -bottom-1 -right-1 flex rounded-full p-[2.5px]" style={{ background: "var(--sidebar)" }}><Dot tone={health} /></span></span>
+            <span className="relative"><Avatar name={netName} size={26} /><span className="absolute -bottom-1 -right-1 flex rounded-full p-[2.5px]" style={{ background: "var(--shell)" }}><Dot tone={health} /></span></span>
             <span className="min-w-0 flex-1 leading-tight">
               <span className="block truncate text-base font-semibold">{netName}</span>
-              <span className="block truncate text-xs text-faint">{app.mode === "host" ? "Hosted here" : "Joined"} · {app.machine.hostname}</span>
+              <span className="block truncate text-xs text-faint">{app.mode === "host" ? "Hosted here" : "Joined"} · {app.name}</span>
             </span>
             <ChevronsUpDown size={13} className="text-faint" />
           </button>
@@ -169,7 +167,7 @@ export function Sidebar({ route }: { route: Route }) {
                   className="mark flex h-8 items-center gap-2.5 rounded-md pl-3 pr-2 text-muted no-underline transition-colors hover:bg-hover hover:text-ink">
                   <AgentIcon agent={jobAgent(j) ?? "agent"} size={14} />
                   <span className="flex-1 truncate">{jobTitle(j)}</span>
-                  <span className="pulse size-1.5 rounded-full bg-accent" />
+                  <span className="pulse size-1.5 rounded-full bg-ember" />
                 </a>
               ))}
             </div>
@@ -198,7 +196,7 @@ export function Sidebar({ route }: { route: Route }) {
         )}
       </div>
 
-      <div className="flex items-center gap-1 border-t border-line p-2.5">
+      <div className="flex items-center gap-1 p-2.5">
         <a href={hrefOf("settings")} aria-current={route.page === "settings" ? "page" : undefined}
           className={`mark flex h-8 flex-1 items-center gap-2.5 rounded-md pl-3 pr-2 no-underline transition-colors ${route.page === "settings" ? "g-active font-medium text-ink" : "text-muted hover:bg-hover hover:text-ink"}`}>
           <Settings size={15} /><span className="flex-1">Settings</span>{app.sharing.paused && <span className="pill live">Paused</span>}
