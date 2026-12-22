@@ -515,6 +515,18 @@ mod tests {
         fs::remove_dir_all(&d).unwrap();
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn an_npm_link_counts_without_being_followed() {
+        // npm installs `claude` as ../lib/node_modules/…/claude.exe, relative to the box.
+        let d = scratch("npmlink");
+        let c = cfg(&d);
+        fs::create_dir_all(d.join("rootfs/usr/local/bin")).unwrap();
+        std::os::unix::fs::symlink("../lib/node_modules/@anthropic-ai/claude-code/bin/claude.exe", d.join("rootfs/usr/local/bin/claude")).unwrap();
+        assert_eq!(c.agents(), vec![("claude".to_string(), "/usr/local/bin/claude".to_string())]);
+        fs::remove_dir_all(&d).unwrap();
+    }
+
     #[test]
     fn claude_in_the_box_is_judged_by_the_box_home() {
         let d = scratch("boxsignin");

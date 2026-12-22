@@ -274,13 +274,13 @@ struct Worker {
     box_checked: Option<Instant>,
 }
 
-/// The device's agents: its own, then those only in its Linux box (shown
-/// with where they live there), sorted by kind.
+/// The device's agents: its own, then those only in its Linux box, with
+/// their path inside the box (terminals that run them open there), sorted.
 fn with_box_agents(host: &[AgentInfo], boxed: &[(String, String)]) -> Vec<AgentInfo> {
     let mut all = host.to_vec();
     for (kind, path) in boxed {
         if !host.iter().any(|a| a.kind == *kind) {
-            all.push(AgentInfo { kind: kind.clone(), path: format!("linux box: {path}") });
+            all.push(AgentInfo { kind: kind.clone(), path: path.clone() });
         }
     }
     all.sort_by(|a, b| a.kind.cmp(&b.kind));
@@ -1232,7 +1232,7 @@ mod tests {
         let boxed = vec![("claude".to_string(), "/usr/local/bin/claude".to_string()), ("codex".to_string(), "/usr/local/bin/codex".to_string())];
         let all = super::with_box_agents(&host, &boxed);
         let kinds: Vec<(&str, &str)> = all.iter().map(|a| (a.kind.as_str(), a.path.as_str())).collect();
-        assert_eq!(kinds, vec![("claude", "linux box: /usr/local/bin/claude"), ("codex", "/data/codex")]);
+        assert_eq!(kinds, vec![("claude", "/usr/local/bin/claude"), ("codex", "/data/codex")]);
         assert_eq!(super::box_only(&host, &boxed), vec!["claude".to_string()]);
     }
 
