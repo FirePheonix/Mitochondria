@@ -3,6 +3,11 @@ import { Api, loadSession, saveSession, type Session } from "./api";
 import { MitoWorker } from "../modules/mito-worker";
 import type { DeviceView, Job, LogChunk } from "./types";
 
+/** Preview with sample data (development only; see mock.ts). Loaded only then. */
+const MOCK = process.env.EXPO_PUBLIC_MOCK === "1";
+// eslint-disable-next-line @typescript-eslint/no-require-imports
+const mockApi = (): Api => new (require("./mock").MockApi)();
+
 type LogListener = (jobId: string, chunk: LogChunk) => void;
 
 interface Store {
@@ -37,10 +42,12 @@ export function MitoProvider({ children }: { children: ReactNode }) {
   const [jobs, setJobs] = useState<Map<string, Job>>(new Map());
   const listeners = useRef(new Set<LogListener>());
 
-  const api = useMemo(() => (session ? new Api(session) : null), [session]);
+  const api = useMemo(() => (session ? (MOCK ? mockApi() : new Api(session)) : null), [session]);
 
   useEffect(() => {
-    loadSession().catch(() => null).then((s) => { setSession(s); setReady(true); });
+    // eslint-disable-next-line @typescript-eslint/no-require-imports
+    const load: Promise<Session | null> = MOCK ? Promise.resolve(require("./mock").MOCK_SESSION) : loadSession().catch(() => null);
+    load.then((s) => { setSession(s); setReady(true); });
   }, []);
 
   // Bumped on sign-out and on every new session, so a refresh that was already

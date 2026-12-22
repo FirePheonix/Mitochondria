@@ -18,6 +18,8 @@ export interface Resources {
   share?: { mem_mb?: number | null; cpus?: number | null; disk_mb?: number | null; disk_used_mb?: number };
   /** Memory the Mitochondria worker itself uses. */
   mito_mem_mb?: number;
+  /** Agents installed here that say they aren't signed in; their jobs skip this device. */
+  signed_out?: string[];
 }
 
 export interface DeviceInfo {
@@ -73,6 +75,8 @@ export interface JobSpec {
   parent?: string;
   /** Set when the job runs in a terminal you can type into. */
   pty?: { cols: number; rows: number };
+  /** Its output is never stored or broadcast (a sign-in terminal). */
+  private?: boolean;
 }
 
 export interface Activity { now: string; tool?: string; turns: number; tokens: number; cost_usd?: number; done: boolean; at_ms: number }

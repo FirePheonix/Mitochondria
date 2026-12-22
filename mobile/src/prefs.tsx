@@ -1,7 +1,7 @@
 // What the phone remembers about how you like it: the theme (dark first, as
 // on the desktop) and whether the tour has been seen. Kept on the phone only.
-import * as SecureStore from "expo-secure-store";
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { kvGet, kvSet } from "./kv";
 import { THEME_KEY, TOUR_KEY, readThemePref, tourDue, type ThemePref } from "./tour";
 
 interface Prefs {
@@ -26,8 +26,8 @@ export function usePrefs(): Prefs {
   return p;
 }
 
-const read = (k: string) => SecureStore.getItemAsync(k);
-const write = (k: string, v: string) => { SecureStore.setItemAsync(k, v).catch(() => {}); };
+const read = (k: string) => kvGet(k);
+const write = (k: string, v: string) => { kvSet(k, v).catch(() => {}); };
 
 export function PrefsProvider({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
