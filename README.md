@@ -31,15 +31,15 @@ It does **not** pool RAM across machines; no system can make 16 GB here and 8 GB
 
 ## Download
 
-Get the newest build from [Releases](https://github.com/FirePheonix/agent-distib-compute/releases/latest):
+Get the newest build from [Releases](https://github.com/FirePheonix/Mitochondria/releases/latest):
 
 | Device | File |
 |---|---|
 | Windows | Desktop app: `Mitochondria-*-win-x64.exe` |
 | macOS (Apple Silicon) | Desktop app: `Mitochondria-*-mac-arm64.dmg` |
 | Linux | Desktop app: `Mitochondria-*-linux-x86_64.AppImage` or `.deb` |
-| Android | App: [`mito-android.apk`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/mito-android.apk) · Termux: [`mito-android-arm64.tar.gz`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/mito-android-arm64.tar.gz) |
-| Command line | [`mito-linux-x86_64.tar.gz`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/mito-linux-x86_64.tar.gz), [`mito-windows-x86_64.zip`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/mito-windows-x86_64.zip), [`mito-macos-arm64.tar.gz`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/mito-macos-arm64.tar.gz) |
+| Android | App: [`mito-android.apk`](https://github.com/FirePheonix/Mitochondria/releases/latest/download/mito-android.apk) · Termux: [`mito-android-arm64.tar.gz`](https://github.com/FirePheonix/Mitochondria/releases/latest/download/mito-android-arm64.tar.gz) |
+| Command line | [`mito-linux-x86_64.tar.gz`](https://github.com/FirePheonix/Mitochondria/releases/latest/download/mito-linux-x86_64.tar.gz), [`mito-windows-x86_64.zip`](https://github.com/FirePheonix/Mitochondria/releases/latest/download/mito-windows-x86_64.zip), [`mito-macos-arm64.tar.gz`](https://github.com/FirePheonix/Mitochondria/releases/latest/download/mito-macos-arm64.tar.gz) |
 
 In the desktop app, one computer chooses **Start a network here** and the others choose **Join a network** with a code from **Add a device**. The installers aren't code-signed yet, so Windows SmartScreen and macOS Gatekeeper will warn the first time you open them.
 
@@ -210,14 +210,14 @@ Limits: there is one standby. If the two machines can't reach each other but bot
 
 **Different networks.** Install [Tailscale](https://tailscale.com) on each device and use the coordinator's Tailscale address: `mito-worker --coordinator 100.101.102.103:7070 --pair <code>`. WireGuard then encrypts all traffic between devices.
 
-**Android phone, app.** Install [`mito-android.apk`](https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/mito-android.apk). In the desktop app choose **Add a device → Mitochondria app (laptop or phone)**, enter the address and code in the phone app, then open **This phone** and turn on **Share this phone**. The worker runs inside the app as a foreground service ("Sharing this phone" notification) and stops taking new jobs below the battery level you pick.
+**Android phone, app.** Install [`mito-android.apk`](https://github.com/FirePheonix/Mitochondria/releases/latest/download/mito-android.apk). In the desktop app choose **Add a device → Mitochondria app (laptop or phone)**, enter the address and code in the phone app, then open **This phone** and turn on **Share this phone**. The worker runs inside the app as a foreground service ("Sharing this phone" notification) and stops taking new jobs below the battery level you pick.
 
 **Linux box (phone app).** Under **This phone**, **Install the Linux box** downloads Ubuntu 24.04 (about 30 MB, checked against a pinned hash) and unpacks it inside the app, so jobs can use `apt`, `npm`, `python` and `git` on the phone with no Termux. Submit one with `mito run --linux-box "npm test"` (or `linux_box: true` through MCP); only phones with a box are considered. It runs through proot, so expect it to be slower than native. Remove it from the same card. See [docs/linux-box.md](docs/linux-box.md).
 
 **Android phone, Termux.** Install Termux (and optionally Termux:API and Termux:Boot) from F-Droid. In the desktop app, open **Add a device**, choose **Android phone**, and paste the command it shows into Termux. It looks like this:
 
 ```sh
-pkg install -y curl && curl -fsSL https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/mito-android-arm64.tar.gz | tar xz \
+pkg install -y curl && curl -fsSL https://github.com/FirePheonix/Mitochondria/releases/latest/download/mito-android-arm64.tar.gz | tar xz \
   && cd mito-android-arm64 && bash packaging/termux/install.sh --binary ./mito-worker --coordinator 192.168.1.20:7070 --pair 123456
 ```
 

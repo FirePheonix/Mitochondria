@@ -9,7 +9,7 @@ Prebuilt binaries are attached to each GitHub release (built by `.github/workflo
 | `mito-macos-arm64.tar.gz` | Apple Silicon Mac |
 | `mito-android-arm64.tar.gz` | Phone, inside Termux: worker and `mito` CLI |
 
-To cut one, push a tag: `git tag v0.2.0 && git push origin v0.2.0` (a `-suffix` makes it a prerelease), or run the **release** workflow by hand from the Actions tab. Files from the newest full release are always at `https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/<file>`.
+To cut one, push a tag: `git tag v0.2.0 && git push origin v0.2.0` (a `-suffix` makes it a prerelease), or run the **release** workflow by hand from the Actions tab. Files from the newest full release are always at `https://github.com/FirePheonix/Mitochondria/releases/latest/download/<file>`.
 
 ## 1. Main machine (coordinator + worker)
 
@@ -36,7 +36,7 @@ Same Wi-Fi: you can leave out `--coordinator`; the worker finds the coordinator 
 Install Termux from F-Droid, not the Play Store build (Termux:API and Termux:Boot are optional). Then in Termux:
 
 ```sh
-pkg install -y curl && curl -fsSL https://github.com/FirePheonix/agent-distib-compute/releases/latest/download/mito-android-arm64.tar.gz | tar xz
+pkg install -y curl && curl -fsSL https://github.com/FirePheonix/Mitochondria/releases/latest/download/mito-android-arm64.tar.gz | tar xz
 cd mito-android-arm64
 bash packaging/termux/install.sh --binary ./mito-worker --coordinator <main-machine-ip>:7070 --pair <code>
 ```
