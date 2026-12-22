@@ -3,9 +3,10 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 
-/** Same policy as the Tauri config. `connect-src 'none'`: the renderer only talks through the preload bridge. */
+/** Same policy as the Tauri config. `connect-src 'none'`: the renderer only talks through the preload bridge.
+ *  `media-src https:` lets How it works stream its story videos from their links (videos only; no scripts). */
 export const CSP =
-  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; " +
+  "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:; media-src 'self' https:; " +
   "connect-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'";
 
 export const SCHEME = 'app';
