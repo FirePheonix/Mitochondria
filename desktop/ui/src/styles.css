@@ -255,8 +255,10 @@ input, textarea, select { font: inherit; letter-spacing: inherit; color: inherit
 @keyframes slide-in { from { transform: translateX(14px); opacity: 0; } to { transform: none; opacity: 1; } }
 .slide-in { animation: slide-in .2s cubic-bezier(.2,.8,.2,1); }
 @keyframes field-in { from { opacity: 0; } to { opacity: 1; } }
-.dot-field { z-index: -1; animation: field-in .7s ease-out; }
-@media (prefers-reduced-motion: reduce) { .pulse, .fade-in, .slide-in, .drop-in, .dot-field { animation: none; } }
+/* The stage backdrop: full on Home, a whisper behind busy pages. */
+.cristae { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; animation: field-in .7s ease-out; transition: opacity .4s cubic-bezier(.2,0,0,1); }
+.cristae.faint { opacity: .22; }
+@media (prefers-reduced-motion: reduce) { .pulse, .fade-in, .slide-in, .drop-in, .cristae { animation: none; } }
 
 /* Memory bar (drawn by shared/memory-bar.js). */
 .mbar-track { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--active); gap: 1px; }
