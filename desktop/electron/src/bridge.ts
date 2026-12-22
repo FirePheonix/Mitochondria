@@ -1,9 +1,12 @@
 import { ipcMain, shell } from 'electron';
 import { allowedSignInUrl, allowedUrl } from './allow';
+import { agentsConnect, agentsStatus } from './agents';
 import { control } from './control';
+import { findMito } from './daemon';
+import { dataDir } from './paths';
 import { ENTRY } from './protocol';
 
-export const COMMANDS = ['state', 'host_here', 'join', 'leave', 'set_sharing', 'api', 'autostart_get', 'autostart_set', 'open_url', 'open_sign_in', 'window_theme'] as const;
+export const COMMANDS = ['state', 'host_here', 'join', 'leave', 'set_sharing', 'api', 'autostart_get', 'autostart_set', 'open_url', 'open_sign_in', 'window_theme', 'agents_status', 'agents_connect'] as const;
 
 /** Set by main: repaint the window's caption buttons for the page's theme. */
 let themeHook: ((dark: boolean) => void) | null = null;
@@ -11,6 +14,12 @@ export const onWindowTheme = (fn: (dark: boolean) => void) => { themeHook = fn; 
 type Cmd = (typeof COMMANDS)[number];
 
 type Args = Record<string, unknown>;
+
+const mitoOrThrow = () => {
+  const m = findMito();
+  if (!m) throw new Error('the mito command was not found next to the app');
+  return m;
+};
 
 const enabled = (v: unknown): boolean => !!v && typeof v === 'object' && (v as { enabled?: unknown }).enabled === true;
 
@@ -36,6 +45,9 @@ const handlers: Record<Cmd, (a: Args) => Promise<unknown>> = {
     await shell.openExternal(url);
     return null;
   },
+  // This computer's coding agents and Mitochondria's MCP server (see agents.ts).
+  agents_status: async () => agentsStatus(mitoOrThrow()),
+  agents_connect: async () => agentsConnect(mitoOrThrow(), dataDir()),
   window_theme: async (a) => {
     themeHook?.(a.dark === true);
     return null;
