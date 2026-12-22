@@ -18,7 +18,6 @@ let app: AppState = {
   version: "0.1.3",
 };
 let autostart = true;
-let account: { user: { sub: string; email: string; name: string }; expires_at: number; server: string } | null = null;
 
 const dev = (id: string, name: string, platform: string, os: string, o: Partial<Device["resources"]> & { online?: boolean; agents?: string[]; running?: string[]; draining?: boolean; tools?: Record<string, string> } = {}): Device => ({
   info: {
@@ -290,9 +289,6 @@ export async function mockInvoke(cmd: string, args?: object): Promise<unknown> {
     case "autostart_set": autostart = !!a.enabled; return autostart;
     case "open_url": return null;
     case "open_sign_in": return null;
-    case "account_get": return account;
-    case "account_sign_in": await wait(null, 1200); account = { user: { sub: "google:1", email: "dev@example.com", name: "Dev User" }, expires_at: Date.now() + 30 * 86400_000, server: "http://localhost:3000" }; return account.user;
-    case "account_sign_out": account = null; return null;
     default: throw new Error(`unknown command ${cmd}`);
   }
 }

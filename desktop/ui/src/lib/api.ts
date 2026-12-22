@@ -32,16 +32,6 @@ export const app = {
   openSignIn: (url: string) => invoke<void>("open_sign_in", { url }),
 };
 
-export type AccountUser = { sub: string; email: string; name: string; picture?: string };
-export type Account = { user: AccountUser; expires_at: number; server: string } | null;
-
-/** The Mitochondria account: sign-in happens in the system browser (see docs/accounts-and-sign-in.md). */
-export const account = {
-  get: () => invoke<Account>("account_get"),
-  signIn: () => invoke<AccountUser>("account_sign_in"),
-  signOut: () => invoke<null>("account_sign_out"),
-};
-
 export const jobs = {
   list: () => call<Job[]>("GET", "/api/jobs?limit=500"),
   get: (jobId: string) => call<Job>("GET", `/api/jobs/${id(jobId)}`),

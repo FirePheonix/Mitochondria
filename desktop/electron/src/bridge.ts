@@ -1,10 +1,9 @@
 import { ipcMain, shell } from 'electron';
-import { accountGet, accountSignIn, accountSignOut } from './account';
 import { allowedSignInUrl, allowedUrl } from './allow';
 import { control } from './control';
 import { ENTRY } from './protocol';
 
-export const COMMANDS = ['state', 'host_here', 'join', 'leave', 'set_sharing', 'api', 'autostart_get', 'autostart_set', 'open_url', 'open_sign_in', 'window_theme', 'account_get', 'account_sign_in', 'account_sign_out'] as const;
+export const COMMANDS = ['state', 'host_here', 'join', 'leave', 'set_sharing', 'api', 'autostart_get', 'autostart_set', 'open_url', 'open_sign_in', 'window_theme'] as const;
 
 /** Set by main: repaint the window's caption buttons for the page's theme. */
 let themeHook: ((dark: boolean) => void) | null = null;
@@ -41,9 +40,6 @@ const handlers: Record<Cmd, (a: Args) => Promise<unknown>> = {
     themeHook?.(a.dark === true);
     return null;
   },
-  account_get: async () => accountGet(),
-  account_sign_in: async () => accountSignIn(),
-  account_sign_out: async () => accountSignOut(),
 };
 
 /** Run one command; used by the IPC handler and by `--smoke`. */
