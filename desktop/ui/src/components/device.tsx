@@ -7,6 +7,7 @@ import { useStore } from "../lib/store";
 import type { CleanItem, Device } from "../lib/types";
 import { errorText } from "../lib/transport";
 import { useDialogs } from "./dialogs";
+import { needsSignIn } from "../lib/signin";
 import { AgentIcon } from "./AgentIcon";
 import { memJobLines, MemoryBar } from "./MemoryBar";
 import { PeekFrame } from "./Peek";
@@ -165,7 +166,9 @@ export function DevicePeek({ deviceId, full }: { deviceId: string; full: boolean
               ["Battery", r.battery ? `${Math.round(r.battery.percent)}%${r.battery.charging ? ", charging" : ""}` : null],
               ["Not sharing", r.not_accepting_reason],
               ["Toolchains", d.info.toolchains?.length ? <span className="flex flex-wrap gap-1.5">{d.info.toolchains.map((t) => <Chip key={t.name}>{t.name}<span className="font-mono text-faint">{t.version}</span></Chip>)}</span> : "-"],
-              ["Agents", d.info.agents.length ? <span className="flex flex-wrap gap-1.5">{d.info.agents.map((a) => <Chip key={a.kind}><AgentIcon agent={a.kind} size={12} />{agentName(a.kind)}</Chip>)}</span> : "-"],
+              ["Agents", d.info.agents.length ? <span className="flex flex-wrap gap-1.5">{d.info.agents.map((a) => needsSignIn(d, a.kind)
+                ? <button key={a.kind} type="button" className="signin-chip" onClick={() => dlg.signIn(d.info.device_id, a.kind)} title={`${agentName(a.kind)} isn't signed in here`}><AgentIcon agent={a.kind} size={12} />{agentName(a.kind)} · Sign in</button>
+                : <Chip key={a.kind}><AgentIcon agent={a.kind} size={12} />{agentName(a.kind)}</Chip>)}</span> : "-"],
               ["Standby", isStandby ? (cluster?.fallbacks?.length ? `Takes over at ${cluster.fallbacks[0]} if the main machine goes away` : "Chosen; it hasn't pulled a copy yet") : null],
               ["Last seen", d.online ? "now" : ago(d.last_seen_ms)],
             ]} />

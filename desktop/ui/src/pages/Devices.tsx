@@ -2,6 +2,8 @@ import { Cpu, Plus } from "lucide-react";
 import { gb } from "../lib/format";
 import { hrefOf, navigate, type Route } from "../lib/router";
 import { useStore } from "../lib/store";
+import { needsSignIn } from "../lib/signin";
+import { useDialogs } from "../components/dialogs";
 import { DevicePeek, DeviceStatusChip } from "../components/device";
 import { AgentIcon } from "../components/AgentIcon";
 import { platformIcon } from "../components/jobparts";
@@ -10,6 +12,7 @@ import { Button, Empty, Meter } from "../components/ui";
 
 export function Devices({ route }: { route: Route }) {
   const { devices, app, myDeviceId } = useStore();
+  const dlg = useDialogs();
   if (!app?.can_control) return null;
   return (
     <>
@@ -39,7 +42,9 @@ export function Devices({ route }: { route: Route }) {
                       </span>
                       <span className="w-28 text-xs text-muted">{d.online ? <><span className="tabular-nums">{Math.round(r.cpu_usage)}%</span> of {r.cpu_cores} cores<div className="mt-1"><Meter value={r.cpu_usage} /></div></> : "-"}</span>
                       <span className="w-40 text-xs text-muted">{d.online ? <><span className="tabular-nums">{gb(r.mem_available_mb)}</span> free of {gb(r.mem_total_mb)}<div className="mt-1"><Meter value={used} warn={used > 85} /></div></> : "-"}</span>
-                      <span className="hidden w-24 items-center gap-1.5 lg:flex">{d.info.agents.slice(0, 4).map((a) => <AgentIcon key={a.kind} agent={a.kind} size={15} />)}{d.info.agents.length === 0 && <span className="text-faint">-</span>}</span>
+                      <span className="hidden w-24 items-center gap-1.5 lg:flex">{needsSignIn(d, "claude")
+                        ? <button type="button" className="signin-chip" onClick={(e) => { e.preventDefault(); e.stopPropagation(); dlg.signIn(d.info.device_id, "claude"); }}><AgentIcon agent="claude" size={12} />Sign in</button>
+                        : d.info.agents.slice(0, 4).map((a) => <AgentIcon key={a.kind} agent={a.kind} size={15} />)}{d.info.agents.length === 0 && <span className="text-faint">-</span>}</span>
                       <span className="w-24 text-right"><DeviceStatusChip d={d} /></span>
                     </a>
                   );
