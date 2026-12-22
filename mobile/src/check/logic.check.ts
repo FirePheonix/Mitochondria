@@ -1,0 +1,72 @@
+// Run with: npm run check
+import assert from "node:assert/strict";
+import { PARTS, SCENES, part, sceneVideo } from "../anatomy.ts";
+import { mix, parse } from "../color.ts";
+import { needsSignIn, signInLink } from "../signin.ts";
+import { SPRITES } from "../sprites.ts";
+import { TAB_PARTS, TOUR_STEPS, readThemePref, tourDue, tourSteps, type Tab } from "../tour.ts";
+
+// The cell: every part once, each with a character.
+assert.deepEqual(PARTS.map((p) => p.px).sort(), ["atp", "cell", "cytoplasm", "membrane", "mito", "nucleus", "ribosome"]);
+for (const p of PARTS) assert.ok(p.px in SPRITES, `${p.px} has a sprite`);
+assert.equal(part("nucleus").is, "your main laptop");
+assert.equal(part("membrane").is, "your network");
+assert.equal(part("atp").is, "spare compute");
+
+// Videos: https only, never bundled.
+assert.deepEqual(SCENES.map((s) => s.id), ["fleet", "dropout", "patch"]);
+assert.equal(sceneVideo({}), null);
+assert.equal(sceneVideo({ video: "  " }), null);
+assert.equal(sceneVideo({ video: "http://example.com/a.mp4" }), null);
+assert.equal(sceneVideo({ video: "file:///sdcard/a.mp4" }), null);
+assert.equal(sceneVideo({ video: "https://videos.example.com/fleet.mp4" }), "https://videos.example.com/fleet.mp4");
+
+// Tour: starts at the nucleus with the fleet story, ends on the whole cell;
+// every tab has its own stop with its own character.
+assert.equal(TOUR_STEPS[0].px, "nucleus");
+assert.deepEqual(TOUR_STEPS[0].also, ["membrane"]);
+assert.equal(TOUR_STEPS[0].scene, "fleet");
+assert.equal(TOUR_STEPS.at(-1)!.px, "mito");
+const tabs = Object.keys(TAB_PARTS) as Tab[];
+for (const tab of tabs) assert.ok(TOUR_STEPS.some((s) => s.tab === tab && s.px === TAB_PARTS[tab].px && s.title === TAB_PARTS[tab].title), `${tab} has its stop`);
+assert.equal(TOUR_STEPS.find((s) => s.tab === "jobs" && s.px === "ribosome")!.scene, "dropout");
+assert.equal(TOUR_STEPS.find((s) => s.tab === "live")!.scene, "patch");
+for (const s of TOUR_STEPS) for (const p of [s.px, ...(s.also ?? [])]) assert.ok(p in SPRITES);
+// Without This phone (not Android), its stop goes and the rest stay in order.
+const noPhone = tourSteps((t) => t !== "phone");
+assert.equal(noPhone.length, TOUR_STEPS.length - 1);
+assert.ok(noPhone.every((s) => s.tab !== "phone"));
+assert.equal(noPhone[0], TOUR_STEPS[0]);
+
+// Stored choices.
+assert.equal(readThemePref(null), "dark");
+assert.equal(readThemePref("light"), "light");
+assert.equal(readThemePref("system"), "system");
+assert.equal(readThemePref("purple"), "dark");
+assert.equal(tourDue(null), true);
+assert.equal(tourDue("done"), false);
+assert.equal(tourDue(null, true), false);
+
+// Colour mixing, as CSS color-mix does it.
+assert.deepEqual(parse("#fff"), [255, 255, 255, 1]);
+assert.deepEqual(parse("rgba(255,255,245,0.075)"), [255, 255, 245, 0.075]);
+assert.equal(parse("var(--hi)"), null);
+assert.equal(mix("#000000", 50, "#ffffff"), "#808080");
+assert.equal(mix("#ff0000", 100, "#00ff00"), "#ff0000");
+assert.equal(mix("#ff0000", 0, "#00ff00"), "#00ff00");
+assert.equal(mix("#e9e9e5", 28, "transparent"), "rgba(233,233,229,0.28)");
+// A transparent side doesn't darken the other.
+assert.equal(mix("#ffffff", 50, "rgba(0,0,0,0)"), "rgba(255,255,255,0.5)");
+
+// Sign-in: asked only of online devices that say so; the link survives wrapping and colour.
+const dev = (online: boolean, signed_out?: string[]) => ({ online, resources: { signed_out } });
+assert.equal(needsSignIn(dev(true, ["claude"]), "claude"), true);
+assert.equal(needsSignIn(dev(false, ["claude"]), "claude"), false);
+assert.equal(needsSignIn(dev(true), "claude"), false);
+assert.equal(signInLink("nothing yet"), null);
+assert.equal(
+  signInLink("Open:\r\n\x1b[2mhttps://claude.ai/oauth/authorize?code=true&client\r\n_id=abc\x1b[0m\r\n\r\nPaste code here"),
+  "https://claude.ai/oauth/authorize?code=true&client_id=abc",
+);
+
+console.log("logic: ok");
