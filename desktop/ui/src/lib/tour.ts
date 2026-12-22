@@ -28,26 +28,64 @@ export function startTour(): void {
 }
 
 /** One stop on the tour: the rail part it points at (`data-tour`), the page it
- *  opens behind the card, and the character that stands for it ("logo" is the
- *  Mitochondria mark itself). */
+ *  opens behind the card, the part of the cell it is (see anatomy.ts), any
+ *  other part it involves, and the story it plays, if any. */
 export type TourStep = {
   at: string;
   page: "home" | "sessions" | "terminals" | "jobs" | "devices" | "loom" | "schedules";
-  px: "logo" | "mito" | "cell" | "atp" | "membrane" | "cytoplasm" | "nucleus" | "ribosome";
+  px: "mito" | "cell" | "atp" | "membrane" | "cytoplasm" | "nucleus" | "ribosome";
+  also?: TourStep["px"][];
+  scene?: "fleet" | "dropout" | "patch";
   title: string;
   text: string;
 };
 
 export const TOUR_STEPS: TourStep[] = [
-  { at: "network", page: "home", px: "logo", title: "Your network", text: "This computer runs the coordinator that keeps every device in step. Click the mark for its address, to add a device, or for settings." },
-  { at: "home", page: "home", px: "mito", title: "Home: hand off work", text: "Run a command or give a task to Claude Code, Codex or another agent, here or with +. Mitochondria puts it on whichever device has the most room." },
-  { at: "devices", page: "devices", px: "cell", title: "Devices: every one is a cell", text: "Laptops, desktops and phones you've paired, with their spare memory (their ATP), and which agents are installed and signed in." },
-  { at: "jobs", page: "jobs", px: "ribosome", title: "Jobs, wherever they run", text: "A worker on each device runs the work and streams its output back here, live. Stop, pause or rerun any of it." },
-  { at: "sessions", page: "sessions", px: "cytoplasm", title: "Sessions: agents at work", text: "Each agent works in its own copy of your repo on that device's disk. Read along, reply, and take the changes when they're ready." },
-  { at: "terminals", page: "terminals", px: "membrane", title: "Terminals, through the membrane", text: "Open a shell or an agent on any device, as if you were sitting at it." },
-  { at: "loom", page: "loom", px: "nucleus", title: "Loom: everything at once", text: "Every agent on every device, as it works, on one screen." },
-  { at: "schedules", page: "schedules", px: "atp", title: "Schedules", text: "Work that runs on a clock, on whichever device has energy to spare when it's due." },
-  { at: "help", page: "home", px: "mito", title: "That's the cell", text: "Hover any character for its name. The tour is here under Help whenever you want it again." },
+  {
+    at: "network", page: "home", px: "nucleus", also: ["membrane"], scene: "fleet",
+    title: "This laptop is the nucleus",
+    text: "Your network is one cell. This laptop is its nucleus: the coordinator runs here and decides where each job goes. The membrane is your network: only devices you pair get in, and they talk directly, never through our servers.",
+  },
+  {
+    at: "home", page: "home", px: "mito",
+    title: "Mitochondria, the powerhouse",
+    text: "Hand off work here, or with +: a command, or a task for Claude Code, Codex or another agent. It turns your other devices into energy for it.",
+  },
+  {
+    at: "devices", page: "devices", px: "cell", also: ["atp"],
+    title: "Every device is a cell",
+    text: "Each laptop, desktop or phone you pair is a cell. Its spare memory and CPU is its ATP; work goes to the cell with the most ATP, and never takes what you're using.",
+  },
+  {
+    at: "jobs", page: "jobs", px: "ribosome", scene: "dropout",
+    title: "Ribosomes do the work",
+    text: "A ribosome, the worker on each device, runs every job and streams its output back here, live. If a device drops, the job starts again on another.",
+  },
+  {
+    at: "sessions", page: "sessions", px: "cytoplasm", scene: "patch",
+    title: "Agents work in the cytoplasm",
+    text: "Each agent works in its own copy of your repo on that device's disk, its cytoplasm. Read along, reply, and bring the changes home when they're ready.",
+  },
+  {
+    at: "terminals", page: "terminals", px: "cell",
+    title: "A terminal inside any cell",
+    text: "Open a shell or an agent on any device, as if you were sitting at it.",
+  },
+  {
+    at: "loom", page: "loom", px: "ribosome",
+    title: "Every ribosome, at once",
+    text: "Loom shows every agent on every device as it works, on one screen.",
+  },
+  {
+    at: "schedules", page: "schedules", px: "nucleus",
+    title: "The nucleus keeps time",
+    text: "Work that runs on a clock. The nucleus starts it when it's due, on whichever cell has the ATP to spare.",
+  },
+  {
+    at: "help", page: "home", px: "mito",
+    title: "That's the cell",
+    text: "Rest on any icon to meet its part again. Help has the whole anatomy and the stories, under How it works.",
+  },
 ];
 
 /** The steps whose part is on screen. */

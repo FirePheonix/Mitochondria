@@ -1,10 +1,11 @@
 import { createPortal } from "react-dom";
 import {
-  Cpu, HelpCircle, Home, Keyboard, Layers, ListChecks, LogOut, Moon, PanelLeft, Plus, Settings, Sparkles, SquareTerminal, Smartphone, Sun, Timer, Workflow,
+  BookOpen, Cpu, HelpCircle, Home, Keyboard, Layers, ListChecks, LogOut, Moon, PanelLeft, Plus, Settings, Sparkles, SquareTerminal, Smartphone, Sun, Timer, Workflow,
 } from "lucide-react";
 import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { isRunning, stripScheme } from "../lib/format";
 import { pageStep, startTour } from "../lib/tour";
+import { part } from "../lib/anatomy";
 import { hrefOf, navigate, type Page, type Route } from "../lib/router";
 import { useStore } from "../lib/store";
 import { useTheme } from "../lib/theme";
@@ -40,7 +41,7 @@ export function PageHeader({ crumbs, children }: { crumbs: ReactNode[]; children
     <header className="drag flex h-[52px] shrink-0 items-center gap-2 g-rule pl-4" style={{ paddingRight: "var(--win-controls, 16px)", ...(sidebar ? {} : { paddingLeft: "var(--mac-inset, 16px)" }) }}>
       {!sidebar && <IconButton label="Show sidebar" onClick={toggle} className="no-drag -ml-1"><PanelLeft size={16} /></IconButton>}
       {/* The page's character rises in as it opens (Home has its own, above the greeting). */}
-      {cast && <span key={cast.px} className="page-px"><Pixel name={cast.px === "logo" ? "mito" : cast.px} height={20} label={cast.title} /></span>}
+      {cast && <span key={cast.px} className="page-px"><Pixel name={cast.px} height={20} label={`${part(cast.px).name}: ${part(cast.px).is}`} /></span>}
       <nav aria-label="Breadcrumb" className="flex min-w-0 shrink items-center gap-1.5 text-base">
         {crumbs.map((c, i) => (
           <Fragment key={i}>
@@ -89,9 +90,12 @@ function RailLink({ href, active, icon, label, count, live, tour }: { href: stri
       {count != null && count !== 0 && <span className={`rail-badge ${live ? "live" : ""}`}>{count}</span>}
       {peek && step && createPortal(
         <div className="peek-card" role="tooltip" style={{ top: Math.max(12, Math.min(window.innerHeight - 190, peek.top + peek.height / 2 - 70)), left: peek.right + 14 }}>
-          <div className="peek-sprite"><Pixel name={step.px === "logo" ? "mito" : step.px} height={44} /></div>
+          <div className="peek-sprite"><Pixel name={step.px} height={44} /></div>
           <div className="min-w-0">
             <div className="text-[14px] font-semibold text-ink">{step.title}</div>
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {[step.px, ...(step.also ?? [])].map(part).map((p) => <span key={p.px} className="part-tag"><Pixel name={p.px} height={13} still /><b>{p.name}</b> = {p.is}</span>)}
+            </div>
             <p className="mt-1 text-[12.5px] leading-relaxed text-muted">{step.text}</p>
           </div>
         </div>,
@@ -192,6 +196,7 @@ export function Sidebar({ route }: { route: Route }) {
       {menu === "help" && (
         <div role="menu" className="fade-in absolute bottom-24 left-[58px] z-50 w-[220px] rounded-lg g-overlay p-1 shadow-[var(--shadow)]">
           <MenuItem icon={<Sparkles size={14} />} onClick={() => { setMenu(null); startTour(); }}>Take the tour</MenuItem>
+          <MenuItem icon={<BookOpen size={14} />} onClick={() => { setMenu(null); d.howItWorks(); }}>How it works</MenuItem>
           <MenuItem icon={<Keyboard size={14} />} onClick={() => { setMenu(null); d.shortcuts(); }}>Keyboard shortcuts<span className="ml-auto text-[11px] text-faint">?</span></MenuItem>
         </div>
       )}

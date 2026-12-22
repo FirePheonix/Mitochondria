@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { hrefOf } from "../lib/router";
 import { finishTour, tourDue, tourSteps } from "../lib/tour";
-import { Logo } from "./Logo";
+import { part } from "../lib/anatomy";
 import { Pixel } from "./Pixel";
+import { Story } from "./Story";
 
 /* The first-run tour. Each step points at one part of the rail, opens its
    page behind the card, and introduces it with the character the rail and
@@ -67,19 +68,26 @@ export function Tour() {
   if (step == null || !cur || !box) return null;
   const last = step === steps.length - 1;
   const mid = (box.top + box.bottom) / 2;
-  const top = Math.max(12, Math.min(window.innerHeight - 220, mid - 60));
+  const tall = cur.scene ? 560 : 240;
+  const top = Math.max(12, Math.min(window.innerHeight - tall, mid - (cur.scene ? 160 : 60)));
+  const parts = [cur.px, ...(cur.also ?? [])].map(part);
   return (
     <div className="tour fixed inset-0 z-[80]" role="dialog" aria-modal="true" aria-label={`Tour, step ${step + 1} of ${steps.length}: ${cur.title}`}>
       <button type="button" className="tour-veil absolute inset-0 cursor-default" aria-label="Skip the tour" onClick={close} />
       <span className="tour-ring" style={{ top: box.top - 5, left: box.left - 5, width: box.right - box.left + 10, height: box.bottom - box.top + 10 }} />
-      <div key={cur.at} className="tour-card" style={{ top, left: box.right + 18 }}>
+      <div key={cur.at} className={`tour-card ${cur.scene ? "wide" : ""}`} style={{ top, left: box.right + 18 }}>
         <span className="tour-arrow" style={{ top: mid - top - 6 }} />
+        {cur.scene && <Story id={cur.scene} className="tour-story" />}
         <div className="flex items-start gap-3.5">
-          <div className="tour-sprite">{cur.px === "logo" ? <Logo size={30} /> : <Pixel name={cur.px} height={34} />}</div>
+          <div className="tour-sprite"><Pixel name={cur.px} height={34} /></div>
           <div className="min-w-0">
             <div className="text-[11px] font-medium uppercase tracking-[.08em] text-faint">{step + 1} of {steps.length}</div>
             <div className="mt-0.5 text-[15px] font-semibold">{cur.title}</div>
-            <p className="mt-1 text-[13px] leading-relaxed text-muted">{cur.text}</p>
+            {/* the analogy, said plainly */}
+            <div className="mt-1.5 flex flex-wrap gap-1.5">
+              {parts.map((p) => <span key={p.px} className="part-tag"><Pixel name={p.px} height={13} still /><b>{p.name}</b> = {p.is}</span>)}
+            </div>
+            <p className="mt-2 text-[13px] leading-relaxed text-muted">{cur.text}</p>
           </div>
         </div>
         <div className="mt-4 flex items-center gap-2">

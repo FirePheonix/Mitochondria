@@ -395,3 +395,14 @@ html:not(.dark) .dot-tile::before { opacity: .7; }
 @keyframes page-px-in { from { opacity: 0; transform: translateY(10px) scale(.85); } }
 @media (prefers-reduced-motion: reduce) { .peek-card, .peek-sprite > svg, .page-px { animation: none; } }
 
+
+/* ----- the anatomy sheet */
+.anat-card { display: flex; gap: 12px; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--g-tile); }
+.anat-tile { display: flex; width: 58px; height: 58px; flex: none; align-items: center; justify-content: center; border-radius: 9px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--tint) 35%, transparent) .9px, transparent 1.3px) 0 0 / 4px 4px, color-mix(in srgb, var(--tint) 12%, var(--canvas));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 25%, transparent); }
+.part-tag { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px 0 4px; border-radius: 6px; font: 500 11px/1 var(--font-mono);
+  color: var(--muted); background: var(--active); box-shadow: inset 0 0 0 1px var(--line); }
+.part-tag b { color: var(--ink); font-weight: 600; }
+.tour-card.wide { width: 470px; }
+.tour-story { margin: -4px -4px 14px; padding: 6px; border-radius: 9px; background: var(--g-tile); box-shadow: inset 0 0 0 1px var(--line); }

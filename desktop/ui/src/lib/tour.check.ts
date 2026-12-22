@@ -20,9 +20,12 @@ finishTour(broken);
 // The tour walks the pages in the rail's order, opening each one as it goes.
 assert.deepEqual(TOUR_STEPS.map((s) => s.page), ["home", "home", "devices", "jobs", "sessions", "terminals", "loom", "schedules", "home"]);
 assert.deepEqual(TOUR_STEPS.map((s) => s.at), ["network", "home", "devices", "jobs", "sessions", "terminals", "loom", "schedules", "help"]);
-// Every page has its own character, the same one its rail icon shows.
-const pageSteps = TOUR_STEPS.slice(1, -1);
-assert.equal(new Set(pageSteps.map((s) => s.px)).size, pageSteps.length, "no two pages share a character");
+// Each stop names its part of the cell, the same analogy the website uses.
+assert.deepEqual(TOUR_STEPS.map((s) => s.px), ["nucleus", "mito", "cell", "ribosome", "cytoplasm", "cell", "ribosome", "nucleus", "mito"]);
+assert.deepEqual(TOUR_STEPS[0].also, ["membrane"], "the network is the membrane, beside the nucleus");
+assert.deepEqual(TOUR_STEPS[2].also, ["atp"], "a device's spare compute is its ATP");
+// Three stops play a story.
+assert.deepEqual(TOUR_STEPS.filter((s) => s.scene).map((s) => [s.at, s.scene]), [["network", "fleet"], ["jobs", "dropout"], ["sessions", "patch"]]);
 // Parts that aren't on screen (a shares-only computer has no Jobs) are left out.
 assert.deepEqual(tourSteps((at) => !["jobs", "loom"].includes(at)).map((s) => s.at), ["network", "home", "devices", "sessions", "terminals", "schedules", "help"]);
 
