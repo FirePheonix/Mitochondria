@@ -43,3 +43,12 @@ test("odd reports never overflow or go negative", () => {
   assert.ok(s.every((x) => x.mb >= 0));
   assert.deepEqual(segments({}, []).map((x) => x.mb), [0, 0, 0, 0]);
 });
+
+test("free for Mitochondria is what the scheduler offers", () => {
+  // A phone kept a third of itself back, so a 2 GB share offered 345 MB.
+  const phone = (over = {}) => ({ info: { platform: "android", reserve_mb: 2491 }, resources: { mem_total_mb: 7474, mem_available_mb: 2836, share: {}, ...over } });
+  const free = (d) => Math.round(segments(d, []).find((x) => x.kind === "free").mb);
+  assert.equal(free(phone()), 345);
+  assert.equal(free(phone({ share: { mem_mb: 2048 } })), 2048);
+  assert.equal(free(phone({ share: { mem_mb: 2048 }, mem_available_mb: 1500 })), 1500 - 768);
+});
