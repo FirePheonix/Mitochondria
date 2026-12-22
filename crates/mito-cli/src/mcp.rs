@@ -113,8 +113,9 @@ pub async fn handle(client: &Client, line: &str) -> Option<Value> {
             "serverInfo": { "name": "mito", "version": env!("CARGO_PKG_VERSION") },
             "instructions": "Mitochondria runs work on the user's own devices (laptops, desktops, phones). \
                 Check mito_devices for free memory, installed agents and toolchains (node, python, go…), then use \
-                mito_run or mito_spawn_agent; pass needs: [\"node\"] when the work needs a toolchain. Coding agents and \
-                repository builds stay on computers: a phone takes them only when you name it. Each job is an independent process on one device; memory is not pooled. \
+                mito_run or mito_spawn_agent; pass needs: [\"node\"] when the work needs a toolchain. A phone with its \
+                Linux box runs coding agents installed there (mito_devices lists them) and repository jobs, slower than a computer; \
+                send it smaller tasks, or name it with device. Each job is an independent process on one device; memory is not pooled. \
                 The agents you start are cells of your run: they can message you (read mito_inbox) and each \
                 other (mito_peers, mito_send). If an earlier orchestrator stopped, mito_runs and mito_adopt pick its run up.",
             }))
