@@ -25,7 +25,7 @@ const PROGRAMS: Program[] = [
 ];
 
 /** The command a terminal job runs. Agents start from the path the device reported, when it reported one. */
-function scriptFor(p: Program, dv: Device | undefined): string {
+export function scriptFor(p: { agent?: string }, dv: Device | undefined): string {
   const win = dv?.info.platform === "windows";
   if (!p.agent) return win ? "powershell -NoLogo" : "command -v bash >/dev/null 2>&1 && exec bash -l || exec sh -l";
   const path = dv?.info.agents.find((a) => a.kind === p.agent)?.path;
@@ -42,7 +42,7 @@ const titleOf = (j: Job): string => {
 };
 
 // Terminals are dark in both themes, like every terminal app.
-const THEME = {
+export const THEME = {
   background: "#0b0b0c", foreground: "#dedcd5", cursor: "#f4f4f0", cursorAccent: "#0b0b0c", selectionBackground: "rgba(255,255,245,0.2)",
   black: "#1c1c1e", red: "#ef6a5e", green: "#4cc38a", yellow: "#e0ae42", blue: "#6ea2f0", magenta: "#c08af0", cyan: "#5cc8d0", white: "#d6d5d0",
   brightBlack: "#6a6964", brightRed: "#ff8a7e", brightGreen: "#6fdca4", brightYellow: "#f2c864", brightBlue: "#8fb8ff", brightMagenta: "#d4a6ff", brightCyan: "#7fe0e6", brightWhite: "#f4f4f0",

@@ -28,6 +28,8 @@ export const app = {
   autostartGet: () => invoke<boolean>("autostart_get"),
   autostartSet: (enabled: boolean) => invoke<boolean>("autostart_set", { enabled }),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
+  /** An agent's sign-in page, printed in a sign-in terminal (the app checks it's one). */
+  openSignIn: (url: string) => invoke<void>("open_sign_in", { url }),
 };
 
 export type AccountUser = { sub: string; email: string; name: string; picture?: string };
@@ -65,7 +67,7 @@ export const jobs = {
       ...(o.repo ? { repo: o.repo } : {}),
       ...(o.timeout_secs ? { timeout_secs: o.timeout_secs } : {}),
     }),
-  openTerminal: (o: { name: string; script: string; device?: string; path?: string; mem_mb: number; cols: number; rows: number }) =>
+  openTerminal: (o: { name: string; script: string; device?: string; path?: string; mem_mb: number; cols: number; rows: number; private?: boolean }) =>
     call<Job>("POST", "/api/jobs", {
       name: o.name,
       kind: { type: "shell", script: o.script },
@@ -74,6 +76,7 @@ export const jobs = {
       placement: o.device ? { device: o.device } : {},
       workspace: o.path ? { type: "path", path: o.path } : { type: "isolated" },
       pty: { cols: o.cols, rows: o.rows },
+      ...(o.private ? { private: true } : {}),
     }),
   input: (jobId: string, data: string) => call("POST", `/api/jobs/${id(jobId)}/input`, { data }),
   resize: (jobId: string, cols: number, rows: number) => call("POST", `/api/jobs/${id(jobId)}/resize`, { cols, rows }),
