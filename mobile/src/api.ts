@@ -1,4 +1,4 @@
-import * as SecureStore from "expo-secure-store";
+import { kvDel, kvGet, kvSet } from "./kv";
 import type { DeviceView, Job, JobSpec, LogChunk, MitoEvent } from "./types";
 
 export interface Session {
@@ -28,21 +28,21 @@ export function normalizeUrl(input: string): string {
 
 export async function loadSession(): Promise<Session | null> {
   try {
-    const raw = await SecureStore.getItemAsync(KEY);
+    const raw = await kvGet(KEY);
     if (!raw) return null;
     const s = JSON.parse(raw) as Session;
     if (typeof s?.url !== "string" || typeof s?.token !== "string") throw new Error("malformed session");
     return s;
   } catch {
     // Undecryptable (e.g. after a backup restore) or corrupt: treat as signed out.
-    await SecureStore.deleteItemAsync(KEY).catch(() => {});
+    await kvDel(KEY).catch(() => {});
     return null;
   }
 }
 
 export async function saveSession(s: Session | null) {
-  if (s) await SecureStore.setItemAsync(KEY, JSON.stringify(s));
-  else await SecureStore.deleteItemAsync(KEY);
+  if (s) await kvSet(KEY, JSON.stringify(s));
+  else await kvDel(KEY);
 }
 
 const TIMEOUT_MS = 15_000;
@@ -112,6 +112,7 @@ export class Api {
   devices = () => this.req<DeviceView[]>("/api/devices");
   jobs = () => this.req<Job[]>("/api/jobs?limit=300");
   submit = (spec: JobSpec) => this.req<Job>("/api/jobs", { method: "POST", body: JSON.stringify(spec) });
+  job = (id: string) => this.req<Job>(`/api/jobs/${id}`);
   cancel = (id: string) => this.req<Job>(`/api/jobs/${id}/cancel`, { method: "POST", body: "{}" });
   drain = (id: string, drain: boolean) =>
     this.req<DeviceView>(`/api/devices/${id}/drain`, { method: "POST", body: JSON.stringify({ drain }) });
@@ -123,7 +124,7 @@ export class Api {
   resize = (id: string, cols: number, rows: number) =>
     this.req<{ ok: boolean }>(`/api/jobs/${id}/resize`, { method: "POST", body: JSON.stringify({ cols, rows }) });
   /** Open a terminal job: a shell script run in a pty, the same body the desktop sends. */
-  openTerminal = (o: { name: string; script: string; device?: string; path?: string; mem_mb: number; cols: number; rows: number }) =>
+  openTerminal = (o: { name: string; script: string; device?: string; path?: string; mem_mb: number; cols: number; rows: number; private?: boolean }) =>
     this.submit({
       name: o.name,
       kind: { type: "shell", script: o.script },
@@ -132,6 +133,7 @@ export class Api {
       placement: o.device ? { device: o.device } : {},
       workspace: o.path ? { type: "path", path: o.path } : { type: "isolated" },
       pty: { cols: o.cols, rows: o.rows },
+      ...(o.private ? { private: true } : {}),
     });
   pairCode = () => this.req<{ code: string; expires_ms: number }>("/api/pair/code", { method: "POST", body: "{}" });
 

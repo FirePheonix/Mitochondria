@@ -1,15 +1,15 @@
 import { router } from "expo-router";
 import { useState } from "react";
-import { Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, useColorScheme, useWindowDimensions, View } from "react-native";
+import { Alert, Image, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { normalizeUrl, pair, verify } from "../api";
 import { useStore } from "../store";
-import { useTheme } from "../theme";
+import { useDark, useTheme } from "../theme";
 import { Button } from "../ui";
 
 export default function Pair() {
   const t = useTheme();
-  const night = useColorScheme() === "dark";
+  const night = useDark();
   const insets = useSafeAreaInsets();
   const { width } = useWindowDimensions();
   // the sky fills the top of the screen and fades out (the fade is in the image) behind the form

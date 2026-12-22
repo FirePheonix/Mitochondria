@@ -1,4 +1,5 @@
 import { useColorScheme } from "react-native";
+import { usePrefsOrNull } from "./prefs";
 
 // The Mitochondria palette, shared with the desktop app: warm paper and warm
 // graphite, thin borders, an "ink" accent for the main action, and ember only
@@ -29,6 +30,11 @@ const light = {
   track: "rgba(25,25,20,0.08)",
   used: "rgba(25,25,20,0.28)",
   term: "#f5f5f2",
+  /** Dots and dithering behind pages. */
+  dots: "25,25,20",
+  /** A soft fill for chips and tracks inside drawings. */
+  chip2: "rgba(25,25,20,0.09)",
+  shell: "#e7e7e2",
 };
 
 const dark: typeof light = {
@@ -57,12 +63,22 @@ const dark: typeof light = {
   track: "rgba(255,255,255,0.08)",
   used: "rgba(233,233,229,0.28)",
   term: "#0f0f0e",
+  dots: "255,255,245",
+  chip2: "rgba(255,255,245,0.1)",
+  shell: "#0e0e0d",
 };
 
 export type Theme = typeof light;
 
+/** Dark or light, as chosen in Settings (dark unless changed; "system" follows the phone). */
+export function useDark(): boolean {
+  const system = useColorScheme();
+  const pref = usePrefsOrNull()?.theme ?? "system";
+  return pref === "system" ? system === "dark" : pref === "dark";
+}
+
 export function useTheme(): Theme {
-  return useColorScheme() === "dark" ? dark : light;
+  return useDark() ? dark : light;
 }
 
 export const mono = "monospace";

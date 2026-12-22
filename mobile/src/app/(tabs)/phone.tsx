@@ -2,6 +2,7 @@ import * as SecureStore from "expo-secure-store";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
+import { Page } from "../../Page";
 import { MitoWorker, type BoxState, type WorkerStatus } from "../../../modules/mito-worker";
 import { useStore } from "../../store";
 import { dur, gb, mono, useTheme } from "../../theme";
@@ -128,7 +129,8 @@ export default function ThisPhone() {
         : ["Connecting…", status?.error ?? `Reaching ${session.url.replace(/^https?:\/\//, "")}`, t.amber];
 
   return (
-    <ScrollView style={{ backgroundColor: t.bg }} contentContainerStyle={{ padding: 16, gap: 14 }}>
+    <Page>
+    <ScrollView style={{ backgroundColor: "transparent" }} contentContainerStyle={{ padding: 16, gap: 14 }}>
       <View style={[card, { gap: 14 }]}>
         <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
           <View style={{ flex: 1, gap: 4 }}>
@@ -266,6 +268,7 @@ export default function ThisPhone() {
         ) : null}
       </View>
     </ScrollView>
+    </Page>
   );
 }
 

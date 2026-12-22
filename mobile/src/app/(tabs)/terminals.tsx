@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
+import { Page } from "../../Page";
 import { useStore } from "../../store";
 import { ago, useTheme } from "../../theme";
 import { agentOf, isDone, isRunning, stateLabel, terminalJobs, terminalTitle } from "../../terminals";
@@ -17,8 +18,9 @@ export default function Terminals() {
   const dot = (j: Job) => (isDone(j) ? (j.state === "succeeded" || j.state === "cancelled" ? t.faint : t.red) : isRunning(j) ? t.green : t.amber);
 
   return (
+    <Page>
     <FlatList
-      style={{ backgroundColor: t.bg }}
+      style={{ backgroundColor: "transparent" }}
       data={list}
       keyExtractor={(j) => j.id}
       contentContainerStyle={{ flexGrow: 1 }}
@@ -59,5 +61,6 @@ export default function Terminals() {
         );
       }}
     />
+    </Page>
   );
 }

@@ -1,54 +1,24 @@
 import { Link, Redirect, Tabs } from "expo-router";
+import { Activity, Cpu, ListChecks, Plus, Settings, Smartphone, SquareTerminal } from "lucide-react-native";
+import { useState } from "react";
 import { ActivityIndicator, Platform, Pressable, Text, View, type ColorValue } from "react-native";
+import { PeekCard, TabTitle } from "../../cell";
 import { useStore } from "../../store";
 import { useTheme } from "../../theme";
+import { TAB_PARTS, type Tab, type TabPart } from "../../tour";
+import { Tour } from "../../TourOverlay";
 
-function TabIcon({ shape, color }: { shape: "devices" | "jobs" | "phone" | "live" | "terminal"; color: ColorValue }) {
-  if (shape === "phone") {
-    return (
-      <View style={{ width: 12, height: 19, borderRadius: 3, borderWidth: 1.6, borderColor: color, alignItems: "center", justifyContent: "flex-end", paddingBottom: 2 }}>
-        <View style={{ width: 4, height: 1.6, borderRadius: 1, backgroundColor: color }} />
-      </View>
-    );
-  }
-  if (shape === "terminal") {
-    return (
-      <View style={{ width: 20, height: 16, borderRadius: 3, borderWidth: 1.6, borderColor: color, paddingLeft: 3, justifyContent: "center", gap: 2 }}>
-        <View style={{ width: 5, height: 1.6, borderRadius: 1, backgroundColor: color, transform: [{ rotate: "35deg" }] }} />
-        <View style={{ width: 5, height: 1.6, borderRadius: 1, backgroundColor: color, transform: [{ rotate: "-35deg" }], marginTop: -1 }} />
-        <View style={{ position: "absolute", right: 3, bottom: 2.5, width: 5, height: 1.6, borderRadius: 1, backgroundColor: color }} />
-      </View>
-    );
-  }
-  if (shape === "live") {
-    return (
-      <View style={{ flexDirection: "row", gap: 3, height: 18, alignItems: "stretch" }}>
-        {[0, 1, 2, 3].map((i) => (
-          <View key={i} style={{ width: 2.4, borderRadius: 2, backgroundColor: color, opacity: i % 2 ? 0.55 : 1 }} />
-        ))}
-      </View>
-    );
-  }
-  if (shape === "devices") {
-    return (
-      <View style={{ flexDirection: "row", alignItems: "flex-end", gap: 2 }}>
-        <View style={{ width: 15, height: 11, borderRadius: 2, borderWidth: 1.6, borderColor: color }} />
-        <View style={{ width: 7, height: 13, borderRadius: 2, borderWidth: 1.6, borderColor: color }} />
-      </View>
-    );
-  }
-  return (
-    <View style={{ gap: 3 }}>
-      {[18, 18, 12].map((w, i) => (
-        <View key={i} style={{ width: w, height: 1.8, borderRadius: 1, backgroundColor: color }} />
-      ))}
-    </View>
-  );
+const ICONS = { live: Activity, terminals: SquareTerminal, index: Cpu, jobs: ListChecks, phone: Smartphone } as const;
+
+function TabIcon({ tab, color }: { tab: Tab; color: ColorValue }) {
+  const Icon = ICONS[tab];
+  return <Icon size={21} color={color as string} strokeWidth={1.8} />;
 }
 
 export default function TabsLayout() {
   const t = useTheme();
   const { ready, session, live } = useStore();
+  const [peek, setPeek] = useState<(TabPart & { tab: string }) | null>(null);
   if (!ready) {
     return (
       <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: t.bg }}>
@@ -58,20 +28,33 @@ export default function TabsLayout() {
   }
   if (!session) return <Redirect href="/pair" />;
 
-  const newJob = () => (
-    <Link href="/new" asChild>
-      <Pressable hitSlop={12} style={{ paddingHorizontal: 16 }}>
-        <Text style={{ color: t.accent, fontSize: 26, fontWeight: "300", lineHeight: 28 }}>+</Text>
+  const gear = (
+    <Link href="/settings" asChild>
+      <Pressable hitSlop={10} style={{ paddingHorizontal: 8 }} accessibilityLabel="Settings">
+        <Settings size={20} color={t.muted} strokeWidth={1.8} />
       </Pressable>
     </Link>
   );
-  const newTerminal = () => (
-    <Link href="/terminal/new" asChild>
-      <Pressable hitSlop={12} style={{ paddingHorizontal: 16 }}>
-        <Text style={{ color: t.accent, fontSize: 26, fontWeight: "300", lineHeight: 28 }}>+</Text>
-      </Pressable>
-    </Link>
-  );
+  const plus = (href: "/new" | "/terminal/new", label: string) => function HeaderRight() {
+    return (
+    <View style={{ flexDirection: "row", alignItems: "center", paddingRight: 8 }}>
+      {gear}
+      <Link href={href} asChild>
+        <Pressable hitSlop={12} style={{ paddingHorizontal: 8 }} accessibilityLabel={label}>
+          <Plus size={23} color={t.text} strokeWidth={1.8} />
+        </Pressable>
+      </Link>
+    </View>
+    );
+  };
+  const newJob = plus("/new", "New job");
+  const newTerminal = plus("/terminal/new", "New terminal");
+  const screen = (tab: Tab, title: string) => ({
+    title,
+    headerTitle: () => <TabTitle title={title} px={TAB_PARTS[tab].px} />,
+    tabBarIcon: ({ color }: { color: ColorValue }) => <TabIcon tab={tab} color={color} />,
+  });
+  const peekOn = (tab: Tab) => ({ tabLongPress: () => setPeek({ ...TAB_PARTS[tab], tab }) });
   const status = () => (
     <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 16 }}>
       <View style={{ width: 7, height: 7, borderRadius: 4, backgroundColor: live ? t.green : t.red }} />
@@ -80,28 +63,30 @@ export default function TabsLayout() {
   );
 
   return (
-    <Tabs
-      screenOptions={{
-        headerStyle: { backgroundColor: t.bg },
-        headerTintColor: t.text,
-        headerShadowVisible: false,
-        headerTitleStyle: { fontWeight: "600" },
-        headerLeft: status,
-        headerRight: newJob,
-        tabBarStyle: { backgroundColor: t.bg, borderTopColor: t.border },
-        tabBarActiveTintColor: t.text,
-        tabBarInactiveTintColor: t.faint,
-        sceneStyle: { backgroundColor: t.bg },
-      }}
-    >
-      <Tabs.Screen name="live" options={{ title: "Live", tabBarIcon: ({ color }) => <TabIcon shape="live" color={color} /> }} />
-      <Tabs.Screen name="terminals" options={{ title: "Terminals", headerRight: newTerminal, tabBarIcon: ({ color }) => <TabIcon shape="terminal" color={color} /> }} />
-      <Tabs.Screen name="index" options={{ title: "Devices", tabBarIcon: ({ color }) => <TabIcon shape="devices" color={color} /> }} />
-      <Tabs.Screen name="jobs" options={{ title: "Jobs", tabBarIcon: ({ color }) => <TabIcon shape="jobs" color={color} /> }} />
-      <Tabs.Screen
-        name="phone"
-        options={{ title: "This phone", href: Platform.OS === "android" ? undefined : null, tabBarIcon: ({ color }) => <TabIcon shape="phone" color={color} /> }}
-      />
-    </Tabs>
+    <View style={{ flex: 1, backgroundColor: t.bg }}>
+      <Tabs
+        screenOptions={{
+          headerStyle: { backgroundColor: t.bg },
+          headerTintColor: t.text,
+          headerShadowVisible: false,
+          headerTitleStyle: { fontWeight: "600" },
+          headerTitleAlign: "center",
+          headerLeft: status,
+          headerRight: newJob,
+          tabBarStyle: { backgroundColor: t.bg, borderTopColor: t.border },
+          tabBarActiveTintColor: t.text,
+          tabBarInactiveTintColor: t.faint,
+          sceneStyle: { backgroundColor: t.bg },
+        }}
+      >
+        <Tabs.Screen name="live" options={screen("live", "Live")} listeners={peekOn("live")} />
+        <Tabs.Screen name="terminals" options={{ ...screen("terminals", "Terminals"), headerRight: newTerminal }} listeners={peekOn("terminals")} />
+        <Tabs.Screen name="index" options={screen("index", "Devices")} listeners={peekOn("index")} />
+        <Tabs.Screen name="jobs" options={screen("jobs", "Jobs")} listeners={peekOn("jobs")} />
+        <Tabs.Screen name="phone" options={{ ...screen("phone", "This phone"), href: Platform.OS === "android" ? undefined : null }} listeners={peekOn("phone")} />
+      </Tabs>
+      <Tour />
+      <PeekCard info={peek} onClose={() => setPeek(null)} />
+    </View>
   );
 }

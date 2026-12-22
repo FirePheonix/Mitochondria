@@ -1,12 +1,16 @@
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
+import { PrefsProvider } from "../prefs";
 import { MitoProvider } from "../store";
-import { useTheme } from "../theme";
+import { useDark, useTheme } from "../theme";
 
 function Navigator() {
   const t = useTheme();
+  const dark = useDark();
   return (
+    <>
+    <StatusBar style={dark ? "light" : "dark"} />
     <Stack
       screenOptions={{
         headerStyle: { backgroundColor: t.bg },
@@ -23,17 +27,22 @@ function Navigator() {
       <Stack.Screen name="device/[id]" options={{ title: "Device" }} />
       <Stack.Screen name="terminal/new" options={{ title: "New terminal", presentation: "modal" }} />
       <Stack.Screen name="new" options={{ title: "New job", presentation: "modal" }} />
+      <Stack.Screen name="settings" options={{ title: "Settings" }} />
+      <Stack.Screen name="how" options={{ title: "How it works" }} />
+      <Stack.Screen name="signin/[id]" options={{ title: "Sign in", presentation: "modal" }} />
     </Stack>
+    </>
   );
 }
 
 export default function RootLayout() {
   return (
     <SafeAreaProvider>
-      <MitoProvider>
-        <StatusBar style="auto" />
-        <Navigator />
-      </MitoProvider>
+      <PrefsProvider>
+        <MitoProvider>
+          <Navigator />
+        </MitoProvider>
+      </PrefsProvider>
     </SafeAreaProvider>
   );
 }

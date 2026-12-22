@@ -1,9 +1,11 @@
 import { router } from "expo-router";
 import { useState } from "react";
 import { RefreshControl, SectionList, Text, View } from "react-native";
+import { Page } from "../../Page";
 import { useStore } from "../../store";
 import { gb, ago, useTheme } from "../../theme";
 import type { DeviceView } from "../../types";
+import { agentName } from "../../terminals";
 import { Badge, Dot, GroupHeader, MemBar, Row, deviceState, s } from "../../ui";
 
 const ORDER = [
@@ -28,8 +30,9 @@ export default function Devices() {
   const color = { online: t.green, paused: t.amber, draining: t.violet, offline: t.faint };
 
   return (
+    <Page>
     <SectionList<DeviceView>
-      style={{ backgroundColor: t.panel }}
+      style={{ backgroundColor: "transparent" }}
       sections={sections}
       keyExtractor={(d) => d.info.device_id}
       stickySectionHeadersEnabled
@@ -37,13 +40,13 @@ export default function Devices() {
         <RefreshControl refreshing={refreshing} onRefresh={async () => { setRefreshing(true); await refresh().catch(() => {}); setRefreshing(false); }} />
       }
       ListHeaderComponent={
-        <View style={{ padding: 16, gap: 2, backgroundColor: t.bg }}>
-          <Text style={{ color: t.muted, fontSize: 12, fontWeight: "600" }}>Cluster memory</Text>
+        <View style={{ padding: 16, gap: 2 }}>
+          <Text style={{ color: t.muted, fontSize: 12, fontWeight: "600" }}>Free memory · ATP</Text>
           <Text style={{ color: t.text, fontSize: 26, fontWeight: "600", fontVariant: ["tabular-nums"] }}>
             {(free / 1024).toFixed(1)} <Text style={{ fontSize: 14, color: t.muted, fontWeight: "500" }}>GB free of {gb(total)}</Text>
           </Text>
           <Text style={{ color: t.muted, fontSize: 12 }}>
-            {online.length} of {devices.length} devices online · {gb(schedulable)} schedulable
+            {online.length} of {devices.length} cells online · {gb(schedulable)} ready for work
           </Text>
         </View>
       }
@@ -75,6 +78,11 @@ export default function Devices() {
               )}
             </View>
             {d.online && <MemBar d={d} style={{ marginTop: 4 }} />}
+            {d.online && r.signed_out?.length ? (
+              <Text style={[s.small, { color: t.amber }]} numberOfLines={1}>
+                {r.signed_out.map(agentName).join(", ")} not signed in · tap to sign in
+              </Text>
+            ) : null}
             <View style={s.line}>
               {st === "paused" ? (
                 <Text style={[s.small, { color: t.amber }]} numberOfLines={1}>{r.not_accepting_reason}</Text>
@@ -95,5 +103,6 @@ export default function Devices() {
         );
       }}
     />
+    </Page>
   );
 }
