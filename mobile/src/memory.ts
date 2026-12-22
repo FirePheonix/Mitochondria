@@ -7,6 +7,14 @@ export type SegKind = "other" | "mito" | "job" | "free" | "reserve";
 export interface Seg { label: string; mb: number; kind: SegKind; over: boolean }
 export interface Segs { items: Seg[]; over: boolean }
 
+/** mito_proto::SHARE_FLOOR_MB: free memory left alone once the owner picks a share. */
+export const SHARE_FLOOR_MB = 768;
+
+/** Memory kept back for the device: its reserve, or just the floor once the owner picks a share. */
+export function keptMb(reserve: number, share: number | null): number {
+  return share === null ? reserve : Math.min(reserve, SHARE_FLOOR_MB);
+}
+
 const num = (v: number | null | undefined) => (typeof v === "number" && Number.isFinite(v) && v > 0 ? v : 0);
 
 export function jobLabel(j: Job): string {
@@ -19,14 +27,15 @@ export function segments(d: DeviceView, jobs: Job[]): Segs {
   const total = num(r.mem_total_mb);
   const reserve = num(d.info.reserve_mb);
   const share = typeof r.share?.mem_mb === "number" ? r.share.mem_mb : null;
-  const usable = Math.max(0, Math.min(total - reserve, share ?? Infinity));
+  const keep = keptMb(reserve, share);
+  const usable = Math.max(0, Math.min(total - keep, share ?? Infinity));
   const running = jobs.filter((j) => typeof j.mem_now_mb === "number");
   const jobItems: Seg[] = running.map((j) => ({ label: jobLabel(j), mb: num(j.mem_now_mb), kind: "job", over: false }));
   const mito = Math.min(num(r.mito_mem_mb), total);
   const used = mito + jobItems.reduce((a, s) => a + s.mb, 0);
   const other = Math.min(Math.max(0, total - num(r.mem_available_mb) - used), Math.max(0, total - used));
   const remaining = Math.max(0, total - used - other);
-  const free = Math.max(0, Math.min(usable - used, remaining));
+  const free = Math.max(0, Math.min(usable - used, remaining - keep));
   const kept = Math.max(0, remaining - free);
   const over = share !== null && used > share;
   const items: Seg[] = [

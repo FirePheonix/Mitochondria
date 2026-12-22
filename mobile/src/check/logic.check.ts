@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { PARTS, SCENES, part, sceneVideo } from "../anatomy.ts";
 import { mix, parse } from "../color.ts";
 import { cristae } from "../cristae.ts";
+import { keptMb, segments, SHARE_FLOOR_MB } from "../memory.ts";
 import { needsSignIn, signInLink } from "../signin.ts";
 import { SPRITES } from "../sprites.ts";
 import { TAB_PARTS, TOUR_STEPS, readThemePref, tourDue, tourSteps, type Tab } from "../tour.ts";
@@ -79,5 +80,16 @@ assert.equal(sq.length, a.cells);
 assert.ok(sq.every(([x, y]) => x >= 0 && x < 98 && y >= 0 && y < 200));
 assert.ok(sq.filter(([, y]) => y > 100).length > sq.length * 0.6);
 assert.equal(cristae(0, 0).cells >= 0, true);
+
+// Memory: free for Mitochondria is what the scheduler offers. A phone kept a
+// third of itself back, so a 2 GB share offered 345 MB.
+const phone = (share: number | null, avail = 2836) =>
+  ({ info: { platform: "android", reserve_mb: 2491 }, resources: { mem_total_mb: 7474, mem_available_mb: avail, share: share === null ? {} : { mem_mb: share } } }) as never;
+const freeMb = (d: never) => Math.round(segments(d, []).items.find((x) => x.kind === "free")!.mb);
+assert.equal(freeMb(phone(null)), 345);
+assert.equal(freeMb(phone(2048)), 2048);
+assert.equal(freeMb(phone(2048, 1500)), 1500 - SHARE_FLOOR_MB);
+assert.equal(keptMb(2491, null), 2491);
+assert.equal(keptMb(2491, 2048), 768);
 
 console.log("logic: ok");
