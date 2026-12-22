@@ -1,0 +1,53 @@
+// What the phone remembers about how you like it: the theme (dark first, as
+// on the desktop) and whether the tour has been seen. Kept on the phone only.
+import * as SecureStore from "expo-secure-store";
+import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
+import { THEME_KEY, TOUR_KEY, readThemePref, tourDue, type ThemePref } from "./tour";
+
+interface Prefs {
+  ready: boolean;
+  theme: ThemePref;
+  setTheme: (p: ThemePref) => void;
+  /** The tour is showing (first run, or asked for again). */
+  touring: boolean;
+  startTour: () => void;
+  /** Finished or skipped: it won't come back by itself. */
+  endTour: () => void;
+}
+
+const Ctx = createContext<Prefs | null>(null);
+
+/** The prefs, or null outside the provider (the theme then follows the system). */
+export const usePrefsOrNull = () => useContext(Ctx);
+
+export function usePrefs(): Prefs {
+  const p = useContext(Ctx);
+  if (!p) throw new Error("usePrefs outside PrefsProvider");
+  return p;
+}
+
+const read = (k: string) => SecureStore.getItemAsync(k);
+const write = (k: string, v: string) => { SecureStore.setItemAsync(k, v).catch(() => {}); };
+
+export function PrefsProvider({ children }: { children: ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const [theme, setThemeState] = useState<ThemePref>("dark");
+  const [touring, setTouring] = useState(false);
+
+  useEffect(() => {
+    Promise.all([read(THEME_KEY).catch(() => null), read(TOUR_KEY).then((v) => ({ v, failed: false }), () => ({ v: null, failed: true }))]).then(
+      ([th, tour]) => {
+        setThemeState(readThemePref(th));
+        setTouring(tourDue(tour.v, tour.failed));
+        setReady(true);
+      },
+    );
+  }, []);
+
+  const setTheme = useCallback((p: ThemePref) => { setThemeState(p); write(THEME_KEY, p); }, []);
+  const startTour = useCallback(() => setTouring(true), []);
+  const endTour = useCallback(() => { setTouring(false); write(TOUR_KEY, "done"); }, []);
+
+  const value = useMemo(() => ({ ready, theme, setTheme, touring, startTour, endTour }), [ready, theme, setTheme, touring, startTour, endTour]);
+  return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
+}
