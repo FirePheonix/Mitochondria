@@ -339,3 +339,19 @@ input[type="range"]:disabled { opacity: .45; }
 .tour-pip.on { background: var(--ember); }
 @media (prefers-reduced-motion: reduce) { .tour-card, .tour-veil { animation: none; } .tour-ring { transition: none; } }
 
+/* ----- dithered dot gradients ---------------------------------------------------
+   Dots on a 4 px grid, thinned out by a gradient mask: the further from the
+   source, the fewer and fainter the dots, like an ordered dither. */
+.rail { background:
+  radial-gradient(circle at 50% 100%, color-mix(in srgb, var(--ember) 7%, transparent), transparent 55%); }
+.rail::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(circle, color-mix(in srgb, var(--ink) 22%, transparent) .9px, transparent 1.2px) 0 0 / 4px 4px;
+  -webkit-mask: linear-gradient(to top, #000, transparent 70%); mask: linear-gradient(to top, #000, transparent 70%); opacity: .55; }
+.dot-tile::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(circle, color-mix(in srgb, var(--tint) 55%, transparent) .9px, transparent 1.25px) 0 0 / 4px 4px;
+  -webkit-mask: radial-gradient(120% 140% at 100% 100%, #000, transparent 62%); mask: radial-gradient(120% 140% at 100% 100%, #000, transparent 62%);
+  opacity: .5; transition: opacity .2s; }
+.dot-tile:hover::before { opacity: .85; }
+.dot-tile > :not(.absolute) { position: relative; }
+html:not(.dark) .dot-tile::before { opacity: .7; }
+
