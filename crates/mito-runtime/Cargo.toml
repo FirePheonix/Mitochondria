@@ -2,7 +2,7 @@
 name = "mito-runtime"
 version = "0.1.4"
 edition = "2024"
-license = "MIT"
+license.workspace = true
 description = "What a Mitochondria desktop install runs: an in-process worker, optionally the coordinator, and saved settings"
 
 [dependencies]
