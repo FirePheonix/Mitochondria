@@ -167,6 +167,19 @@ pub struct Share {
     pub disk_used_mb: u64,
 }
 
+/// Free memory always left alone on a device whose owner chose how much to
+/// share, so the OS and the app in front never run dry.
+pub const SHARE_FLOOR_MB: u64 = 768;
+
+impl Share {
+    /// Memory kept back for the device itself. Its reserve by default; once the
+    /// owner picks an amount, that amount is their call and only a small floor
+    /// stays free (a phone's reserve is a third of it, which hid most of a 2 GB share).
+    pub fn kept_mb(&self, reserve_mb: u64) -> u64 {
+        if self.mem_mb.is_some() { reserve_mb.min(SHARE_FLOOR_MB) } else { reserve_mb }
+    }
+}
+
 fn yes() -> bool {
     true
 }
@@ -1176,6 +1189,15 @@ impl Role {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_chosen_share_keeps_only_the_floor() {
+        let mut s = super::Share::default();
+        assert_eq!(s.kept_mb(2491), 2491);
+        s.mem_mb = Some(2048);
+        assert_eq!(s.kept_mb(2491), super::SHARE_FLOOR_MB);
+        assert_eq!(s.kept_mb(512), 512);
+    }
+
     #[test]
     fn private_output_stays_off_the_network_stream() {
         let chunk = super::LogChunk { seq: 0, stream: super::Stream::Stdout, data: "code".into(), ts_ms: 0 };
