@@ -1041,7 +1041,28 @@ pub struct SetStandby {
 pub enum Event {
     Device { device: Box<DeviceView> },
     Job { job: Box<Job> },
-    Log { job_id: JobId, chunk: LogChunk },
+    Log {
+        job_id: JobId,
+        chunk: LogChunk,
+        /// From a private job: only that job's own watchers get it.
+        #[serde(default, skip_serializing_if = "is_false")]
+        private: bool,
+    },
+}
+
+impl Event {
+    /// Whether a watcher of `job` (or of everything, when `None`) gets it.
+    pub fn visible_to(&self, job: Option<&str>) -> bool {
+        let (about, private) = match self {
+            Event::Job { job } => (job.id.as_str(), false),
+            Event::Log { job_id, private, .. } => (job_id.as_str(), *private),
+            Event::Device { .. } => return job.is_none(),
+        };
+        match job {
+            Some(want) => about == want,
+            None => !private,
+        }
+    }
 }
 
 /// Body of `POST /api/agents`: the short way to spawn a coding agent.
@@ -1155,6 +1176,19 @@ impl Role {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn private_output_stays_off_the_network_stream() {
+        let chunk = super::LogChunk { seq: 0, stream: super::Stream::Stdout, data: "code".into(), ts_ms: 0 };
+        let private = super::Event::Log { job_id: "j".into(), chunk: chunk.clone(), private: true };
+        assert!(!private.visible_to(None));
+        assert!(private.visible_to(Some("j")));
+        assert!(!private.visible_to(Some("k")));
+        let open = super::Event::Log { job_id: "j".into(), chunk, private: false };
+        assert!(open.visible_to(None));
+        assert!(!open.visible_to(Some("k")));
+        assert!(!serde_json::to_string(&open).unwrap().contains("private"));
+    }
+
     #[test]
     fn older_messages_have_no_sign_in_or_private_fields() {
         let r: super::Resources = serde_json::from_str(
