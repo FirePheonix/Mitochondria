@@ -128,7 +128,8 @@ impl Probe {
         let (mem_total_mb, mem_available_mb) = match self.sim.mem_mb {
             // A simulated device: its "OS" uses nothing, its jobs use what they use.
             Some(sim) => (sim, sim.saturating_sub(jobs_mem_mb).min(real_avail)),
-            None => (real_total, real_avail),
+            // In a container, the cgroup limit is the device's real size.
+            None => crate::cgroup::apply(real_total, real_avail, crate::cgroup::current()),
         };
         let cpu_cores = self.sim.cpus.unwrap_or_else(|| self.sys.cpus().len().max(1) as u32);
 

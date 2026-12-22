@@ -6,6 +6,7 @@
 //! unreachable, their output and results wait in an outbox, and the worker
 //! reconnects with backoff and re-attaches them.
 
+pub mod cgroup;
 pub mod cell;
 pub mod changes;
 pub mod clean;
@@ -418,7 +419,11 @@ async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Contr
         agents: agent_list,
         tags: cfg.tags.clone(),
         max_concurrent_jobs: cfg.max_jobs.max(1),
-        reserve_mb: cfg.reserve_mb.unwrap_or_else(|| platform::default_reserve_mb(platform, first.mem_total_mb)),
+        reserve_mb: cfg.reserve_mb.unwrap_or_else(|| match cgroup::current() {
+            // Sized by its cgroup (a container): no OS or desktop in there to protect.
+            Some(l) if l.limit_mb <= first.mem_total_mb => cgroup::container_reserve_mb(first.mem_total_mb),
+            _ => platform::default_reserve_mb(platform, first.mem_total_mb),
+        }),
         worker_version: env!("CARGO_PKG_VERSION").into(),
         remote_share: cfg.remote_share,
         can_standby: cfg.can_standby,
