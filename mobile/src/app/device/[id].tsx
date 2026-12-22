@@ -1,6 +1,8 @@
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { Alert, ScrollView, Text, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
+import { PartTags, SignInNotice } from "../../cell";
+import { Pixel } from "../../Pixel";
 import { useStore } from "../../store";
 import { gb, useTheme } from "../../theme";
 import { Button, Dot, KV, MemBar, MemoryBar, Row, deviceState, jobTitle, s } from "../../ui";
@@ -24,18 +26,25 @@ export default function DeviceDetail() {
   };
 
   return (
-    <View style={{ flex: 1, backgroundColor: t.panel }}>
+    <View style={{ flex: 1, backgroundColor: t.bg }}>
       <Stack.Screen options={{ title: d.info.name }} />
       <ScrollView contentContainerStyle={{ padding: 16, gap: 18 }}>
-        <View style={s.line}>
-          <Dot color={color} />
-          <Text style={{ color: t.muted }}>{st} · {d.info.platform} · {d.info.arch}</Text>
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
+          <Pixel name="cell" height={34} still={!d.online} />
+          <View style={{ flex: 1, gap: 6 }}>
+            <View style={s.line}>
+              <Dot color={color} />
+              <Text style={{ color: t.muted }}>{st} · {d.info.platform} · {d.info.arch}</Text>
+            </View>
+            <PartTags px="cell" also={["atp"]} />
+          </View>
         </View>
+        {d.online ? <SignInNotice deviceId={d.info.device_id} agents={r.signed_out ?? []} /> : null}
         {st === "paused" && <Text style={{ color: t.amber }}>Not taking new work: {r.not_accepting_reason}</Text>}
 
         <View style={{ gap: 8 }}>
           <View style={s.line}>
-            <Text style={{ color: t.muted, fontWeight: "600", fontSize: 12, flex: 1 }}>Memory</Text>
+            <Text style={{ color: t.muted, fontWeight: "600", fontSize: 12, flex: 1 }}>Memory · ATP</Text>
             <Text style={[s.small, { color: t.text2 }]}>{gb(r.mem_available_mb)} free of {gb(r.mem_total_mb)}</Text>
           </View>
           <MemBar d={d} />
