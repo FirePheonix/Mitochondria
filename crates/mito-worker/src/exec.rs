@@ -157,6 +157,20 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
         return fail(msg);
     }
 
+    // On a phone with the Linux box, work that needs Ubuntu goes inside it.
+    let mut spec = spec;
+    if let Some(b) = ctx.linux_box.as_ref().filter(|b| b.is_installed()) {
+        let boxed: Vec<String> = b.agents().into_iter().map(|(k, _)| k).collect();
+        let on_host = |a: &str| ctx.agents.contains_key(&a.to_ascii_lowercase()) || platform::which(a).is_some();
+        let host_has_agent = match &spec.kind {
+            JobKind::Agent { agent, .. } => on_host(agent),
+            _ => false,
+        };
+        if goes_in_box(&spec, host_has_agent, &boxed, platform::which("git").is_some()) {
+            spec.backend = BackendKind::LinuxBox;
+        }
+    }
+
     let ws = match prepare_workspace(&job_id, &spec, &ctx, &em).await {
         Ok(ws) => ws,
         Err(e) => {
@@ -187,6 +201,8 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
     let cell_dir = crate::cell::Cell::dir(&ctx.data_dir, &job_id);
     let mut cell_env = Vec::new();
     let spec = match (&ctx.cell, &spec.kind) {
+        // Its settings point at files and a mito on the phone, outside the box.
+        (Some(_), JobKind::Agent { .. }) if spec.backend == BackendKind::LinuxBox => spec,
         (Some(cell), JobKind::Agent { agent, .. }) => match cell.prepare(&cell_dir, agent) {
             Ok(env) => {
                 cell_env = cell.env();
@@ -523,9 +539,11 @@ async fn prepare_workspace(job_id: &str, spec: &JobSpec, ctx: &ExecCtx, em: &Emi
     if let WorkspaceSpec::Git { url, rev } = &spec.workspace {
         let (clone, checkout) = git_args(url, rev.as_deref())?;
         em.emit(Stream::System, format!("cloning {url}\n"));
-        git(&ws, &clone).await?;
+        // In the box, its own git clones (the phone has none).
+        let inside = ctx.linux_box.as_ref().filter(|_| spec.backend == BackendKind::LinuxBox);
+        git(&ws, &clone, inside).await?;
         if let Some(checkout) = checkout {
-            git(&ws, &checkout).await?;
+            git(&ws, &checkout, inside).await?;
         }
     }
     Ok(ws)
@@ -562,10 +580,38 @@ fn git_args(url: &str, rev: Option<&str>) -> Result<(Vec<String>, Option<Vec<Str
 /// don't know about are refused too; `ext::` runs arbitrary commands.
 const GIT_ALLOWED_PROTOCOLS: &str = "https:http:ssh:git:file";
 
-async fn git(dir: &Path, args: &[String]) -> Result<(), String> {
-    let mut c = tokio::process::Command::new("git");
-    c.args(args)
-        .current_dir(dir)
+/// Whether a job on a phone runs inside its Linux box: an agent installed only
+/// there, a terminal (so it has Ubuntu and the agents), or a repository job
+/// when the phone has no git. Plain commands stay on the phone, and a job
+/// that picked its backend keeps it.
+fn goes_in_box(spec: &JobSpec, host_has_agent: bool, box_agents: &[String], host_git: bool) -> bool {
+    if spec.backend != BackendKind::Process {
+        return false;
+    }
+    let agent = match &spec.kind {
+        JobKind::Agent { agent, .. } => Some(agent),
+        _ => None,
+    };
+    if let Some(a) = agent {
+        return !host_has_agent && box_agents.iter().any(|b| b.eq_ignore_ascii_case(a));
+    }
+    spec.pty.is_some() || (matches!(spec.workspace, WorkspaceSpec::Git { .. }) && !host_git)
+}
+
+async fn git(dir: &Path, args: &[String], inside: Option<&crate::linuxbox::BoxConfig>) -> Result<(), String> {
+    let mut c = match inside {
+        Some(b) => {
+            let mut argv = vec!["git".to_string()];
+            argv.extend(args.iter().cloned());
+            b.argv_command(&argv, dir)?
+        }
+        None => {
+            let mut c = tokio::process::Command::new("git");
+            c.args(args);
+            c
+        }
+    };
+    c.current_dir(dir)
         .stdin(Stdio::null())
         .env("GIT_ALLOW_PROTOCOL", GIT_ALLOWED_PROTOCOLS)
         // A private repository fails instead of waiting for a password.
@@ -697,6 +743,37 @@ fn build_command(job_id: &str, spec: &JobSpec, ws: &Path, ctx: &ExecCtx) -> Resu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn agent(kind: &str) -> JobSpec {
+        JobSpec { kind: JobKind::Agent { agent: kind.into(), prompt: "hi".into(), args: vec![] }, ..JobSpec::shell("") }
+    }
+
+    #[test]
+    fn an_agent_only_in_the_box_runs_there() {
+        let boxed = ["claude".to_string()];
+        assert!(goes_in_box(&agent("claude"), false, &boxed, false));
+        assert!(!goes_in_box(&agent("claude"), true, &boxed, false), "installed on the phone itself");
+        assert!(!goes_in_box(&agent("codex"), false, &boxed, false), "not in the box either");
+    }
+
+    #[test]
+    fn terminals_and_repositories_use_the_box() {
+        let mut term = JobSpec::shell("claude");
+        term.pty = Some(mito_proto::PtySize { cols: 80, rows: 24 });
+        assert!(goes_in_box(&term, false, &[], false));
+        let mut repo = JobSpec::shell("npm test");
+        repo.workspace = WorkspaceSpec::Git { url: "https://example.com/r.git".into(), rev: None };
+        assert!(goes_in_box(&repo, false, &[], false), "the phone has no git of its own");
+        assert!(!goes_in_box(&repo, false, &[], true));
+        assert!(!goes_in_box(&JobSpec::shell("uptime"), false, &[], false), "a plain command stays on the phone");
+    }
+
+    #[test]
+    fn a_job_that_chose_a_backend_keeps_it() {
+        let mut d = agent("claude");
+        d.backend = BackendKind::Docker;
+        assert!(!goes_in_box(&d, false, &["claude".to_string()], false));
+    }
 
     #[test]
     fn job_ids_are_checked() {
