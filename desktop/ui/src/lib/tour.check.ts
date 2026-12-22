@@ -1,6 +1,6 @@
 // Run with: npm run check
 import assert from "node:assert/strict";
-import { finishTour, TOUR_STEPS, tourDue, tourSteps, TOUR_KEY } from "./tour.ts";
+import { finishTour, pageStep, TOUR_STEPS, tourDue, tourSteps, TOUR_KEY } from "./tour.ts";
 
 const mem = () => {
   const m = new Map<string, string>();
@@ -25,5 +25,12 @@ const pageSteps = TOUR_STEPS.slice(1, -1);
 assert.equal(new Set(pageSteps.map((s) => s.px)).size, pageSteps.length, "no two pages share a character");
 // Parts that aren't on screen (a shares-only computer has no Jobs) are left out.
 assert.deepEqual(tourSteps((at) => !["jobs", "loom"].includes(at)).map((s) => s.at), ["network", "home", "devices", "sessions", "terminals", "schedules", "help"]);
+
+// Hovering a page's rail icon shows that page's character and what it's for.
+assert.equal(pageStep("devices")?.px, "cell");
+assert.equal(pageStep("home")?.px, "mito");
+assert.equal(pageStep("home")?.at, "home", "the page's own stop, not the tour's last word");
+assert.equal(pageStep("settings"), undefined, "no character, no card");
+assert.equal(pageStep("help"), undefined, "only pages");
 
 console.log("tour: ok");

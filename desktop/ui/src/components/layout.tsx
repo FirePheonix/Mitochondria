@@ -1,17 +1,17 @@
+import { createPortal } from "react-dom";
 import {
   Cpu, HelpCircle, Home, Keyboard, Layers, ListChecks, LogOut, Moon, PanelLeft, Plus, Settings, Sparkles, SquareTerminal, Smartphone, Sun, Timer, Workflow,
 } from "lucide-react";
 import { createContext, Fragment, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { isRunning, stripScheme } from "../lib/format";
-import { startTour } from "../lib/tour";
+import { pageStep, startTour } from "../lib/tour";
 import { hrefOf, navigate, type Page, type Route } from "../lib/router";
 import { useStore } from "../lib/store";
 import { useTheme } from "../lib/theme";
 import { useDialogs } from "./dialogs";
 import { Avatar, Dot, IconButton } from "./ui";
 import { Logo } from "./Logo";
-import { Pixel, type PixelName } from "./Pixel";
-import { SPRITES } from "../lib/sprites";
+import { Pixel } from "./Pixel";
 import { QuickOpenBar } from "./CommandPalette";
 
 // ----- sidebar visibility --------------------------------------------------------
@@ -34,9 +34,13 @@ export function LayoutProvider({ children }: { children: ReactNode }) {
 
 export function PageHeader({ crumbs, children }: { crumbs: ReactNode[]; children?: ReactNode }) {
   const { sidebar, toggle } = useLayout();
+  const first = typeof crumbs[0] === "string" ? crumbs[0].toLowerCase() : "";
+  const cast = first !== "home" ? pageStep(first) : undefined;
   return (
     <header className="drag flex h-[52px] shrink-0 items-center gap-2 g-rule pl-4" style={{ paddingRight: "var(--win-controls, 16px)", ...(sidebar ? {} : { paddingLeft: "var(--mac-inset, 16px)" }) }}>
       {!sidebar && <IconButton label="Show sidebar" onClick={toggle} className="no-drag -ml-1"><PanelLeft size={16} /></IconButton>}
+      {/* The page's character rises in as it opens (Home has its own, above the greeting). */}
+      {cast && <span key={cast.px} className="page-px"><Pixel name={cast.px === "logo" ? "mito" : cast.px} height={20} label={cast.title} /></span>}
       <nav aria-label="Breadcrumb" className="flex min-w-0 shrink items-center gap-1.5 text-base">
         {crumbs.map((c, i) => (
           <Fragment key={i}>
@@ -54,34 +58,45 @@ export function PageHeader({ crumbs, children }: { crumbs: ReactNode[]; children
 // ----- rail ----------------------------------------------------------------------
 // Icons only; a label shows on hover, and the first-run tour explains each one.
 
-/* Each page is one of the cast (the same characters the website and the tour
-   use), with the page's own icon at its foot so it still reads at a glance. */
-const NAV: { page: Page; label: string; px: PixelName; icon: ReactNode; control?: boolean }[] = [
-  { page: "home", label: "Home", px: "mito", icon: <Home /> },
-  { page: "sessions", label: "Sessions", px: "cytoplasm", icon: <Layers />, control: true },
-  { page: "terminals", label: "Terminals", px: "membrane", icon: <SquareTerminal />, control: true },
-  { page: "jobs", label: "Jobs", px: "ribosome", icon: <ListChecks />, control: true },
-  { page: "devices", label: "Devices", px: "cell", icon: <Cpu />, control: true },
-  { page: "loom", label: "Loom", px: "nucleus", icon: <Workflow />, control: true },
-  { page: "schedules", label: "Schedules", px: "atp", icon: <Timer />, control: true },
+const NAV: { page: Page; label: string; icon: ReactNode; control?: boolean }[] = [
+  { page: "home", label: "Home", icon: <Home size={17} /> },
+  { page: "sessions", label: "Sessions", icon: <Layers size={17} />, control: true },
+  { page: "terminals", label: "Terminals", icon: <SquareTerminal size={17} />, control: true },
+  { page: "jobs", label: "Jobs", icon: <ListChecks size={17} />, control: true },
+  { page: "devices", label: "Devices", icon: <Cpu size={17} />, control: true },
+  { page: "loom", label: "Loom", icon: <Workflow size={17} />, control: true },
+  { page: "schedules", label: "Schedules", icon: <Timer size={17} />, control: true },
 ];
 
-function Cast({ px, icon }: { px: PixelName; icon: ReactNode }) {
-  return (
-    <span className="rail-cast">
-      {/* fit the character in a 24×20 box, wide ones (the mitochondrion) by their width */}
-      <Pixel name={px} height={Math.min(20, (24 * SPRITES[px].h) / SPRITES[px].w)} still />
-      <span className="rail-foot">{icon}</span>
-    </span>
-  );
-}
-
 function RailLink({ href, active, icon, label, count, live, tour }: { href: string; active: boolean; icon: ReactNode; label: string; count?: number | string; live?: boolean; tour?: string }) {
+  const [peek, setPeek] = useState<DOMRect | null>(null);
+  const timer = useRef<number>(0);
+  const step = tour ? pageStep(tour) : undefined;
+  const enter = (e: React.MouseEvent<HTMLAnchorElement>) => {
+    if (!step) return;
+    const el = e.currentTarget;
+    window.clearTimeout(timer.current);
+    // Rest on an icon for a moment and its character comes out to say what the page is for.
+    timer.current = window.setTimeout(() => setPeek(el.getBoundingClientRect()), 900);
+  };
+  const leave = () => { window.clearTimeout(timer.current); setPeek(null); };
+  useEffect(() => () => window.clearTimeout(timer.current), []);
   return (
-    <a href={href} aria-current={active ? "page" : undefined} aria-label={label} data-tip={label} data-tour={tour}
+    <a href={href} aria-current={active ? "page" : undefined} aria-label={label} data-tip={peek ? undefined : label} data-tour={tour}
+      onMouseEnter={enter} onMouseLeave={leave} onClick={leave}
       className={`rail-btn ${active ? "on" : ""}`}>
       {icon}
       {count != null && count !== 0 && <span className={`rail-badge ${live ? "live" : ""}`}>{count}</span>}
+      {peek && step && createPortal(
+        <div className="peek-card" role="tooltip" style={{ top: Math.max(12, Math.min(window.innerHeight - 190, peek.top + peek.height / 2 - 70)), left: peek.right + 14 }}>
+          <div className="peek-sprite"><Pixel name={step.px === "logo" ? "mito" : step.px} height={44} /></div>
+          <div className="min-w-0">
+            <div className="text-[14px] font-semibold text-ink">{step.title}</div>
+            <p className="mt-1 text-[12.5px] leading-relaxed text-muted">{step.text}</p>
+          </div>
+        </div>,
+        document.body,
+      )}
     </a>
   );
 }
@@ -163,7 +178,7 @@ export function Sidebar({ route }: { route: Route }) {
 
       <nav className="flex flex-col items-center gap-1" aria-label="Pages">
         {NAV.filter((n) => !n.control || app.can_control).map((n) => (
-          <RailLink key={n.page} href={hrefOf(n.page)} active={route.page === n.page} icon={<Cast px={n.px} icon={n.icon} />} label={n.label} tour={n.page} count={counts[n.page]?.n} live={counts[n.page]?.live} />
+          <RailLink key={n.page} href={hrefOf(n.page)} active={route.page === n.page} icon={n.icon} label={n.label} tour={n.page} count={counts[n.page]?.n} live={counts[n.page]?.live} />
         ))}
       </nav>
 

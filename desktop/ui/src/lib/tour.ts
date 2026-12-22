@@ -54,3 +54,8 @@ export const TOUR_STEPS: TourStep[] = [
 export function tourSteps(shown: (at: string) => boolean): TourStep[] {
   return TOUR_STEPS.filter((s) => shown(s.at));
 }
+
+/** A page's own stop (its character and what it's for), for the rail's hover card and the page's header. */
+export function pageStep(page: string): TourStep | undefined {
+  return TOUR_STEPS.find((s) => s.at === page && s.page === page);
+}

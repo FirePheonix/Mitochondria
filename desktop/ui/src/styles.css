@@ -379,13 +379,19 @@ html:not(.dark) .dot-tile::before { opacity: .7; }
   color: var(--ember); background: color-mix(in srgb, var(--ember) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ember) 30%, transparent); }
 .signin-chip:hover { background: color-mix(in srgb, var(--ember) 16%, transparent); }
 
-/* ----- the rail's cast: a character per page, its icon at the character's foot */
-.rail-cast { position: relative; display: flex; width: 26px; height: 26px; align-items: center; justify-content: center; }
-.rail-cast > svg:first-child { opacity: .72; filter: saturate(.55); transition: opacity .15s, filter .15s, transform .15s; }
-.rail-btn:hover .rail-cast > svg:first-child, .rail-btn.on .rail-cast > svg:first-child { opacity: 1; filter: none; }
-.rail-btn:hover .rail-cast > svg:first-child { transform: translateY(-1px); }
-.rail-foot { position: absolute; right: -7px; bottom: -6px; display: flex; width: 14px; height: 14px; align-items: center; justify-content: center;
-  border-radius: 4px; color: var(--muted); background: var(--canvas); box-shadow: 0 0 0 1px var(--line); }
-.rail-foot > svg { width: 9px; height: 9px; stroke-width: 2.4; }
-.rail-btn.on .rail-foot { color: var(--ink); box-shadow: 0 0 0 1px var(--line-strong); }
-.rail-btn .rail-cast ~ .rail-badge { top: -1px; right: -2px; }
+/* ----- a page's character, peeking out of the rail after a moment's hover */
+.peek-card { position: fixed; z-index: 70; display: flex; width: 300px; gap: 14px; padding: 14px; border-radius: 12px; pointer-events: none;
+  background: var(--canvas); border: 1px solid var(--line-strong); box-shadow: var(--shadow), 0 18px 50px -14px rgb(0 0 0 / .45);
+  transform-origin: left center; animation: peek-in .28s cubic-bezier(.2,.9,.25,1.15); }
+@keyframes peek-in { from { opacity: 0; transform: translateX(-8px) scale(.96); } }
+.peek-sprite { display: flex; width: 64px; height: 64px; flex: none; align-items: center; justify-content: center; border-radius: 10px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--ink) 14%, transparent) 1px, transparent 1.4px) 0 0 / 5px 5px, var(--active);
+  box-shadow: inset 0 0 0 1px var(--line); }
+.peek-sprite > svg { animation: peek-rise .45s cubic-bezier(.2,1.3,.4,1) both, px-bob 2.6s steps(2, jump-none) .45s infinite; }
+@keyframes peek-rise { from { opacity: 0; transform: translateY(14px) scale(.8); } }
+
+/* ----- the open page's character, rising in at the top */
+.page-px { display: inline-flex; align-items: flex-end; height: 24px; animation: page-px-in .5s cubic-bezier(.2,1.3,.4,1) both; }
+@keyframes page-px-in { from { opacity: 0; transform: translateY(10px) scale(.85); } }
+@media (prefers-reduced-motion: reduce) { .peek-card, .peek-sprite > svg, .page-px { animation: none; } }
+
