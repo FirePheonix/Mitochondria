@@ -262,7 +262,7 @@ input, textarea, select { font: inherit; letter-spacing: inherit; color: inherit
 @keyframes field-in { from { opacity: 0; } to { opacity: 1; } }
 /* The stage backdrop: full on Home, a whisper behind busy pages. */
 .cristae { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; animation: field-in .7s ease-out; transition: opacity .4s cubic-bezier(.2,0,0,1); }
-.cristae.faint { opacity: .22; }
+.cristae.faint { opacity: .14; }
 @media (prefers-reduced-motion: reduce) { .pulse, .fade-in, .slide-in, .drop-in, .cristae { animation: none; } }
 
 /* Memory bar (drawn by shared/memory-bar.js), cut into square cells:
@@ -323,7 +323,8 @@ input[type="range"]:disabled { opacity: .45; }
 @media (prefers-reduced-motion: reduce) { .px-bob, .px-blink { animation: none; } }
 
 /* ----- the first-run tour ---------------------------------------------------- */
-.tour-veil { background: color-mix(in srgb, var(--shell) 55%, transparent); animation: fade-veil .2s ease-out; }
+/* Light, so the page the step opened reads behind the card. */
+.tour-veil { background: color-mix(in srgb, var(--shell) 28%, transparent); animation: fade-veil .2s ease-out; }
 @keyframes fade-veil { from { opacity: 0; } }
 .tour-ring { position: absolute; border-radius: 13px; pointer-events: none; box-shadow: 0 0 0 2px var(--ember), 0 0 0 7px color-mix(in srgb, var(--ember) 22%, transparent);
   transition: top .25s cubic-bezier(.2,.8,.2,1), left .25s, width .25s, height .25s; }
@@ -345,10 +346,10 @@ input[type="range"]:disabled { opacity: .45; }
 .rail { background:
   radial-gradient(circle at 50% 100%, color-mix(in srgb, var(--ember) 7%, transparent), transparent 55%); }
 .rail::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
-  background: radial-gradient(circle, color-mix(in srgb, var(--ink) 22%, transparent) .9px, transparent 1.2px) 0 0 / 4px 4px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--ink) 11%, transparent) .9px, transparent 1.2px) 0 0 / 4px 4px;
   -webkit-mask: linear-gradient(to top, #000, transparent 70%); mask: linear-gradient(to top, #000, transparent 70%); opacity: .55; }
 .dot-tile::before { content: ""; position: absolute; inset: 0; pointer-events: none;
-  background: radial-gradient(circle, color-mix(in srgb, var(--tint) 55%, transparent) .9px, transparent 1.25px) 0 0 / 4px 4px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--tint) 32%, transparent) .9px, transparent 1.25px) 0 0 / 4px 4px;
   -webkit-mask: radial-gradient(120% 140% at 100% 100%, #000, transparent 62%); mask: radial-gradient(120% 140% at 100% 100%, #000, transparent 62%);
   opacity: .5; transition: opacity .2s; }
 .dot-tile:hover::before { opacity: .85; }
@@ -378,3 +379,13 @@ html:not(.dark) .dot-tile::before { opacity: .7; }
   color: var(--ember); background: color-mix(in srgb, var(--ember) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ember) 30%, transparent); }
 .signin-chip:hover { background: color-mix(in srgb, var(--ember) 16%, transparent); }
 
+/* ----- the rail's cast: a character per page, its icon at the character's foot */
+.rail-cast { position: relative; display: flex; width: 26px; height: 26px; align-items: center; justify-content: center; }
+.rail-cast > svg:first-child { opacity: .72; filter: saturate(.55); transition: opacity .15s, filter .15s, transform .15s; }
+.rail-btn:hover .rail-cast > svg:first-child, .rail-btn.on .rail-cast > svg:first-child { opacity: 1; filter: none; }
+.rail-btn:hover .rail-cast > svg:first-child { transform: translateY(-1px); }
+.rail-foot { position: absolute; right: -7px; bottom: -6px; display: flex; width: 14px; height: 14px; align-items: center; justify-content: center;
+  border-radius: 4px; color: var(--muted); background: var(--canvas); box-shadow: 0 0 0 1px var(--line); }
+.rail-foot > svg { width: 9px; height: 9px; stroke-width: 2.4; }
+.rail-btn.on .rail-foot { color: var(--ink); box-shadow: 0 0 0 1px var(--line-strong); }
+.rail-btn .rail-cast ~ .rail-badge { top: -1px; right: -2px; }

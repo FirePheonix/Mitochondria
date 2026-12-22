@@ -10,6 +10,8 @@ import { useTheme } from "../lib/theme";
 import { useDialogs } from "./dialogs";
 import { Avatar, Dot, IconButton } from "./ui";
 import { Logo } from "./Logo";
+import { Pixel, type PixelName } from "./Pixel";
+import { SPRITES } from "../lib/sprites";
 import { QuickOpenBar } from "./CommandPalette";
 
 // ----- sidebar visibility --------------------------------------------------------
@@ -52,15 +54,27 @@ export function PageHeader({ crumbs, children }: { crumbs: ReactNode[]; children
 // ----- rail ----------------------------------------------------------------------
 // Icons only; a label shows on hover, and the first-run tour explains each one.
 
-const NAV: { page: Page; label: string; icon: ReactNode; control?: boolean }[] = [
-  { page: "home", label: "Home", icon: <Home size={17} /> },
-  { page: "sessions", label: "Sessions", icon: <Layers size={17} />, control: true },
-  { page: "terminals", label: "Terminals", icon: <SquareTerminal size={17} />, control: true },
-  { page: "jobs", label: "Jobs", icon: <ListChecks size={17} />, control: true },
-  { page: "devices", label: "Devices", icon: <Cpu size={17} />, control: true },
-  { page: "loom", label: "Loom", icon: <Workflow size={17} />, control: true },
-  { page: "schedules", label: "Schedules", icon: <Timer size={17} />, control: true },
+/* Each page is one of the cast (the same characters the website and the tour
+   use), with the page's own icon at its foot so it still reads at a glance. */
+const NAV: { page: Page; label: string; px: PixelName; icon: ReactNode; control?: boolean }[] = [
+  { page: "home", label: "Home", px: "mito", icon: <Home /> },
+  { page: "sessions", label: "Sessions", px: "cytoplasm", icon: <Layers />, control: true },
+  { page: "terminals", label: "Terminals", px: "membrane", icon: <SquareTerminal />, control: true },
+  { page: "jobs", label: "Jobs", px: "ribosome", icon: <ListChecks />, control: true },
+  { page: "devices", label: "Devices", px: "cell", icon: <Cpu />, control: true },
+  { page: "loom", label: "Loom", px: "nucleus", icon: <Workflow />, control: true },
+  { page: "schedules", label: "Schedules", px: "atp", icon: <Timer />, control: true },
 ];
+
+function Cast({ px, icon }: { px: PixelName; icon: ReactNode }) {
+  return (
+    <span className="rail-cast">
+      {/* fit the character in a 24×20 box, wide ones (the mitochondrion) by their width */}
+      <Pixel name={px} height={Math.min(20, (24 * SPRITES[px].h) / SPRITES[px].w)} still />
+      <span className="rail-foot">{icon}</span>
+    </span>
+  );
+}
 
 function RailLink({ href, active, icon, label, count, live, tour }: { href: string; active: boolean; icon: ReactNode; label: string; count?: number | string; live?: boolean; tour?: string }) {
   return (
@@ -149,7 +163,7 @@ export function Sidebar({ route }: { route: Route }) {
 
       <nav className="flex flex-col items-center gap-1" aria-label="Pages">
         {NAV.filter((n) => !n.control || app.can_control).map((n) => (
-          <RailLink key={n.page} href={hrefOf(n.page)} active={route.page === n.page} icon={n.icon} label={n.label} tour={n.page} count={counts[n.page]?.n} live={counts[n.page]?.live} />
+          <RailLink key={n.page} href={hrefOf(n.page)} active={route.page === n.page} icon={<Cast px={n.px} icon={n.icon} />} label={n.label} tour={n.page} count={counts[n.page]?.n} live={counts[n.page]?.live} />
         ))}
       </nav>
 
