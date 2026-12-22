@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { PARTS, SCENES, part, sceneVideo } from "../anatomy.ts";
 import { mix, parse } from "../color.ts";
 import { cristae } from "../cristae.ts";
-import { keptMb, segments, SHARE_FLOOR_MB } from "../memory.ts";
+import { keptMb, segments, SHARE_FLOOR_MB, summary } from "../memory.ts";
 import { needsSignIn, signInLink } from "../signin.ts";
 import { SPRITES } from "../sprites.ts";
 import { TAB_PARTS, TOUR_STEPS, readThemePref, tourDue, tourSteps, type Tab } from "../tour.ts";
@@ -91,5 +91,9 @@ assert.equal(freeMb(phone(2048)), 2048);
 assert.equal(freeMb(phone(2048, 1500)), 1500 - SHARE_FLOOR_MB);
 assert.equal(keptMb(2491, null), 2491);
 assert.equal(keptMb(2491, 2048), 768);
+const say = (d: never) => summary(d, segments(d, []));
+assert.equal(say(phone(2048)), "Mitochondria can use all 2.0 GB you chose. It always leaves 768 MB free for the phone.");
+assert.equal(say(phone(2048, 1500)), "Mitochondria can use 732 MB right now, less than the 2.0 GB you chose: the phone has only 1.5 GB free. Closing apps frees more.");
+assert.equal(say(phone(null)), "Mitochondria can use 345 MB right now. It keeps 2.4 GB back for the phone; pick an amount to choose yourself.");
 
 console.log("logic: ok");

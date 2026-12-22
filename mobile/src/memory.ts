@@ -69,6 +69,11 @@ export function summary(d: DeviceView, segs: Segs): string {
   const by = (k: SegKind) => segs.items.filter((s) => s.kind === k).reduce((a, s) => a + s.mb, 0);
   const share = d.resources.share?.mem_mb;
   if (segs.over) return `Mitochondria is using ${fmt(by("mito") + by("job"))}, over the ${fmt(share ?? 0)} limit. Running work carries on; new work waits.`;
-  if (typeof share === "number") return `Mitochondria may use up to ${fmt(share)} here; ${fmt(by("free"))} is free for it.`;
-  return `${fmt(by("free"))} is free for Mitochondria.`;
+  const where = d.info.platform === "android" ? "the phone" : "this computer";
+  const free = by("free");
+  if (typeof share === "number") {
+    if (free + by("mito") + by("job") >= share - 1) return `Mitochondria can use all ${fmt(share)} you chose. It always leaves ${fmt(keptMb(num(d.info.reserve_mb), share))} free for ${where}.`;
+    return `Mitochondria can use ${fmt(free)} right now, less than the ${fmt(share)} you chose: ${where} has only ${fmt(d.resources.mem_available_mb)} free. Closing apps frees more.`;
+  }
+  return `Mitochondria can use ${fmt(free)} right now. It keeps ${fmt(num(d.info.reserve_mb))} back for ${where}; pick an amount to choose yourself.`;
 }
