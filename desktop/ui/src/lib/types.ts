@@ -19,6 +19,8 @@ export interface JobSpec {
   group?: string;
   parent?: string;
   pty?: { cols: number; rows: number };
+  /** Output never stored; kept in memory while it runs (sign-in terminals). */
+  private?: boolean;
   continues?: string;
   [k: string]: unknown;
 }
@@ -87,6 +89,8 @@ export interface Device {
     not_accepting_reason?: string | null;
     share?: Share;
     mito_mem_mb?: number;
+    /** Installed agents that aren't signed in here (kinds only). */
+    signed_out?: string[];
   };
   online: boolean;
   draining: boolean;
