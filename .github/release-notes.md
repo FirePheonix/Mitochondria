@@ -2,12 +2,13 @@ Mitochondria turns your laptops, desktops and Android phone into one network for
 
 ## New in this release
 
-- **No accounts, anywhere.** The desktop app's optional Google sign-in is gone and the website is fully static. Devices pair with a 6-digit code, straight over your own network.
-- **Let your agents use Mitochondria.** One click on the main laptop (Home, or Settings → This device) adds Mitochondria's MCP server to Claude Code, Codex, Gemini CLI and OpenCode. Restart the agent and ask it, for example, "Use mito to run the test suite on whichever of my devices has the most free memory".
-- **Sign a device in to Claude Code from the device itself.** Devices that aren't signed in say so, jobs skip them, and a **Sign in** chip opens a private terminal there. Nothing it shows is stored.
-- **The cell, explained.** Your main laptop is the nucleus, your network the membrane, each device a cell, spare memory and CPU the ATP. A first-run tour, hover cards on the sidebar and Help → How it works walk through it with short animations.
-- **A new look**: darker, quieter, with the black-on-white Mitochondria icon.
-- **Phone app**: the Android build is current again (a library it bundles moved upstream).
+- **The phone app has everything the desktop has.** The cell's characters on each tab (long-press one to see what it is), the first-run tour, How it works with the animated stories, Settings with dark and light, and signing a device in to Claude Code straight from your phone.
+- **The memory you give a phone is the memory it uses.** Pick 2 GB and Mitochondria can use all 2 GB whenever the phone has it free, always leaving 768 MB for Android and your apps. Before, a phone kept a third of itself back whatever you chose, so a 2 GB phone was offered a few hundred MB. "No limit" is now called "Automatic", since it keeps that cautious third.
+- **It says why.** Under every memory bar, on the desktop and the phone: "can use all 2.0 GB you chose", or "less than the 2.0 GB you chose: the phone has only 1.5 GB free".
+- **The Mitochondria icon on Android**, in place of the placeholder.
+- **Clearer This phone tab**: coding agents like Claude Code run on your computers, not on the phone; the phone takes commands, and the Linux box gives them Ubuntu's tools.
+
+Update the main laptop too: it decides how much each device gets.
 
 Licensed under Apache-2.0.
 
