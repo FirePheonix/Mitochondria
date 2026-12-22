@@ -89,10 +89,14 @@ pub fn capacity(c: &Candidate, now_ms: i64) -> Capacity {
     }
 }
 
-/// Agents and repository work (clone, install, build) belong on computers:
-/// a phone takes them only when the job asks for it by name, by platform, or
-/// through its Linux box.
-fn heavy_for_a_phone(spec: &JobSpec) -> bool {
+/// Agents and repository work (clone, install, build) need a real Linux: a
+/// phone takes them once its Linux box is installed (agents and git live
+/// there), or when the job asks for the phone by name, by platform, or
+/// through the box.
+fn heavy_for_a_phone(spec: &JobSpec, info: &DeviceInfo) -> bool {
+    if info.backends.contains(&mito_proto::BackendKind::LinuxBox) {
+        return false;
+    }
     let asked = spec.placement.device.is_some()
         || spec.placement.platform == Some(Platform::Android)
         || spec.backend == mito_proto::BackendKind::LinuxBox;
@@ -110,8 +114,8 @@ pub fn eligible(spec: &JobSpec, info: &DeviceInfo) -> Result<(), String> {
         && p != info.platform {
             return Err(format!("needs platform {}", p.as_str()));
         }
-    if info.platform == Platform::Android && heavy_for_a_phone(spec) {
-        return Err("coding agents and repository builds stay on computers; name the phone or use --platform android to send it there".into());
+    if info.platform == Platform::Android && heavy_for_a_phone(spec, info) {
+        return Err("coding agents and repository builds need the phone's Linux box (install it under This phone)".into());
     }
     for need in &spec.placement.needs {
         if !info.toolchains.iter().any(|t| t.name.eq_ignore_ascii_case(need)) {
@@ -387,9 +391,23 @@ mod tests {
     }
 
     #[test]
+    fn a_phone_with_the_box_takes_agents_and_repositories() {
+        let mut phone = phone_with_claude();
+        phone.backends.push(BackendKind::LinuxBox);
+        assert!(eligible(&claude_job(), &phone).is_ok());
+        let mut repo = spec(256);
+        repo.workspace = mito_proto::WorkspaceSpec::Git { url: "https://example.com/r.git".into(), rev: None };
+        assert!(eligible(&repo, &phone).is_ok());
+        // Without Claude in it, a claude job still can't go there.
+        let mut bare = info("phone", Platform::Android);
+        bare.backends.push(BackendKind::LinuxBox);
+        assert_eq!(eligible(&claude_job(), &bare).unwrap_err(), "claude is not installed");
+    }
+
+    #[test]
     fn phone_skips_agent_jobs() {
         let err = eligible(&claude_job(), &phone_with_claude()).unwrap_err();
-        assert!(err.contains("stay on computers"), "{err}");
+        assert!(err.contains("Linux box"), "{err}");
         let mut laptop = info("laptop", Platform::Linux);
         laptop.agents.push(AgentInfo { kind: "claude".into(), path: String::new() });
         assert!(eligible(&claude_job(), &laptop).is_ok());
@@ -400,7 +418,7 @@ mod tests {
         let mut job = spec(256);
         job.workspace = mito_proto::WorkspaceSpec::Git { url: "https://example.com/r.git".into(), rev: None };
         let err = eligible(&job, &info("phone", Platform::Android)).unwrap_err();
-        assert!(err.contains("stay on computers"), "{err}");
+        assert!(err.contains("Linux box"), "{err}");
     }
 
     #[test]
