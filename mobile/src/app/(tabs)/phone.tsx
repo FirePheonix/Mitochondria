@@ -7,6 +7,7 @@ import { MitoWorker, type BoxState, type WorkerStatus } from "../../../modules/m
 import { useStore } from "../../store";
 import { dur, gb, mono, useTheme } from "../../theme";
 import { StorageCard } from "../../storage-card";
+import { AgentsCard } from "../../agents-card";
 import { Button, Dot, KV, MemoryBar } from "../../ui";
 
 const SETTINGS = "mito-share-settings";
@@ -220,6 +221,8 @@ export default function ThisPhone() {
         </View>
       ) : null}
 
+      {box?.supported ? <AgentsCard me={me} box={box} sharing={enabled} card={card} label={label} /> : null}
+
       {box?.supported ? (
         <View style={card}>
           <Text style={label}>Linux box</Text>
@@ -228,11 +231,8 @@ export default function ThisPhone() {
           </Text>
           <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19 }}>
             {box.installed
-              ? `Ubuntu with apt, npm, python and git. Takes ${boxMb === null ? "…" : `${boxMb} MB`}. Commands sent to this phone can use those tools.`
-              : "Ubuntu inside the app, so commands sent to this phone can use apt, npm, python and git. Without it the phone runs only basic shell commands. About 30 MB to download and 100 MB on this phone."}
-          </Text>
-          <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19, marginTop: 8 }}>
-            Coding agents like Claude Code and Codex run on your computers, not on the phone, so there&apos;s nothing to install here for them. The phone takes commands: scripts, tests and small builds.
+              ? `Ubuntu with apt, npm, python and git. Takes ${boxMb === null ? "…" : `${boxMb} MB`}. Agents, terminals and repository jobs on this phone run in here.`
+              : "Ubuntu inside the app, for agents, terminals and repository jobs on this phone (apt, npm, python, git). Installing an agent above sets it up for you. About 30 MB to download and 100 MB on this phone."}
           </Text>
           {box.phase === "downloading" || box.phase === "verifying" || box.phase === "unpacking" ? (
             <View style={{ marginTop: 12, gap: 8 }}>
