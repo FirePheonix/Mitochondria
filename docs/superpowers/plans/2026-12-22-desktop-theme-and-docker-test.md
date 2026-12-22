@@ -103,3 +103,31 @@ Algorithm (not determined by the signature): canvas at 1/3 resolution, `image-re
 
 - Modify: `mobile/src/theme.ts` to the same palette and mono; no layout changes in this pass.
 - [ ] `npx tsc --noEmit` in `mobile` passes. Commit.
+
+## Part C: computers do the heavy work; agents can read device specs (added 2026-12-22 from the user)
+
+User: Claude should run on laptops and desktops, not on Android, and phones shouldn't compile code. Agents should be able to read, through MCP, what a device is and what is installed on it (Node.js, Python...), without hurting privacy.
+
+### Task C1: Phones don't get agents or builds unless asked
+
+**Files:** Modify `crates/mito-coordinator/src/scheduler.rs` (`eligible`), tests in the same file.
+
+Rule: on an Android device, a job is not eligible when it is an agent job or has a git workspace (`--repo`), unless the job names that device, asks for `platform: android`, or uses the Linux box backend. Reason: `"coding agents and repository builds stay on computers; name the phone or use --platform android to send it there"`. Plain commands still go to phones.
+
+- [ ] Tests `phone_skips_agent_jobs`, `phone_skips_repo_jobs`, `phone_runs_agents_when_named`, `phone_still_takes_plain_commands` fail, then pass. Coordinator suite green. Commit.
+
+### Task C2: Toolchain inventory, version numbers only
+
+**Files:** Create `crates/mito-worker/src/toolchains.rs`; modify `crates/mito-proto/src/lib.rs` (`Toolchain { name, version }`, `DeviceInfo.toolchains`, serde default + skip when empty); `crates/mito-worker/src/lib.rs` (detect once at start, `--no-toolchains` / `MITO_NO_TOOLCHAINS` turns it off); `crates/mito-worker/src/main.rs` (flag).
+
+- `pub fn parse_version(output: &str) -> Option<String>`: the first `\d+\.\d+(\.\d+)?` run, digits and dots only, nothing else from the output.
+- `pub fn detect() -> Vec<Toolchain>`: a fixed allow-list (node, bun, deno, python, rust, go, java, dotnet, ruby, php, gcc, clang, cmake, docker, git), each found with `platform::which`, run with its version flag, 3 s timeout, in parallel.
+- Privacy: only allow-listed names and a version number leave the device. No paths, no usernames, no env, no package lists. Off switch per device.
+
+- [ ] Tests `parses_common_version_strings` (node `v22.12.0`, `Python 3.12.4`, `go version go1.23.2 windows/amd64`, `openjdk version "21.0.2"`, `rustc 1.83.0 (90b35a623 2024-11-26)`, `git version 2.47.1.windows.1`, `Docker version 27.3.1, build ce12230`) and `never_returns_paths_or_names` (an output containing `/Users/alice/.nvm/versions/node/v20.1.0/bin/node` gives `20.1.0`) fail, then pass. Proto round-trip of an old `DeviceInfo` without `toolchains` still parses. Commit.
+
+### Task C3: Agents see it through MCP and can require it
+
+**Files:** `crates/mito-cli/src/mcp.rs` (`mito_devices` adds `"toolchains": {"node": "22.12.0", ...}` and `"kind": "computer" | "phone"`; `needs` on `mito_run`/`mito_spawn_agent`; the instructions mention both); `crates/mito-proto/src/lib.rs` (`Placement.needs: Vec<String>`); `scheduler.rs` (`eligible`: `"needs node"`); CLI `--needs`.
+
+- [ ] Tests `needs_a_toolchain` (scheduler) fails, then passes. Live check on the Docker network: `mito_devices` through `mito mcp` shows git on the containers and node/python on the laptop; `mito run --needs node` lands on the laptop. Commit.
