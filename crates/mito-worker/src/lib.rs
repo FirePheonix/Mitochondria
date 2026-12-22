@@ -7,6 +7,7 @@
 //! reconnects with backoff and re-attaches them.
 
 pub mod cgroup;
+pub mod signin;
 pub mod cell;
 pub mod changes;
 pub mod clean;
@@ -265,6 +266,8 @@ struct Worker {
     /// Where else the coordinator can be reached (the standby, once it has
     /// taken over), as the coordinator last said. Saved in `fallbacks`.
     fallbacks: Vec<String>,
+    /// Installed agents that aren't signed in, and when that was last checked.
+    signed_out: (Vec<String>, Option<Instant>),
 }
 
 const FALLBACKS_FILE: &str = "fallbacks";
@@ -482,6 +485,7 @@ async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Contr
         disk_used_mb: Arc::new(AtomicU64::new(0)),
         sweeping: Arc::new(AtomicBool::new(false)),
         last_sweep: None,
+        signed_out: (Vec::new(), None),
         coordinator: None,
         mito: cell::find_mito(),
         fallbacks,
@@ -639,6 +643,12 @@ impl Worker {
         let jobs_mem = self.jobs_mem_mb();
         let mut r = self.probe.resources(jobs_mem, &self.cfg.policy);
         r.mito_mem_mb = self.procs.borrow().process_mem_mb(std::process::id());
+        // A sign-in shows up within a few seconds; the check is a few file lookups.
+        if self.signed_out.1.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
+            let installed: Vec<String> = self.info.agents.iter().map(|a| a.kind.clone()).collect();
+            self.signed_out = (signin::signed_out(&installed), Some(Instant::now()));
+        }
+        r.signed_out = self.signed_out.0.clone();
         let s = &self.cfg.sharing;
         r.share = Share { mem_mb: s.mem_mb, cpus: s.cpus, disk_mb: s.disk_mb, disk_used_mb: self.disk_used_mb.load(Ordering::Relaxed) };
         if s.paused && r.accepting {
