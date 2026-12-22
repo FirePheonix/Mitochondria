@@ -30,7 +30,7 @@ Date: 2026-12-22. Setup: `scripts/docker-net/` (see its README). Windows 11 lapt
 
 Through `mito mcp` an agent gets, per device: name, `kind` (phone or computer), platform, OS version, cores, memory and its share, installed agents by kind, and toolchains from a fixed list of 15 (node, bun, deno, python, rust, go, java, dotnet, ruby, php, gcc, clang, cmake, docker, git) as name and bare version. Detection runs each binary's `--version` with a 3 s timeout; anything that isn't digits and dots is dropped. `mito-worker --no-toolchains` (or `MITO_NO_TOOLCHAINS=1`) turns it off.
 
-Not exposed to agents, but worth knowing: the worker sends the coordinator each agent's **full path** (`C:\Users\<name>\…\claude.exe`) and the machine's **hostname**, and the REST API returns them to any client token. Trimming the path to its kind on the worker would close that.
+Not exposed to agents, but worth knowing: the worker sends the coordinator each agent's **full path** (`C:\Users\<name>\…\claude.exe`) and the machine's **hostname**, and the REST API returns them to any client token. The desktop and mobile Terminals pages use that path to start an agent in a shell that may not have it on PATH, so closing this means the worker resolving `claude` itself when a terminal names it, then sending only the kind.
 
 ## Found, not fixed
 
