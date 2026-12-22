@@ -1,4 +1,5 @@
 import { app, BrowserWindow, nativeTheme, session } from 'electron';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { onWindowTheme, registerBridge } from './bridge';
 import { ensureDaemon } from './daemon';
@@ -25,8 +26,16 @@ const overlay = () => ({
   height: 52,
 });
 
+/** The app's icon for the window and taskbar: packaged next to the app, or from the repo in dev. */
+function windowIcon(): string | undefined {
+  const name = process.platform === 'win32' ? 'icon.ico' : '128x128@2x.png';
+  const cands = [path.join(process.resourcesPath ?? '', name), path.resolve(app.getAppPath(), '..', 'src-tauri', 'icons', name)];
+  return cands.find((p) => fs.existsSync(p));
+}
+
 function createWindow(): BrowserWindow {
   const w = new BrowserWindow({
+    icon: windowIcon(),
     width: 1280,
     height: 820,
     minWidth: 960,

@@ -17,6 +17,10 @@ extraResources:
     filter: [mitod, mitod.exe, mito, mito.exe]
   - from: ../src-tauri/icons/32x32.png
     to: icon.png
+  - from: ../src-tauri/icons/icon.ico
+    to: icon.ico
+  - from: ../src-tauri/icons/128x128@2x.png
+    to: 128x128@2x.png
 # Stable names for the release page and the website's download links.
 artifactName: Mitochondria-${version}-${os}-${arch}.${ext}
 win:
