@@ -27,6 +27,33 @@ Mitochondria app (Android)
 - `apt`, `npm`, `pip` and `git` work inside. Nothing is preinstalled but the
   Ubuntu base: a job (or an agent) installs what it needs, and it stays.
 
+## Agents in the box
+
+A phone runs coding agents (Claude Code, Codex, Gemini CLI, OpenCode) inside
+the box, like any computer in the network.
+
+- **Install**: This phone → Agents → Install. The app sends the phone a
+  `linuxbox` job (`mobile/src/agents.ts`): `curl`, `git` and `libatomic1` from
+  apt, Node from nodejs.org (pinned version, sha256 checked) into `/usr/local`,
+  then the agent from npm. If the box isn't there yet, it is installed first.
+- **Found**: the worker looks in the box's `/usr/local/bin`, `/root/.local/bin`
+  and `/usr/bin` every few seconds. A new agent is announced with its path
+  inside the box (a reconnect, which running jobs survive).
+- **Signed in**: Claude counts as signed in when the box has
+  `/root/.claude/.credentials.json`. The Sign in button opens a private
+  terminal, which on a phone with the box starts inside it.
+- **Jobs**: on a phone with the box, an agent installed only there, any
+  terminal, and a job with a repository (cloned with the box's git) run inside
+  it. Plain commands still run on Android itself. The scheduler places agent and
+  repository jobs on phones that have the box, by the same worst-fit as any
+  device.
+- Not yet: an agent in the box isn't wired to `mito` (it can't spawn agents
+  of its own or message its peers), and `mito_diff` has no record of what it
+  changed (the baseline is taken with the phone's git, which it doesn't have).
+
+Tried in the same Ubuntu Base 24.04 with chroot on x86-64: the installer, the
+scan finding `/usr/local/bin/claude`, and an agent job starting in `/workspace`.
+
 ## Why not something else
 
 | Option | Why not |
