@@ -268,6 +268,28 @@ struct Worker {
     fallbacks: Vec<String>,
     /// Installed agents that aren't signed in, and when that was last checked.
     signed_out: (Vec<String>, Option<Instant>),
+    /// The agents on the device itself (the box's are added to `info.agents`).
+    host_agents: Vec<AgentInfo>,
+    /// When the Linux box was last looked at for newly installed agents.
+    box_checked: Option<Instant>,
+}
+
+/// The device's agents: its own, then those only in its Linux box (shown
+/// with where they live there), sorted by kind.
+fn with_box_agents(host: &[AgentInfo], boxed: &[(String, String)]) -> Vec<AgentInfo> {
+    let mut all = host.to_vec();
+    for (kind, path) in boxed {
+        if !host.iter().any(|a| a.kind == *kind) {
+            all.push(AgentInfo { kind: kind.clone(), path: format!("linux box: {path}") });
+        }
+    }
+    all.sort_by(|a, b| a.kind.cmp(&b.kind));
+    all
+}
+
+/// The kinds that are only in the box.
+fn box_only(host: &[AgentInfo], boxed: &[(String, String)]) -> Vec<String> {
+    boxed.iter().filter(|(k, _)| !host.iter().any(|a| a.kind == *k)).map(|(k, _)| k.clone()).collect()
 }
 
 const FALLBACKS_FILE: &str = "fallbacks";
@@ -412,9 +434,11 @@ async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Contr
     if cfg.linux_box.as_ref().is_some_and(|b| b.is_installed()) {
         backends.push(BackendKind::LinuxBox);
     }
-    let mut agent_list: Vec<AgentInfo> =
+    let mut host_agents: Vec<AgentInfo> =
         agent_paths.iter().map(|(k, p)| AgentInfo { kind: k.clone(), path: p.display().to_string() }).collect();
-    agent_list.sort_by(|a, b| a.kind.cmp(&b.kind));
+    host_agents.sort_by(|a, b| a.kind.cmp(&b.kind));
+    let boxed = cfg.linux_box.as_ref().filter(|b| b.is_installed()).map(|b| b.agents()).unwrap_or_default();
+    let agent_list = with_box_agents(&host_agents, &boxed);
 
     let info = DeviceInfo {
         device_id,
@@ -486,6 +510,8 @@ async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Contr
         sweeping: Arc::new(AtomicBool::new(false)),
         last_sweep: None,
         signed_out: (Vec::new(), None),
+        host_agents,
+        box_checked: None,
         coordinator: None,
         mito: cell::find_mito(),
         fallbacks,
@@ -591,6 +617,24 @@ impl Worker {
         }
     }
 
+    /// Look in the Linux box every few seconds; true (and `info` updated) when
+    /// an agent was installed or removed there.
+    fn box_agents_changed(&mut self) -> bool {
+        if self.box_checked.is_some_and(|t| t.elapsed() < Duration::from_secs(5)) {
+            return false;
+        }
+        self.box_checked = Some(Instant::now());
+        let Some(b) = self.cfg.linux_box.as_ref() else { return false };
+        let boxed = if b.is_installed() { b.agents() } else { Vec::new() };
+        let all = with_box_agents(&self.host_agents, &boxed);
+        if all == self.info.agents {
+            return false;
+        }
+        self.info.agents = all;
+        self.signed_out.1 = None;
+        true
+    }
+
     fn set_state(&self, state: &str) {
         self.status.send_if_modified(|s| {
             let changed = s.state != state;
@@ -645,8 +689,12 @@ impl Worker {
         r.mito_mem_mb = self.procs.borrow().process_mem_mb(std::process::id());
         // A sign-in shows up within a few seconds; the check is a few file lookups.
         if self.signed_out.1.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
-            let installed: Vec<String> = self.info.agents.iter().map(|a| a.kind.clone()).collect();
-            self.signed_out = (signin::signed_out(&installed), Some(Instant::now()));
+            let installed: Vec<String> = self.host_agents.iter().map(|a| a.kind.clone()).collect();
+            let mut out = signin::signed_out(&installed);
+            if let Some(b) = self.cfg.linux_box.as_ref().filter(|b| b.is_installed()) {
+                out.extend(b.signed_out(&box_only(&self.host_agents, &b.agents())));
+            }
+            self.signed_out = (out, Some(Instant::now()));
         }
         r.signed_out = self.signed_out.0.clone();
         let s = &self.cfg.sharing;
@@ -848,6 +896,12 @@ impl Worker {
             tokio::select! {
                 _ = tick.tick() => {
                     self.housekeeping();
+                    if self.box_agents_changed() {
+                        // The coordinator learns of new agents from a fresh hello.
+                        info!(agents = ?self.info.agents.iter().map(|a| &a.kind).collect::<Vec<_>>(), "the Linux box's agents changed");
+                        let _ = sink.close().await;
+                        return Ok(SessionEnd::Offline(Duration::ZERO));
+                    }
                     let resources = self.resources();
                     let m = self.telemetry(resources);
                     if sink.send(text(&m)).await.is_err() { return Ok(SessionEnd::Lost); }
@@ -1172,6 +1226,16 @@ fn write_private(path: &std::path::Path, contents: &str) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn agents_in_the_box_join_the_phone_s_own() {
+        let host = vec![super::AgentInfo { kind: "codex".into(), path: "/data/codex".into() }];
+        let boxed = vec![("claude".to_string(), "/usr/local/bin/claude".to_string()), ("codex".to_string(), "/usr/local/bin/codex".to_string())];
+        let all = super::with_box_agents(&host, &boxed);
+        let kinds: Vec<(&str, &str)> = all.iter().map(|a| (a.kind.as_str(), a.path.as_str())).collect();
+        assert_eq!(kinds, vec![("claude", "linux box: /usr/local/bin/claude"), ("codex", "/data/codex")]);
+        assert_eq!(super::box_only(&host, &boxed), vec!["claude".to_string()]);
+    }
+
     use super::*;
     use mito_proto::{LogChunk, Stream};
 
