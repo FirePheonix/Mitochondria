@@ -12,6 +12,8 @@ if (window.mito) {
   const root = document.documentElement;
   root.dataset.platform = mac ? "mac" : "other";
   root.style.setProperty(mac ? "--mac-inset" : "--win-controls", mac ? "78px" : "148px");
+  // The window buttons sit over the rail's top on macOS: start it below them.
+  if (mac) root.style.setProperty("--mac-rail", "24px");
 }
 
 createRoot(document.getElementById("root")!).render(

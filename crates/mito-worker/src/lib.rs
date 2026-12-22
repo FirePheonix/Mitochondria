@@ -6,6 +6,8 @@
 //! unreachable, their output and results wait in an outbox, and the worker
 //! reconnects with backoff and re-attaches them.
 
+pub mod cgroup;
+pub mod signin;
 pub mod cell;
 pub mod changes;
 pub mod clean;
@@ -16,6 +18,7 @@ pub mod platform;
 pub mod pty;
 pub mod stress;
 pub mod telemetry;
+pub mod toolchains;
 pub mod workspaces;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -52,6 +55,9 @@ pub struct WorkerConfig {
     pub max_jobs: u32,
     pub reserve_mb: Option<u64>,
     pub tags: Vec<String>,
+    /// Tell the network which common toolchains are installed (names and
+    /// version numbers only). Off with `--no-toolchains`.
+    pub toolchains: bool,
     pub sim: Simulation,
     pub policy: Policy,
     pub allow_path_workspaces: bool,
@@ -152,6 +158,7 @@ impl WorkerConfig {
             remote_share: true,
             can_standby: false,
             sharing_pinned: false,
+            toolchains: true,
         }
     }
 }
@@ -259,6 +266,8 @@ struct Worker {
     /// Where else the coordinator can be reached (the standby, once it has
     /// taken over), as the coordinator last said. Saved in `fallbacks`.
     fallbacks: Vec<String>,
+    /// Installed agents that aren't signed in, and when that was last checked.
+    signed_out: (Vec<String>, Option<Instant>),
 }
 
 const FALLBACKS_FILE: &str = "fallbacks";
@@ -418,10 +427,16 @@ async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Contr
         agents: agent_list,
         tags: cfg.tags.clone(),
         max_concurrent_jobs: cfg.max_jobs.max(1),
-        reserve_mb: cfg.reserve_mb.unwrap_or_else(|| platform::default_reserve_mb(platform, first.mem_total_mb)),
+        reserve_mb: cfg.reserve_mb.unwrap_or_else(|| match cgroup::current() {
+            // Sized by its cgroup (a container): no OS or desktop in there to protect.
+            Some(l) if l.limit_mb <= first.mem_total_mb => cgroup::container_reserve_mb(first.mem_total_mb),
+            _ => platform::default_reserve_mb(platform, first.mem_total_mb),
+        }),
         worker_version: env!("CARGO_PKG_VERSION").into(),
         remote_share: cfg.remote_share,
         can_standby: cfg.can_standby,
+        // A simulated device shares this machine's tools; leave them out.
+        toolchains: if cfg.toolchains && cfg.sim.mem_mb.is_none() { toolchains::detect() } else { Vec::new() },
     };
     info!(
         name = %info.name, id = %info.device_id, platform = platform.as_str(),
@@ -470,6 +485,7 @@ async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Contr
         disk_used_mb: Arc::new(AtomicU64::new(0)),
         sweeping: Arc::new(AtomicBool::new(false)),
         last_sweep: None,
+        signed_out: (Vec::new(), None),
         coordinator: None,
         mito: cell::find_mito(),
         fallbacks,
@@ -627,6 +643,12 @@ impl Worker {
         let jobs_mem = self.jobs_mem_mb();
         let mut r = self.probe.resources(jobs_mem, &self.cfg.policy);
         r.mito_mem_mb = self.procs.borrow().process_mem_mb(std::process::id());
+        // A sign-in shows up within a few seconds; the check is a few file lookups.
+        if self.signed_out.1.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
+            let installed: Vec<String> = self.info.agents.iter().map(|a| a.kind.clone()).collect();
+            self.signed_out = (signin::signed_out(&installed), Some(Instant::now()));
+        }
+        r.signed_out = self.signed_out.0.clone();
         let s = &self.cfg.sharing;
         r.share = Share { mem_mb: s.mem_mb, cpus: s.cpus, disk_mb: s.disk_mb, disk_used_mb: self.disk_used_mb.load(Ordering::Relaxed) };
         if s.paused && r.accepting {

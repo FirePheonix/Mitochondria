@@ -78,13 +78,10 @@ export function Header() {
           <a href={REPO} className="btn sm on-sky hidden sm:inline-flex" target="_blank" rel="noreferrer">
             <Github className="size-4" /> GitHub
           </a>
-          <a href="/login" className="btn sm on-sky hidden sm:inline-flex">
-            Sign in
-          </a>
           <a href="#download" className="btn sm primary">
             Download
           </a>
-          <MobileMenu links={nav} extra={[["/login", "Sign in"], [REPO, "GitHub"]]} />
+          <MobileMenu links={nav} extra={[[REPO, "GitHub"]]} />
         </div>
       </nav>
     </header>
@@ -548,7 +545,7 @@ export function GetStarted() {
 const FAQ: [string, string][] = [
   ["Does Mitochondria combine the RAM of my devices?", "No. Every job runs as one process on one device. Mitochondria spreads many jobs across your devices so none of them gets squeezed, which is what slows a single laptop down when several agents run at once."],
   ["Which agents work?", "Claude Code, Codex, OpenCode, Gemini and Aider are detected automatically on each device. Any other CLI can be registered. Mitochondria only sends an agent to a device that has it installed. mito mcp install lets Claude Code, Codex, Gemini CLI and OpenCode use it themselves."],
-  ["Do my API keys or code go through Mitochondria's servers?", "No. Your Mitochondria account only signs you in. Jobs, code and logs go straight between your own devices, the coordinator runs on one of your machines, and each agent uses the login of the device it runs on."],
+  ["Do my API keys or code go through Mitochondria's servers?", "No. There is no Mitochondria account and no server of ours in the middle. Jobs, code and logs go straight between your own devices, the coordinator runs on one of your machines, and each agent uses the login of the device it runs on."],
   ["What happens if a device goes offline?", "Its jobs keep running and buffer their output. If it's gone longer than 30 seconds, the jobs restart on another device. When it returns, it's told to stop the stale copy."],
   ["What if my laptop sleeps or closes?", "Choose a standby, a device running the desktop app (mito standby desktop). It keeps a copy of the coordinator a few seconds old and takes over 20 seconds after the laptop goes, so jobs, messages and schedules carry on. When the laptop is back, it takes everything back and the standby steps down. Anything from the last few seconds before it went may have to run again."],
   ["Can my agents talk to each other?", "Yes. The agents one session starts are cells of its run, on whatever device each landed. They can list each other, message one another or their parent, and wait for an answer. You can read along and reply with mito inbox and mito send."],

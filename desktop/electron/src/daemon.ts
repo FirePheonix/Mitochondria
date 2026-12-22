@@ -10,6 +10,18 @@ const exe = process.platform === 'win32' ? '.exe' : '';
 
 export type Attach = { ok: true; version: string } | { ok: false; reason: 'down' | 'mismatch'; protocol?: number };
 
+/** Locate the mito command (the CLI, which serves `mito mcp` to agents) the same way as mitod. */
+export function findMito(): string | null {
+  const cands: string[] = [];
+  if (process.env.MITO_CLI_BIN) cands.push(process.env.MITO_CLI_BIN);
+  if (app.isPackaged) cands.push(path.join(process.resourcesPath, `mito${exe}`));
+  else {
+    const root = path.resolve(app.getAppPath(), '..', '..', 'target');
+    cands.push(path.join(root, 'release', `mito${exe}`), path.join(root, 'debug', `mito${exe}`));
+  }
+  return cands.find((p) => fs.existsSync(p)) ?? null;
+}
+
 /** Locate the mitod binary: env override, packaged resources, then the cargo target dir. */
 export function findDaemon(): string | null {
   const cands: string[] = [];

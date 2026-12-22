@@ -267,3 +267,7 @@ cd mobile && npx tsc --noEmit
 ```
 
 See [docs/validation.md](docs/validation.md) for what has been verified and the runbook for real-hardware testing.
+
+## License
+
+Apache License 2.0. See [LICENSE](LICENSE).

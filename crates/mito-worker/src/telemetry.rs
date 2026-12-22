@@ -108,7 +108,7 @@ impl Probe {
     }
 
     pub fn processes(&mut self) -> ProcSnapshot {
-        self.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_memory());
+        self.sys.refresh_processes_specifics(ProcessesToUpdate::All, true, ProcessRefreshKind::nothing().with_memory().without_tasks());
         let procs = self
             .sys
             .processes()
@@ -128,7 +128,8 @@ impl Probe {
         let (mem_total_mb, mem_available_mb) = match self.sim.mem_mb {
             // A simulated device: its "OS" uses nothing, its jobs use what they use.
             Some(sim) => (sim, sim.saturating_sub(jobs_mem_mb).min(real_avail)),
-            None => (real_total, real_avail),
+            // In a container, the cgroup limit is the device's real size.
+            None => crate::cgroup::apply(real_total, real_avail, crate::cgroup::current()),
         };
         let cpu_cores = self.sim.cpus.unwrap_or_else(|| self.sys.cpus().len().max(1) as u32);
 
@@ -155,6 +156,7 @@ impl Probe {
             // Filled in by the worker, which owns the sharing settings.
             share: Default::default(),
             mito_mem_mb: 0,
+            signed_out: Vec::new(),
         }
     }
 
@@ -392,6 +394,39 @@ mod tests {
         assert_eq!(s.tree_mem_mb(1), 60);
         assert_eq!(s.tree_mem_mb(2), 50);
         assert_eq!(s.tree_mem_mb(99), 0);
+    }
+
+    /// Linux lists every thread under /proc/<pid>/task, and each one reports
+    /// the whole process's memory. A process with many threads must still
+    /// count once, or a Node agent shows up at ten times its size.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn threads_do_not_multiply_a_process_memory() {
+        let block = vec![1u8; 64 * 1024 * 1024];
+        std::hint::black_box(&block);
+        let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let threads: Vec<_> = (0..6)
+            .map(|_| {
+                let stop = stop.clone();
+                std::thread::spawn(move || while !stop.load(std::sync::atomic::Ordering::Relaxed) {
+                    std::thread::sleep(Duration::from_millis(20));
+                })
+            })
+            .collect();
+        let rss_mb = std::fs::read_to_string("/proc/self/status")
+            .unwrap()
+            .lines()
+            .find_map(|l| l.strip_prefix("VmRSS:"))
+            .and_then(|v| v.trim().trim_end_matches("kB").trim().parse::<u64>().ok())
+            .unwrap()
+            / 1024;
+        let dir = std::env::temp_dir().join(format!("mito-threads-{}", std::process::id()));
+        let mut probe = Probe::new(&dir, Simulation::default());
+        let counted = probe.processes().job_mem_mb(std::process::id(), &[]);
+        stop.store(true, std::sync::atomic::Ordering::Relaxed);
+        threads.into_iter().for_each(|t| t.join().unwrap());
+        assert!(rss_mb >= 64, "rss {rss_mb} MB");
+        assert!(counted <= rss_mb + rss_mb / 2, "counted {counted} MB for a process using {rss_mb} MB");
     }
 
     #[test]

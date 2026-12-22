@@ -28,16 +28,8 @@ export const app = {
   autostartGet: () => invoke<boolean>("autostart_get"),
   autostartSet: (enabled: boolean) => invoke<boolean>("autostart_set", { enabled }),
   openUrl: (url: string) => invoke<void>("open_url", { url }),
-};
-
-export type AccountUser = { sub: string; email: string; name: string; picture?: string };
-export type Account = { user: AccountUser; expires_at: number; server: string } | null;
-
-/** The Mitochondria account: sign-in happens in the system browser (see docs/accounts-and-sign-in.md). */
-export const account = {
-  get: () => invoke<Account>("account_get"),
-  signIn: () => invoke<AccountUser>("account_sign_in"),
-  signOut: () => invoke<null>("account_sign_out"),
+  /** An agent's sign-in page, printed in a sign-in terminal (the app checks it's one). */
+  openSignIn: (url: string) => invoke<void>("open_sign_in", { url }),
 };
 
 export const jobs = {
@@ -65,7 +57,7 @@ export const jobs = {
       ...(o.repo ? { repo: o.repo } : {}),
       ...(o.timeout_secs ? { timeout_secs: o.timeout_secs } : {}),
     }),
-  openTerminal: (o: { name: string; script: string; device?: string; path?: string; mem_mb: number; cols: number; rows: number }) =>
+  openTerminal: (o: { name: string; script: string; device?: string; path?: string; mem_mb: number; cols: number; rows: number; private?: boolean }) =>
     call<Job>("POST", "/api/jobs", {
       name: o.name,
       kind: { type: "shell", script: o.script },
@@ -74,6 +66,7 @@ export const jobs = {
       placement: o.device ? { device: o.device } : {},
       workspace: o.path ? { type: "path", path: o.path } : { type: "isolated" },
       pty: { cols: o.cols, rows: o.rows },
+      ...(o.private ? { private: true } : {}),
     }),
   input: (jobId: string, data: string) => call("POST", `/api/jobs/${id(jobId)}/input`, { data }),
   resize: (jobId: string, cols: number, rows: number) => call("POST", `/api/jobs/${id(jobId)}/resize`, { cols, rows }),
@@ -123,4 +116,11 @@ export const schedules = {
   },
   action: (scheduleId: string, what: "pause" | "resume" | "run-now") => call("POST", `/api/schedules/${id(scheduleId)}/${what}`),
   remove: (scheduleId: string) => call("DELETE", `/api/schedules/${id(scheduleId)}`),
+};
+
+/** This computer's coding agents and Mitochondria's MCP server. */
+export type AgentLine = { agent: string; state: "connected" | "ready" | "missing" | "failed"; detail: string };
+export const agents = {
+  status: () => invoke<{ agents: AgentLine[]; mito: string }>("agents_status"),
+  connect: () => invoke<{ agents: AgentLine[]; note?: string; mito: string }>("agents_connect"),
 };

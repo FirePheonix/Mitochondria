@@ -2,7 +2,7 @@
 name = "mito-daemon"
 version = "0.1.4"
 edition = "2024"
-license = "MIT"
+license.workspace = true
 description = "mitod: the Mitochondria background service with a local control API for the desktop app"
 
 [[bin]]

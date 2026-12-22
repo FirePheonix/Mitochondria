@@ -237,6 +237,8 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
         .env("MITO_ATTEMPT", attempt.to_string())
         .env("MITO_WORKSPACE", &ws_env);
 
+    // Before it starts: a job can be killed for memory before its first sample.
+    let oom_before = crate::cgroup::oom_kills();
     let (mut child, guard, readers) = if let Some(size) = spec.pty {
         // The terminal gives the job its own stdin, stdout and stderr (one stream).
         let emit = em.clone();
@@ -372,6 +374,10 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
     let reason = match (reason, cap_mb) {
         (ExitReason::Exited, Some(cap)) if guard.hit_kernel_limit(exit_code, peak) => {
             em.emit(Stream::System, format!("hit its kernel memory cap of {cap} MB\n"));
+            ExitReason::MemoryExceeded
+        }
+        (ExitReason::Exited, _) if crate::cgroup::device_oom(exit_code, oom_before, crate::cgroup::oom_kills()) => {
+            em.emit(Stream::System, "this device ran out of memory and the kernel stopped the job\n");
             ExitReason::MemoryExceeded
         }
         (r, _) => r,

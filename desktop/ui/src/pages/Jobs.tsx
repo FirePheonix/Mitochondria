@@ -82,7 +82,7 @@ export function Jobs({ route }: { route: Route }) {
               <Dropdown icon={<Filter size={12} />} label="State" value={state} onChange={setState} options={[{ id: "all", label: "All" }, ...COLUMNS.map((c) => ({ id: c.id, label: c.label }))]} />
               {agents.length > 0 && <Dropdown label="Agent" value={agent} onChange={setAgent} options={[{ id: "all", label: "All" }, ...agents.map((a) => ({ id: a, label: a }))]} />}
               {view === "list" && <Dropdown label="Group by" value={group} onChange={(g) => { localStorage.setItem("mito.jobs.group", g); setGroup(g); }} options={[{ id: "state", label: "State" }, { id: "device", label: "Device" }, { id: "agent", label: "Agent" }, { id: "none", label: "None" }]} align="right" />}
-              <span className="ml-auto text-xs tabular-nums text-faint">{list.length === jobs.length ? `${jobs.length} jobs` : `${list.length} of ${jobs.length}`}</span>
+              <span className="ml-auto whitespace-nowrap text-xs tabular-nums text-faint">{list.length === jobs.length ? `${jobs.length} jobs` : `${list.length} of ${jobs.length}`}</span>
             </div>
             <div className="min-h-0 flex-1 overflow-auto">
               {jobs.length === 0 ? (

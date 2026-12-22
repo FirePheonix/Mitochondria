@@ -19,7 +19,7 @@ export function Dropdown<T extends string>({ icon, label, value, options, onChan
   return (
     <div ref={ref} className="relative">
       <button type="button" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((v) => !v)}
-        className="g-btn inline-flex h-8 items-center gap-1.5 rounded-md border border-line px-2.5 text-sm text-muted transition-colors hover:text-ink">
+        className="g-btn inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-md border border-line px-2.5 text-sm text-muted transition-colors hover:text-ink">
         {icon}<span>{label}</span>{cur && <span className="font-medium text-ink">{cur.label}</span>}<ChevronDown size={12} />
       </button>
       {open && (

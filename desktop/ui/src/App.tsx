@@ -2,7 +2,9 @@ import { useEffect } from "react";
 import { DialogProvider, useDialogs } from "./components/dialogs";
 import { LayoutProvider, Sidebar, useLayout } from "./components/layout";
 import { Toasts } from "./components/Toasts";
-import { DotField } from "./components/DotField";
+import { Cristae } from "./components/Cristae";
+import { Tour } from "./components/Tour";
+import { networkPressure } from "./lib/pressure";
 import { navigate, useRoute, type Page } from "./lib/router";
 import { StoreProvider, useStore } from "./lib/store";
 import { Onboarding } from "./pages/Onboarding";
@@ -39,7 +41,7 @@ const GO: Record<string, Page> = { h: "home", s: "sessions", t: "terminals", j: 
 
 function Shell() {
   const route = useRoute();
-  const { app } = useStore();
+  const { app, devices } = useStore();
   const d = useDialogs();
   const { sidebar } = useLayout();
 
@@ -66,10 +68,11 @@ function Shell() {
   }, [d, app?.can_control]);
 
   return (
-    <div className="flex h-full">
+    <div className="flex h-full g-shell">
       {sidebar && <Sidebar route={route} />}
-      <main className="relative isolate flex min-w-0 flex-1 flex-col g-canvas">
-        <DotField variant="hero" className="inset-x-0 top-0 h-[230px]" />
+      {sidebar && <Tour />}
+      <main className={`stage relative isolate flex min-w-0 flex-1 flex-col g-canvas ${sidebar ? "" : "alone"}`}>
+        <Cristae pressure={networkPressure(devices)} strength={page === "home" ? "full" : "faint"} />
         {page === "home" && <Home />}
         {page === "sessions" && <Sessions route={route} />}
         {page === "terminals" && <Terminals route={route} />}

@@ -216,6 +216,7 @@ mod tests {
             worker_version: String::new(),
             remote_share: true,
             can_standby,
+            toolchains: vec![],
         }
     }
 

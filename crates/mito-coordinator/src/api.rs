@@ -549,14 +549,7 @@ async fn pump_events(mut socket: WebSocket, mut rx: broadcast::Receiver<Event>, 
         tokio::select! {
             ev = rx.recv() => match ev {
                 Ok(ev) => {
-                    if let Some(want) = &job {
-                        let about = match &ev {
-                            Event::Job { job } => &job.id,
-                            Event::Log { job_id, .. } => job_id,
-                            Event::Device { .. } => continue,
-                        };
-                        if about != want { continue; }
-                    }
+                    if !ev.visible_to(job.as_deref()) { continue; }
                     let Ok(text) = serde_json::to_string(&ev) else { continue };
                     if socket.send(Message::Text(text.into())).await.is_err() { return; }
                 }

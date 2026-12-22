@@ -1,6 +1,6 @@
 import { Bot, Cpu, HardDrive, Laptop, LogOut, MemoryStick, Moon, Pause, Play, RotateCw, Sun, Monitor, Terminal, Smartphone } from "lucide-react";
-import { useEffect, useState, type ReactNode } from "react";
-import { account as accountApi, app as appApi, devices as devApi, type Account } from "../lib/api";
+import { useState, type ReactNode } from "react";
+import { app as appApi, devices as devApi } from "../lib/api";
 import { gb, stripScheme } from "../lib/format";
 import { navigate, type Route } from "../lib/router";
 import { useStore } from "../lib/store";
@@ -9,14 +9,15 @@ import type { AppState } from "../lib/types";
 import { useDialogs } from "../components/dialogs";
 import { ShareSlider, StorageCard } from "../components/device";
 import { PageHeader } from "../components/layout";
+import { ConnectAgents } from "../components/ConnectAgents";
 import { MemoryBar, memJobLines } from "../components/MemoryBar";
 import { Banner, Button, Card, Dot, Kv, Row, Segmented, Switch } from "../components/ui";
 
 const REPO = "https://github.com/FirePheonix/agent-distib-compute";
 const RELEASES = `${REPO}/releases/latest/download`;
 
-type Tab = "account" | "device" | "network" | "appearance";
-const TABS: { id: Tab; label: string }[] = [{ id: "account", label: "Account" }, { id: "device", label: "This device" }, { id: "network", label: "Network" }, { id: "appearance", label: "Appearance" }];
+type Tab = "device" | "network" | "appearance";
+const TABS: { id: Tab; label: string }[] = [{ id: "device", label: "This device" }, { id: "network", label: "Network" }, { id: "appearance", label: "Appearance" }];
 
 export function SettingsPage({ route }: { route: Route }) {
   const tab: Tab = TABS.some((t) => t.id === route.id) ? (route.id as Tab) : "device";
@@ -31,7 +32,6 @@ export function SettingsPage({ route }: { route: Route }) {
           ))}
         </nav>
         <div className="min-w-0 flex-1 overflow-auto"><div className="mx-auto max-w-[720px] space-y-4 p-6">
-          {tab === "account" && <AccountTab />}
           {tab === "device" && <DeviceTab />}
           {tab === "network" && <NetworkTab />}
           {tab === "appearance" && <AppearanceTab />}
@@ -67,6 +67,7 @@ function DeviceTab() {
   return (
     <>
       {app.error && <Banner tone="error">{app.error}</Banner>}
+      {app.can_control && <ConnectAgents compact />}
       <Card>
         <Row title={<span className="flex items-center gap-2"><Dot tone={tone} pulse={tone === "green" && !!w?.running_jobs} />{title}</span>} hint={text}>
           {w && <Button variant={app.sharing.paused ? "primary" : "secondary"} onClick={togglePause}>{app.sharing.paused ? <><Play size={13} />Resume sharing</> : <><Pause size={13} />Pause sharing</>}</Button>}
@@ -188,54 +189,6 @@ function NetworkTab() {
         </Row>
       </Card>
     </>
-  );
-}
-
-// ----- account ---------------------------------------------------------------------------
-
-function AccountTab() {
-  const [acct, setAcct] = useState<Account | undefined>(undefined);
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-  useEffect(() => { accountApi.get().then(setAcct).catch(() => setAcct(null)); }, []);
-
-  const signIn = async () => {
-    setBusy(true); setErr(null);
-    try { await accountApi.signIn(); setAcct(await accountApi.get()); }
-    catch (e) { setErr(String(e)); }
-    finally { setBusy(false); }
-  };
-  const signOut = async () => { await accountApi.signOut().catch(() => {}); setAcct(null); };
-
-  if (acct === undefined) return <Card title="Account"><p className="text-muted">Loading…</p></Card>;
-  if (!acct) {
-    return (
-      <Card title="Account" hint="One account for the desktop app, your phone and the web.">
-        <p className="text-muted">Sign in to add your own devices without codes and to see your networks from anywhere. Your browser opens to sign in with Google, then brings you back here.</p>
-        {err && <p className="mt-3 text-[12.5px] text-bad">{err}</p>}
-        <div className="mt-4">
-          <Button variant="primary" onClick={signIn} disabled={busy}>
-            <svg viewBox="0 0 48 48" width="15" height="15" aria-hidden><path fill="#FFC107" d="M43.6 20.5H42V20H24v8h11.3C33.7 32.7 29.2 36 24 36c-6.6 0-12-5.4-12-12s5.4-12 12-12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 12.9 4 4 12.9 4 24s8.9 20 20 20 20-8.9 20-20c0-1.3-.1-2.4-.4-3.5z"/><path fill="#FF3D00" d="M6.3 14.7l6.6 4.8C14.7 15.1 19 12 24 12c3.1 0 5.8 1.2 7.9 3.1l5.7-5.7C34 6.1 29.3 4 24 4 16.3 4 9.7 8.3 6.3 14.7z"/><path fill="#4CAF50" d="M24 44c5.2 0 9.9-2 13.4-5.2l-6.2-5.2C29.2 35.1 26.7 36 24 36c-5.2 0-9.6-3.3-11.3-7.9l-6.5 5C9.5 39.6 16.2 44 24 44z"/><path fill="#1976D2" d="M43.6 20.5H42V20H24v8h11.3c-.8 2.2-2.2 4.2-4.1 5.6l6.2 5.2C37 39.2 44 34 44 24c0-1.3-.1-2.4-.4-3.5z"/></svg>
-            {busy ? "Waiting for your browser…" : "Sign in with Google"}
-          </Button>
-        </div>
-      </Card>
-    );
-  }
-  const u = acct.user;
-  return (
-    <Card title="Account">
-      <div className="flex items-center gap-3">
-        {u.picture ? <img src={u.picture} alt="" width={36} height={36} referrerPolicy="no-referrer" className="size-9 rounded-full" />
-          : <span className="grid size-9 place-items-center rounded-full bg-chip font-semibold">{u.name[0]}</span>}
-        <div className="min-w-0">
-          <div className="truncate font-medium">{u.name}</div>
-          <div className="truncate text-muted">{u.email}</div>
-        </div>
-        <Button className="ml-auto" onClick={signOut}><LogOut size={13} />Sign out</Button>
-      </div>
-      <p className="mt-3 text-[12px] text-faint">Signed in on this computer until {new Date(acct.expires_at).toLocaleDateString()}. Mitochondria keeps the sign-in in your system keychain.</p>
-    </Card>
   );
 }
 

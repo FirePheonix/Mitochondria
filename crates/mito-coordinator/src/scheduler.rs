@@ -20,7 +20,7 @@
 //! CPU reservations are capped the same way, and a job that states the disk
 //! it needs only goes where that much is free and shared.
 
-use mito_proto::{DeviceId, DeviceInfo, JobSpec, Resources};
+use mito_proto::{DeviceId, DeviceInfo, JobSpec, Platform, Resources};
 
 /// Jobs placed this recently may not show in a device's telemetry yet.
 pub const RAMP_MS: i64 = 15_000;
@@ -87,6 +87,17 @@ pub fn capacity(c: &Candidate, now_ms: i64) -> Capacity {
     }
 }
 
+/// Agents and repository work (clone, install, build) belong on computers:
+/// a phone takes them only when the job asks for it by name, by platform, or
+/// through its Linux box.
+fn heavy_for_a_phone(spec: &JobSpec) -> bool {
+    let asked = spec.placement.device.is_some()
+        || spec.placement.platform == Some(Platform::Android)
+        || spec.backend == mito_proto::BackendKind::LinuxBox;
+    let heavy = spec.required_agent().is_some() || matches!(spec.workspace, mito_proto::WorkspaceSpec::Git { .. });
+    heavy && !asked
+}
+
 /// Can this device run the job at all (ignoring current load)?
 pub fn eligible(spec: &JobSpec, info: &DeviceInfo) -> Result<(), String> {
     if let Some(want) = &spec.placement.device
@@ -97,6 +108,14 @@ pub fn eligible(spec: &JobSpec, info: &DeviceInfo) -> Result<(), String> {
         && p != info.platform {
             return Err(format!("needs platform {}", p.as_str()));
         }
+    if info.platform == Platform::Android && heavy_for_a_phone(spec) {
+        return Err("coding agents and repository builds stay on computers; name the phone or use --platform android to send it there".into());
+    }
+    for need in &spec.placement.needs {
+        if !info.toolchains.iter().any(|t| t.name.eq_ignore_ascii_case(need)) {
+            return Err(format!("needs {}", need.to_ascii_lowercase()));
+        }
+    }
     for tag in &spec.placement.tags {
         if !info.tags.iter().any(|t| t.eq_ignore_ascii_case(tag)) {
             return Err(format!("needs tag {tag}"));
@@ -118,6 +137,23 @@ pub fn eligible(spec: &JobSpec, info: &DeviceInfo) -> Result<(), String> {
 /// Pick a device for `spec`, or explain why it has to wait.
 ///
 /// `avoid` skips one device (one that just rejected this job).
+/// The agent the job runs is signed in on the device, or the device can't
+/// tell (it reports nothing). A job sent to a signed-out device would only
+/// fail on the login prompt, so naming the device doesn't override this.
+pub fn signed_in(spec: &JobSpec, r: &Resources) -> Result<(), String> {
+    match spec.required_agent() {
+        Some(agent) if r.signed_out.iter().any(|k| k.eq_ignore_ascii_case(agent)) => {
+            Err(format!("{agent} isn't signed in on this device; sign it in from Devices"))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// `eligible`, then `signed_in`: whether this device can take the job at all.
+fn fits(spec: &JobSpec, c: &Candidate) -> Result<(), String> {
+    eligible(spec, c.info).and_then(|_| signed_in(spec, c.resources))
+}
+
 pub fn place(spec: &JobSpec, candidates: &[Candidate], now_ms: i64, avoid: Option<&str>) -> Result<DeviceId, String> {
     if !candidates.iter().any(|c| c.online) {
         return Err("no devices online".into());
@@ -134,7 +170,7 @@ pub fn place(spec: &JobSpec, candidates: &[Candidate], now_ms: i64, avoid: Optio
     let mut limited_by_share = false;
 
     for c in candidates.iter().filter(|c| c.online) {
-        if eligible(spec, c.info).is_err() {
+        if fits(spec, c).is_err() {
             continue;
         }
         matched += 1;
@@ -208,7 +244,7 @@ pub fn place(spec: &JobSpec, candidates: &[Candidate], now_ms: i64, avoid: Optio
         let why = candidates
             .iter()
             .filter(|c| c.online)
-            .filter_map(|c| eligible(spec, c.info).err().map(|e| format!("{}: {e}", c.info.name)))
+            .filter_map(|c| fits(spec, c).err().map(|e| format!("{}: {e}", c.info.name)))
             .collect::<Vec<_>>()
             .join("; ");
         return Err(format!("no online device fits the placement ({why})"));
@@ -247,6 +283,7 @@ mod tests {
             worker_version: "0".into(),
             remote_share: true,
             can_standby: false,
+            toolchains: vec![],
         }
     }
 
@@ -258,6 +295,113 @@ mod tests {
         let mut s = JobSpec::shell("x");
         s.resources.mem_mb = mem;
         s
+    }
+
+    fn claude_job() -> JobSpec {
+        mito_proto::AgentRequest {
+            agent: "claude".into(),
+            prompt: "fix it".into(),
+            args: vec![],
+            device: None,
+            repo: None,
+            mem_mb: None,
+            timeout_secs: None,
+            env: Default::default(),
+            unset_env: vec![],
+        }
+        .into_spec()
+    }
+
+    fn phone_with_claude() -> DeviceInfo {
+        let mut p = info("phone", Platform::Android);
+        p.agents.push(AgentInfo { kind: "claude".into(), path: String::new() });
+        p
+    }
+
+    fn with_claude(id: &str) -> DeviceInfo {
+        let mut d = info(id, Platform::Linux);
+        d.agents.push(AgentInfo { kind: "claude".into(), path: String::new() });
+        d
+    }
+
+    fn signed_out_res() -> Resources {
+        Resources { signed_out: vec!["claude".into()], ..res(8192, 8000) }
+    }
+
+    fn cand<'a>(i: &'a DeviceInfo, r: &'a Resources) -> Candidate<'a> {
+        Candidate { info: i, resources: r, online: true, draining: false, active: vec![] }
+    }
+
+    #[test]
+    fn skips_a_device_where_claude_is_signed_out() {
+        assert_eq!(signed_in(&claude_job(), &signed_out_res()).unwrap_err(), "claude isn't signed in on this device; sign it in from Devices");
+        let (a, b) = (with_claude("a"), with_claude("b"));
+        let (ra, rb) = (signed_out_res(), res(4096, 3000));
+        assert_eq!(place(&claude_job(), &[cand(&a, &ra), cand(&b, &rb)], 0, None).unwrap(), "b");
+        let err = place(&claude_job(), &[cand(&a, &ra)], 0, None).unwrap_err();
+        assert!(err.contains("a: claude isn't signed in"), "{err}");
+    }
+
+    #[test]
+    fn a_named_device_is_still_skipped() {
+        let mut job = claude_job();
+        job.placement.device = Some("a".into());
+        assert!(signed_in(&job, &signed_out_res()).is_err());
+    }
+
+    #[test]
+    fn shell_jobs_ignore_sign_in() {
+        assert!(signed_in(&spec(256), &signed_out_res()).is_ok());
+    }
+
+    #[test]
+    fn unknown_means_go() {
+        assert!(signed_in(&claude_job(), &res(8192, 8000)).is_ok());
+    }
+
+    #[test]
+    fn needs_a_toolchain() {
+        let mut job = spec(256);
+        job.placement.needs = vec!["Node".into()];
+        let bare = info("bare", Platform::Linux);
+        let err = eligible(&job, &bare).unwrap_err();
+        assert_eq!(err, "needs node");
+        let mut dev = info("dev", Platform::Linux);
+        dev.toolchains.push(mito_proto::Toolchain { name: "node".into(), version: "22.12.0".into() });
+        assert!(eligible(&job, &dev).is_ok());
+    }
+
+    #[test]
+    fn phone_skips_agent_jobs() {
+        let err = eligible(&claude_job(), &phone_with_claude()).unwrap_err();
+        assert!(err.contains("stay on computers"), "{err}");
+        let mut laptop = info("laptop", Platform::Linux);
+        laptop.agents.push(AgentInfo { kind: "claude".into(), path: String::new() });
+        assert!(eligible(&claude_job(), &laptop).is_ok());
+    }
+
+    #[test]
+    fn phone_skips_repo_jobs() {
+        let mut job = spec(256);
+        job.workspace = mito_proto::WorkspaceSpec::Git { url: "https://example.com/r.git".into(), rev: None };
+        let err = eligible(&job, &info("phone", Platform::Android)).unwrap_err();
+        assert!(err.contains("stay on computers"), "{err}");
+    }
+
+    #[test]
+    fn phone_runs_agents_when_named() {
+        let phone = phone_with_claude();
+        let mut by_name = claude_job();
+        by_name.placement.device = Some("phone".into());
+        assert!(eligible(&by_name, &phone).is_ok());
+        let mut by_platform = claude_job();
+        by_platform.placement.platform = Some(Platform::Android);
+        assert!(eligible(&by_platform, &phone).is_ok());
+    }
+
+    #[test]
+    fn phone_still_takes_plain_commands() {
+        assert!(eligible(&spec(256), &info("phone", Platform::Android)).is_ok());
     }
 
     #[test]

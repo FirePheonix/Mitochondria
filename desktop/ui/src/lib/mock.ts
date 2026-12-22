@@ -18,13 +18,13 @@ let app: AppState = {
   version: "0.1.3",
 };
 let autostart = true;
-let account: { user: { sub: string; email: string; name: string }; expires_at: number; server: string } | null = null;
 
-const dev = (id: string, name: string, platform: string, os: string, o: Partial<Device["resources"]> & { online?: boolean; agents?: string[]; running?: string[]; draining?: boolean } = {}): Device => ({
+const dev = (id: string, name: string, platform: string, os: string, o: Partial<Device["resources"]> & { online?: boolean; agents?: string[]; running?: string[]; draining?: boolean; tools?: Record<string, string> } = {}): Device => ({
   info: {
     device_id: id, name, platform, os_version: os, arch: "x86_64", hostname: name.toUpperCase(),
     agents: (o.agents ?? []).map((k) => ({ kind: k, path: `/usr/bin/${k}` })), remote_share: true, reserve_mb: 2048, worker_version: "0.1.3",
     can_standby: platform !== "android",
+    toolchains: Object.entries(o.tools ?? {}).map(([name, version]) => ({ name, version })),
   },
   resources: {
     cpu_cores: o.cpu_cores ?? 8, cpu_usage: o.cpu_usage ?? 18, mem_total_mb: o.mem_total_mb ?? 16384, mem_available_mb: o.mem_available_mb ?? 9000,
@@ -36,11 +36,15 @@ const dev = (id: string, name: string, platform: string, os: string, o: Partial<
 });
 
 const devices: Device[] = [
-  dev("dev-desktop", "desktop", "windows", "Windows 11", { cpu_cores: 12, mem_total_mb: 32768, mem_available_mb: 17400, cpu_usage: 34, share: { mem_mb: 12288 }, agents: ["claude", "codex", "opencode"], running: ["j-refactor", "j-bench"] }),
-  dev("dev-mbp", "macbook", "macos", "macOS 15.2", { cpu_cores: 10, mem_total_mb: 16384, mem_available_mb: 6100, cpu_usage: 52, battery: { percent: 64, charging: false }, agents: ["claude", "gemini"], running: ["j-docs"] }),
-  dev("dev-linux", "build-box", "linux", "Ubuntu 24.04", { cpu_cores: 16, mem_total_mb: 65536, mem_available_mb: 52000, cpu_usage: 6, agents: ["claude", "codex", "aider"], running: [] }),
+  dev("dev-desktop", "desktop", "windows", "Windows 11", { cpu_cores: 12, mem_total_mb: 32768, mem_available_mb: 17400, cpu_usage: 34, share: { mem_mb: 12288 }, agents: ["claude", "codex", "opencode"], running: ["j-refactor", "j-bench"], tools: { node: "22.12.0", python: "3.11.15", rust: "1.97.1", go: "1.27.4", git: "2.46.0", docker: "29.10.2" } }),
+  dev("dev-mbp", "macbook", "macos", "macOS 15.2", { cpu_cores: 10, mem_total_mb: 16384, mem_available_mb: 6100, cpu_usage: 52, battery: { percent: 64, charging: false }, agents: ["claude", "gemini"], running: ["j-docs"], tools: { node: "20.18.1", python: "3.12.4", git: "2.47.1" } }),
+  dev("dev-linux", "build-box", "linux", "Ubuntu 24.04", { cpu_cores: 16, mem_total_mb: 65536, mem_available_mb: 52000, cpu_usage: 6, agents: ["claude", "codex", "aider"], running: [], tools: { node: "22.12.0", python: "3.12.3", rust: "1.97.1", gcc: "13.3.0", cmake: "3.28.3", git: "2.43.0" } }),
   dev("dev-pixel", "pixel", "android", "Android 15", { cpu_cores: 8, mem_total_mb: 8192, mem_available_mb: 2100, online: false, agents: [] }),
 ];
+// build-box has Claude Code but hasn't signed it in: the app offers to.
+devices[2].resources.signed_out = ["claude"];
+/** Sign-in terminals the person has answered, by job id. */
+const signInCodes = new Map<string, string>();
 
 const agentSpec = (agent: string, prompt: string, extra: Record<string, unknown> = {}) => ({ name: `${agent} agent`, kind: { type: "agent" as const, agent, prompt, args: [] }, resources: { mem_mb: 1024, cpu: 1 }, limits: { timeout_secs: 1800 }, ...extra });
 const shellSpec = (script: string) => ({ kind: { type: "shell" as const, script }, resources: { mem_mb: 256, cpu: 1 }, limits: {} });
@@ -124,6 +128,21 @@ const claudeLog = (j: Job): LogChunk[] => {
 };
 
 const E = "\u001b[";
+/** What Claude Code's first run prints in a sign-in terminal (a stand-in link). */
+const signInLog = (j: Job): LogChunk[] => {
+  const url = "https://claude.ai/oauth/authorize?code=true&client_id=9d1c250a-e61b-44d9-88ed-5944d1962f5e&response_type=code&redirect_uri=https%3A%2F%2Fconsole.anthropic.com%2Foauth%2Fcode%2Fcallback&scope=user%3Ainference&state=mock";
+  const lines = [
+    `${E}38;5;209m✻${E}0m Welcome to ${E}1mClaude Code${E}0m`, "",
+    " Select login method:", "",
+    ` ${E}38;5;209m❯ 1. Claude account with subscription${E}0m`, "   2. Anthropic Console account", "",
+    `${E}2mBrowser didn't open? Use the url below to sign in:${E}0m`, "",
+    url.slice(0, 100), url.slice(100), "",
+    " Paste code here if prompted > ",
+  ];
+  const code = signInCodes.get(j.id);
+  if (code != null) lines.push("*".repeat(Math.min(code.length, 24)), "", `${E}32m✔${E}0m Login successful. You can close this terminal.`);
+  return lines.map((data, seq) => ({ seq, stream: "stdout", data: data + "\r\n", ts_ms: now }) as LogChunk);
+};
 const ptyLog = (j: Job): LogChunk[] => {
   const lines = j.spec.name === "Claude Code" ? [
     `${E}38;5;209m✻${E}0m ${E}1mClaude Code${E}0m  ${E}2mD:\\projects\\mito${E}0m`, "",
@@ -203,7 +222,7 @@ async function route(method: string, path: string, body: any): Promise<unknown> 
     if (!j) return missing("job");
     if (!sub) return j;
     if (sub === "logs") {
-      const all = j.spec.pty ? ptyLog(j) : j.spec.kind.type === "agent" && j.spec.kind.agent === "claude" ? claudeLog(j) : shellLog(j);
+      const all = j.spec.private ? signInLog(j) : j.spec.pty ? ptyLog(j) : j.spec.kind.type === "agent" && j.spec.kind.agent === "claude" ? claudeLog(j) : shellLog(j);
       const after = /after=(\d+)/.exec(query);
       return all.filter((c) => (after ? c.seq > Number(after[1]) : true));
     }
@@ -214,6 +233,17 @@ async function route(method: string, path: string, body: any): Promise<unknown> 
       jobs = [n, ...jobs];
       return n;
     }
+    if (sub === "input" && j.spec.private && typeof body?.data === "string") {
+      const typed = (signInCodes.get(j.id) ?? "") + body.data.replace(/[\r\n]/g, "");
+      signInCodes.set(j.id, typed);
+      if (/[\r\n]/.test(body.data) && typed) {
+        // The login lands on the device: it stops reporting Claude as signed out.
+        const d = devices.find((x) => x.info.device_id === j.device_id);
+        setTimeout(() => { if (d) d.resources.signed_out = []; j.state = "succeeded"; }, 1200);
+      }
+      return null;
+    }
+    if (sub === "resize" || sub === "input") return null;
     if (["pause", "resume", "cancel"].includes(sub)) {
       j.state = sub === "pause" ? "paused" : sub === "resume" ? "running" : "cancelled";
       return j;
@@ -258,9 +288,19 @@ export async function mockInvoke(cmd: string, args?: object): Promise<unknown> {
     case "autostart_get": return autostart;
     case "autostart_set": autostart = !!a.enabled; return autostart;
     case "open_url": return null;
-    case "account_get": return account;
-    case "account_sign_in": await wait(null, 1200); account = { user: { sub: "google:1", email: "dev@example.com", name: "Dev User" }, expires_at: Date.now() + 30 * 86400_000, server: "http://localhost:3000" }; return account.user;
-    case "account_sign_out": account = null; return null;
+    case "open_sign_in": return null;
+    case "agents_status": return wait({ mito: "C:\\Program Files\\Mitochondria\\resources\\mito.exe", agents: [
+      { agent: "claude", state: "ready", detail: "would run `claude mcp add --scope user mito -- mito mcp`" },
+      { agent: "codex", state: "ready", detail: "would update C:\\Users\\you\\.codex\\config.toml" },
+      { agent: "gemini", state: "missing", detail: "not installed, skipped" },
+      { agent: "opencode", state: "missing", detail: "not installed, skipped" },
+    ] }, 300);
+    case "agents_connect": return wait({ mito: "mito.exe", agents: [
+      { agent: "claude", state: "connected", detail: "added (user scope)" },
+      { agent: "codex", state: "connected", detail: "added to C:\\Users\\you\\.codex\\config.toml" },
+      { agent: "gemini", state: "missing", detail: "not installed, skipped" },
+      { agent: "opencode", state: "missing", detail: "not installed, skipped" },
+    ] }, 900);
     default: throw new Error(`unknown command ${cmd}`);
   }
 }

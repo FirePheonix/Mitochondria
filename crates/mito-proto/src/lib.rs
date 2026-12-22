@@ -142,6 +142,10 @@ pub struct Resources {
     /// Memory the worker process itself uses (not its jobs).
     #[serde(default)]
     pub mito_mem_mb: u64,
+    /// Agents installed here that aren't signed in (kinds only). Empty when
+    /// all are, or when the worker can't tell: unknown never blocks a job.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub signed_out: Vec<String>,
 }
 
 /// The owner's limits on what Mitochondria may use on a device. Unset means "anything
@@ -199,6 +203,17 @@ pub struct DeviceInfo {
     /// when the main machine goes away (the desktop app's daemon can).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub can_standby: bool,
+    /// Common toolchains found on the device (node, python, go...), with a
+    /// bare version number. Empty when the device keeps this to itself.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub toolchains: Vec<Toolchain>,
+}
+
+/// A toolchain a device has: a name from the worker's fixed list and its version.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Toolchain {
+    pub name: String,
+    pub version: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -297,6 +312,9 @@ pub struct Placement {
     pub platform: Option<Platform>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tags: Vec<String>,
+    /// Toolchains the device must have (`node`, `python`...), by name.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub needs: Vec<String>,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
@@ -347,6 +365,10 @@ pub struct JobSpec {
     /// cannot start). Separate from `max_retries`, which covers a lost device.
     #[serde(default, skip_serializing_if = "is_zero_u32")]
     pub restart_on_fail: u32,
+    /// Its output is never stored: kept in memory while it runs, for its own
+    /// watchers only, and dropped when it ends (e.g. a sign-in terminal).
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub private: bool,
 }
 
 fn is_zero_u32(v: &u32) -> bool {
@@ -355,6 +377,11 @@ fn is_zero_u32(v: &u32) -> bool {
 
 /// Most times a failing job is run again.
 pub const MAX_RESTART_ON_FAIL: u32 = 5;
+
+/// The toolchains a worker looks for and a job may ask for in `needs`.
+pub const TOOLCHAINS: &[&str] = &[
+    "node", "bun", "deno", "python", "rust", "go", "java", "dotnet", "ruby", "php", "gcc", "clang", "cmake", "docker", "git",
+];
 
 /// The size of a job's terminal, in character cells.
 #[derive(Serialize, Deserialize, Clone, Copy, Debug, PartialEq, Eq)]
@@ -391,6 +418,7 @@ impl JobSpec {
             continues: None,
             resume_session: None,
             restart_on_fail: 0,
+            private: false,
         }
     }
 
@@ -1013,7 +1041,28 @@ pub struct SetStandby {
 pub enum Event {
     Device { device: Box<DeviceView> },
     Job { job: Box<Job> },
-    Log { job_id: JobId, chunk: LogChunk },
+    Log {
+        job_id: JobId,
+        chunk: LogChunk,
+        /// From a private job: only that job's own watchers get it.
+        #[serde(default, skip_serializing_if = "is_false")]
+        private: bool,
+    },
+}
+
+impl Event {
+    /// Whether a watcher of `job` (or of everything, when `None`) gets it.
+    pub fn visible_to(&self, job: Option<&str>) -> bool {
+        let (about, private) = match self {
+            Event::Job { job } => (job.id.as_str(), false),
+            Event::Log { job_id, private, .. } => (job_id.as_str(), *private),
+            Event::Device { .. } => return job.is_none(),
+        };
+        match job {
+            Some(want) => about == want,
+            None => !private,
+        }
+    }
 }
 
 /// Body of `POST /api/agents`: the short way to spawn a coding agent.
@@ -1127,6 +1176,42 @@ impl Role {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn private_output_stays_off_the_network_stream() {
+        let chunk = super::LogChunk { seq: 0, stream: super::Stream::Stdout, data: "code".into(), ts_ms: 0 };
+        let private = super::Event::Log { job_id: "j".into(), chunk: chunk.clone(), private: true };
+        assert!(!private.visible_to(None));
+        assert!(private.visible_to(Some("j")));
+        assert!(!private.visible_to(Some("k")));
+        let open = super::Event::Log { job_id: "j".into(), chunk, private: false };
+        assert!(open.visible_to(None));
+        assert!(!open.visible_to(Some("k")));
+        assert!(!serde_json::to_string(&open).unwrap().contains("private"));
+    }
+
+    #[test]
+    fn older_messages_have_no_sign_in_or_private_fields() {
+        let r: super::Resources = serde_json::from_str(
+            r#"{"cpu_cores":4,"cpu_usage":1.0,"mem_total_mb":8,"mem_available_mb":4,"disk_total_mb":1,"disk_available_mb":1}"#,
+        )
+        .unwrap();
+        assert!(r.signed_out.is_empty());
+        let spec: super::JobSpec = serde_json::from_str(r#"{"kind":{"type":"shell","script":"id"}}"#).unwrap();
+        assert!(!spec.private);
+        assert!(!serde_json::to_string(&spec).unwrap().contains("private"));
+        assert!(!serde_json::to_string(&r).unwrap().contains("signed_out"));
+    }
+
+    #[test]
+    fn device_info_from_an_older_worker_has_no_toolchains() {
+        let old = r#"{"device_id":"d","name":"n","platform":"linux","os_version":"","arch":"x86_64","hostname":"h","backends":[],"agents":[],"max_concurrent_jobs":1,"reserve_mb":512,"worker_version":"0.1.0"}"#;
+        let info: super::DeviceInfo = serde_json::from_str(old).unwrap();
+        assert!(info.toolchains.is_empty());
+        let with = super::DeviceInfo { toolchains: vec![super::Toolchain { name: "node".into(), version: "22.12.0".into() }], ..info };
+        let back: super::DeviceInfo = serde_json::from_str(&serde_json::to_string(&with).unwrap()).unwrap();
+        assert_eq!(back.toolchains, with.toolchains);
+    }
+
     #[test]
     fn the_old_folder_moves_over_once() {
         let root = std::env::temp_dir().join(format!("mito-adopt-{}", std::process::id()));

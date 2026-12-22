@@ -1,3 +1,5 @@
+import { Pixel } from "../components/Pixel";
+import { AGENTS_KEY, ConnectAgents } from "../components/ConnectAgents";
 import { ArrowUp, Bot, Cpu, Layers, MemoryStick, Pause, Play, Smartphone, Terminal } from "lucide-react";
 import { useState } from "react";
 import { app as appApi, jobs as jobApi } from "../lib/api";
@@ -19,6 +21,8 @@ export function Home() {
   const [agent, setAgent] = useState("claude");
   const [device, setDevice] = useState("");
   const [text, setText] = useState("");
+  // Until the agents here are connected (or the card is hidden), Home offers it first.
+  const [showAgents, setShowAgents] = useState(() => localStorage.getItem(AGENTS_KEY) !== "done");
   if (!app) return null;
 
   const online = devices.filter((d) => d.online);
@@ -51,10 +55,10 @@ export function Home() {
   }
 
   const stats = [
-    { icon: <Dot tone="green" />, label: "Devices online", value: `${online.length} of ${devices.length}`, to: "devices" as const },
-    { icon: <MemoryStick size={14} />, label: "Free memory", value: gb(free), to: "devices" as const },
-    { icon: <Dot tone="blue" pulse={running > 0} />, label: "Running now", value: String(running), to: "jobs" as const },
-    { icon: <Cpu size={14} />, label: "CPU cores", value: String(cluster?.cpu_cores ?? online.reduce((s, d) => s + d.resources.cpu_cores, 0)), to: "devices" as const },
+    { icon: <Dot tone="green" />, px: "cell" as const, tint: "#7fe0bf", label: "Devices online", value: `${online.length} of ${devices.length}`, to: "devices" as const },
+    { icon: <MemoryStick size={14} />, px: "atp" as const, tint: "#ffcf3a", label: "Free memory · ATP", value: gb(free), to: "devices" as const },
+    { icon: <Dot tone="blue" pulse={running > 0} />, px: "ribosome" as const, tint: "#ff6fa8", label: "Running now", value: String(running), to: "jobs" as const },
+    { icon: <Cpu size={14} />, px: "nucleus" as const, tint: "#9b7bff", label: "CPU cores", value: String(cluster?.cpu_cores ?? online.reduce((s, d) => s + d.resources.cpu_cores, 0)), to: "devices" as const },
   ];
 
   return (
@@ -64,16 +68,20 @@ export function Home() {
       </PageHeader>
       <div className="min-h-0 flex-1 overflow-auto">
         <div className="mx-auto max-w-[860px] space-y-7 px-6 py-8">
-          <div>
+          <div className="relative">
+            <Pixel name="mito" height={26} className="mb-3" label="Mitochondria" />
             <h1 className="g-title text-2xl font-semibold">{greeting()}</h1>
             <p className="mt-1 text-muted">Run a command or hand a task to an agent. Mitochondria puts it on whichever device has the most room.</p>
           </div>
 
+          {showAgents && <ConnectAgents onDone={() => { localStorage.setItem(AGENTS_KEY, "done"); setShowAgents(false); }} />}
+
           <div className="grid grid-cols-4 gap-3">
             {stats.map((s) => (
-              <a key={s.label} href={hrefOf(s.to)} className="g-tile rounded-lg border border-line p-3 no-underline">
+              <a key={s.label} href={hrefOf(s.to)} className="dot-tile g-tile relative overflow-hidden rounded-lg border border-line p-3 no-underline" style={{ "--tint": s.tint } as React.CSSProperties}>
                 <div className="flex items-center gap-1.5 text-xs text-faint">{s.icon}{s.label}</div>
                 <div className="mt-1 text-xl font-semibold tabular-nums">{s.value}</div>
+                <Pixel name={s.px} height={18} still className="absolute right-2.5 top-2.5 opacity-80" />
               </a>
             ))}
           </div>

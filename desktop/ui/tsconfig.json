@@ -31,5 +31,8 @@
   "include": [
     "src",
     "vite.config.ts"
+  ],
+  "exclude": [
+    "src/**/*.check.ts"
   ]
 }

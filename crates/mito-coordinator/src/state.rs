@@ -90,6 +90,8 @@ struct JobEntry {
     /// Stdout after the last newline, so an event split across chunks is parsed whole.
     line_buf: String,
     activity_saved_ms: i64,
+    /// A private job's output, held only while it runs.
+    private_log: Vec<LogChunk>,
 }
 
 /// Longest partial stdout line kept while waiting for its newline.
@@ -108,6 +110,7 @@ impl JobEntry {
             log_truncated: false,
             line_buf: String::new(),
             activity_saved_ms: 0,
+            private_log: Vec::new(),
         }
     }
 
@@ -541,6 +544,18 @@ impl Coordinator {
     }
 
     pub fn logs(&self, id: &str, after_seq: Option<u64>, limit: usize) -> Result<Vec<LogChunk>> {
+        {
+            let inner = self.lock();
+            if let Some(e) = inner.jobs.get(id)
+                && e.job.spec.private
+            {
+                // Held in memory while it runs; nothing once it has ended.
+                if e.job.state.is_terminal() {
+                    return Ok(Vec::new());
+                }
+                return Ok(e.private_log.iter().filter(|c| after_seq.is_none_or(|a| c.seq > a)).take(limit).cloned().collect());
+            }
+        }
         self.db().logs(id, after_seq, limit)
     }
 
@@ -920,7 +935,8 @@ impl Coordinator {
             }
             WorkerMsg::JobOutput { job_id, mut chunk } => {
                 let Some(e) = owned(&mut inner.jobs, &job_id, device_id) else { return };
-                if chunk.stream == Stream::Stdout && e.track_activity(&chunk.data, now) {
+                let private = e.job.spec.private;
+                if !private && chunk.stream == Stream::Stdout && e.track_activity(&chunk.data, now) {
                     let job = e.job.clone();
                     self.persist_job(&job);
                 }
@@ -936,20 +952,24 @@ impl Coordinator {
                         };
                         e.next_seq += 1;
                         e.log_bytes += marker.data.len();
-                        if let Err(err) = self.db().append_log(&job_id, &marker) {
+                        if private {
+                            e.private_log.push(marker.clone());
+                        } else if let Err(err) = self.db().append_log(&job_id, &marker) {
                             warn!(%err, "storing log failed");
                         }
-                        self.emit(Event::Log { job_id, chunk: marker });
+                        self.emit(Event::Log { job_id, chunk: marker, private });
                     }
                     return;
                 }
                 e.log_bytes += chunk.data.len();
                 chunk.seq = e.next_seq;
                 e.next_seq += 1;
-                if let Err(err) = self.db().append_log(&job_id, &chunk) {
+                if private {
+                    e.private_log.push(chunk.clone());
+                } else if let Err(err) = self.db().append_log(&job_id, &chunk) {
                     warn!(%err, "storing log failed");
                 }
-                self.emit(Event::Log { job_id, chunk });
+                self.emit(Event::Log { job_id, chunk, private });
             }
             WorkerMsg::CleanReport { request_id, items, report } => {
                 let tx = self.cleans.lock().unwrap_or_else(|e| e.into_inner()).remove(&request_id);
@@ -972,6 +992,8 @@ impl Coordinator {
             WorkerMsg::JobExited { job_id, outcome } => {
                 let Some(e) = owned(&mut inner.jobs, &job_id, device_id) else { return };
                 let mut state = outcome.final_state();
+                // A private job's output goes when it does.
+                e.private_log = Vec::new();
                 if e.cancel_requested && !matches!(state, JobState::Succeeded) {
                     state = JobState::Cancelled;
                 }
@@ -988,7 +1010,7 @@ impl Coordinator {
                     ExitReason::TimedOut => Some("timed out".into()),
                     ExitReason::MemoryExceeded => Some(match e.job.spec.limits.max_mem_mb {
                         Some(max) => format!("exceeded its memory limit of {max} MB"),
-                        None => "stopped: its device's jobs used more memory than the device shares".into(),
+                        None => "stopped: its device ran short of memory".into(),
                     }),
                     ExitReason::Exited if outcome.exit_code != Some(0) => {
                         Some(format!("exited with code {}", outcome.exit_code.map_or("?".into(), |c| c.to_string())))
@@ -1222,6 +1244,9 @@ fn validate(spec: &JobSpec) -> Result<()> {
     if spec.restart_on_fail > mito_proto::MAX_RESTART_ON_FAIL {
         bail!("restart_on_fail is at most {}", mito_proto::MAX_RESTART_ON_FAIL);
     }
+    if let Some(n) = spec.placement.needs.iter().find(|n| !mito_proto::TOOLCHAINS.iter().any(|t| t.eq_ignore_ascii_case(n))) {
+        bail!("needs: no device reports {n:?}; known toolchains are {}", mito_proto::TOOLCHAINS.join(", "));
+    }
     if spec.pty.is_some_and(|p| !(1..=1000).contains(&p.cols) || !(1..=1000).contains(&p.rows)) {
         bail!("pty cols and rows must be between 1 and 1000");
     }
@@ -1412,6 +1437,7 @@ mod tests {
                 worker_version: String::new(),
                 remote_share: true,
                 can_standby: false,
+                toolchains: vec![],
             },
             resources: Resources::default(),
             running_jobs: vec![],
@@ -1652,6 +1678,85 @@ mod tests {
     fn exited(c: &Coordinator, dev: &str, conn: u64, job_id: &str, code: i32) {
         let outcome = mito_proto::JobOutcome { reason: mito_proto::ExitReason::Exited, exit_code: Some(code), peak_mem_mb: None, duration_ms: 1 };
         c.worker_message(dev, conn, WorkerMsg::JobExited { job_id: job_id.to_string(), outcome });
+    }
+
+    #[test]
+    fn a_job_stopped_for_memory_without_a_limit_blames_the_device() {
+        let c = coord();
+        let (dev, conn) = one_device(&c);
+        let job = c.submit(JobSpec::shell("true")).unwrap();
+        {
+            let mut inner = c.lock();
+            let e = inner.jobs.get_mut(&job.id).unwrap();
+            e.job.state = JobState::Running;
+            e.job.device_id = Some(dev.clone());
+        }
+        let outcome = mito_proto::JobOutcome { reason: ExitReason::MemoryExceeded, exit_code: Some(137), peak_mem_mb: Some(620), duration_ms: 1 };
+        c.worker_message(&dev, conn, WorkerMsg::JobExited { job_id: job.id.clone(), outcome });
+        // Over the share or out of memory altogether: the worker's log says which.
+        assert_eq!(c.job(&job.id).unwrap().error.as_deref(), Some("stopped: its device ran short of memory"));
+    }
+
+    #[test]
+    fn a_need_outside_the_known_toolchains_is_refused_up_front() {
+        let c = coord();
+        let mut typo = JobSpec::shell("true");
+        typo.placement.needs = vec!["nodejs".into()];
+        let err = format!("{:#}", c.submit(typo).unwrap_err());
+        assert!(err.contains("nodejs") && err.contains("node, bun"), "{err}");
+        let mut ok = JobSpec::shell("true");
+        ok.placement.needs = vec!["Python".into()];
+        assert!(c.submit(ok).is_ok());
+        assert!(mito_proto::TOOLCHAINS.contains(&"git"));
+    }
+
+    fn running_private(c: &Coordinator, dev: &str) -> Job {
+        let mut spec = JobSpec::shell("claude");
+        spec.private = true;
+        let job = c.submit(spec).unwrap();
+        let mut inner = c.lock();
+        let e = inner.jobs.get_mut(&job.id).unwrap();
+        e.job.state = JobState::Running;
+        e.job.device_id = Some(dev.to_string());
+        e.job.clone()
+    }
+
+    fn say(c: &Coordinator, dev: &str, conn: u64, job: &str, text: &str) {
+        let chunk = LogChunk { seq: 0, stream: Stream::Stdout, data: text.into(), ts_ms: 0 };
+        c.worker_message(dev, conn, WorkerMsg::JobOutput { job_id: job.into(), chunk });
+    }
+
+    #[test]
+    fn private_output_is_readable_while_running_and_never_stored() {
+        let c = coord();
+        let (dev, conn) = one_device(&c);
+        let job = running_private(&c, &dev);
+        let mut events = c.subscribe();
+        say(&c, &dev, conn, &job.id, "Paste code here: ");
+        say(&c, &dev, conn, &job.id, "abc123");
+        let seen: Vec<String> = c.logs(&job.id, None, 100).unwrap().into_iter().map(|l| l.data).collect();
+        assert_eq!(seen, ["Paste code here: ", "abc123"]);
+        assert_eq!(c.logs(&job.id, Some(0), 100).unwrap().len(), 1, "after a seq, like the terminal's polling");
+        assert!(c.db().logs(&job.id, None, 100).unwrap().is_empty(), "nothing on disk");
+        let mut logs = 0;
+        while let Ok(ev) = events.try_recv() {
+            if let Event::Log { private, .. } = ev {
+                assert!(private);
+                logs += 1;
+            }
+        }
+        assert_eq!(logs, 2);
+    }
+
+    #[test]
+    fn private_output_is_dropped_when_the_job_ends() {
+        let c = coord();
+        let (dev, conn) = one_device(&c);
+        let job = running_private(&c, &dev);
+        say(&c, &dev, conn, &job.id, "https://claude.ai/oauth/authorize?code=x");
+        exited(&c, &dev, conn, &job.id, 0);
+        assert!(c.logs(&job.id, None, 100).unwrap().is_empty());
+        assert!(c.lock().jobs.get(&job.id).is_none_or(|e| e.private_log.is_empty()));
     }
 
     #[test]

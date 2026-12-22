@@ -6,9 +6,10 @@ const KEY = "mito.theme";
 const read = (): ThemePref => {
   try {
     const v = localStorage.getItem(KEY);
-    return v === "light" || v === "dark" ? v : "system";
+    // Dark unless the person picked otherwise.
+    return v === "light" || v === "system" ? v : "dark";
   } catch {
-    return "system";
+    return "dark";
   }
 };
 

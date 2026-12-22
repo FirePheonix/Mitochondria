@@ -2,6 +2,7 @@
 name = "mito-proto"
 version = "0.1.4"
 edition = "2024"
+license.workspace = true
 
 [dependencies]
 chrono = { version = "0.4.46", features = ["serde"] }

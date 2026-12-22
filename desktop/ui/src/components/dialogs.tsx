@@ -8,6 +8,8 @@ import { AgentIcon } from "./AgentIcon";
 import { Button, Field, Input, Modal, Select, Textarea } from "./ui";
 import { CommandPalette } from "./CommandPalette";
 import { Shortcuts } from "./Shortcuts";
+import { SignIn } from "./SignIn";
+import { HowItWorks } from "./HowItWorks";
 
 interface NewSessionOpts { agent?: string; prompt?: string; device?: string }
 interface ConfirmOpts { title: string; text: string; ok: string; onOk: () => Promise<unknown> | unknown }
@@ -18,6 +20,10 @@ interface Dialogs {
   palette: (initial?: string) => void;
   shortcuts: () => void;
   confirm: (o: ConfirmOpts) => void;
+  /** Sign an agent in on a device, in a private terminal there. */
+  signIn: (device: string, agent?: string) => void;
+  /** The anatomy and the stories, on one sheet. */
+  howItWorks: () => void;
   open: boolean;
 }
 
@@ -34,6 +40,8 @@ type State =
   | { kind: "palette"; q: string }
   | { kind: "shortcuts" }
   | { kind: "confirm"; o: ConfirmOpts }
+  | { kind: "signin"; device: string; agent: string }
+  | { kind: "how" }
   | null;
 
 export function DialogProvider({ children }: { children: ReactNode }) {
@@ -45,6 +53,8 @@ export function DialogProvider({ children }: { children: ReactNode }) {
     palette: (initial = "") => setS((p) => (p?.kind === "palette" && p.q === initial ? null : { kind: "palette", q: initial })),
     shortcuts: () => setS({ kind: "shortcuts" }),
     confirm: (o) => setS({ kind: "confirm", o }),
+    signIn: (device, agent = "claude") => setS({ kind: "signin", device, agent }),
+    howItWorks: () => setS({ kind: "how" }),
     open: s != null,
   }), [s]);
   return (
@@ -55,6 +65,8 @@ export function DialogProvider({ children }: { children: ReactNode }) {
       {s?.kind === "palette" && <CommandPalette key={s.q} initial={s.q} onClose={close} />}
       {s?.kind === "shortcuts" && <Shortcuts onClose={close} />}
       {s?.kind === "confirm" && <Confirm o={s.o} onClose={close} />}
+      {s?.kind === "signin" && <SignIn deviceId={s.device} agent={s.agent} onClose={close} />}
+      {s?.kind === "how" && <HowItWorks onClose={close} />}
     </Ctx.Provider>
   );
 }

@@ -212,6 +212,7 @@ mod tests {
                 continues: None,
                 resume_session: None,
                 restart_on_fail: 0,
+                private: false,
             },
             state,
             device_id: Some("d1".into()),

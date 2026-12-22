@@ -1,102 +1,117 @@
 @import "tailwindcss";
 @import "@fontsource-variable/bricolage-grotesque/standard.css";
+@import "@fontsource-variable/geist-mono";
 @import "../../../shared/loom.css";
 @import "../../../shared/vendor/xterm/xterm.css";
 
 @custom-variant dark (&:where(.dark, .dark *));
 
-/* Graphite and warm white. The main action, the current place and live work
-   are marked in pure ink (white on dark, black on light). Logos and state keep their own
-   colours. Surfaces step by lightness and are lit from the top. */
+/* Warm graphite and warm paper. The window is a "shell" tone; the page sits
+   on a stage card above it, lit from the top. The main action and the
+   current place are marked in ink (white on dark, black on light); ember
+   marks only work that is running right now. Logos and state keep their own
+   colours. */
 :root {
-  --canvas: #fafaf8;
-  --sidebar: #f3f3ef;
+  --shell: #efefeb;
+  --canvas: #fbfbf9;
+  --sidebar: #efefeb;
   --surface: #ffffff;
-  --raised: #f6f6f3;
-  --hover: rgb(20 20 10 / 0.045);
-  --active: rgb(20 20 10 / 0.075);
-  --chip: rgb(20 20 10 / 0.055);
-  --line: rgb(20 20 10 / 0.085);
-  --line-strong: rgb(20 20 10 / 0.15);
-  --ink: #121211;
-  --muted: #5d5c56;
-  --faint: #8d8b84;
+  --raised: #f5f5f2;
+  --hover: rgb(25 25 20 / 0.045);
+  --active: rgb(25 25 20 / 0.07);
+  --chip: rgb(25 25 20 / 0.055);
+  --line: rgb(25 25 20 / 0.085);
+  --line-strong: rgb(25 25 20 / 0.15);
+  --ink: #191918;
+  --muted: #62625e;
+  --faint: #96968f;
   --on-ink: #ffffff;
-  --accent: #141413;
-  --accent-ink: #ffffff;
-  --accent-text: #141413;
-  --accent-soft: rgb(20 20 10 / 0.08);
-  --dots: 20 20 10;
-  --green: #2f9e6a;
-  --blue: #3b78d8;
-  --amber: #c08a1c;
-  --red: #d2473c;
-  --violet: #7d62c9;
+  --accent: #191918;
+  --accent-ink: #fbfbf9;
+  --accent-text: #191918;
+  --accent-soft: rgb(25 25 20 / 0.075);
+  --ember: #e0582b;
+  --ember-soft: rgb(224 88 43 / 0.12);
+  --dots: 25 25 20;
+  --green: #1f8a47;
+  --blue: #2f6fe0;
+  --amber: #b17812;
+  --red: #c9413a;
+  --violet: #7a4fd6;
   --orange: #d0702a;
-  --term-bg: #0d0d0e;
-  --shadow: 0 10px 34px rgb(20 20 10 / 0.12), 0 0 0 1px rgb(20 20 10 / 0.07);
+  --term-bg: #121211;
+  --shadow: 0 10px 34px rgb(25 25 20 / 0.12), 0 0 0 1px rgb(25 25 20 / 0.07);
+  --stage-shadow: inset 0 1px 0 rgb(255 255 255 / 0.9), 0 1px 2px rgb(25 25 20 / 0.05), 0 12px 32px -22px rgb(25 25 20 / 0.22);
   color-scheme: light;
 }
 .dark {
-  --canvas: #09090a;
-  --sidebar: #0c0c0d;
-  --surface: #131314;
-  --raised: #161617;
+  --shell: #131312;
+  --canvas: #1a1a19;
+  --sidebar: #131312;
+  --surface: #20201f;
+  --raised: #242423;
   --hover: rgb(255 255 245 / 0.045);
   --active: rgb(255 255 245 / 0.08);
   --chip: rgb(255 255 245 / 0.06);
   --line: rgb(255 255 245 / 0.075);
   --line-strong: rgb(255 255 245 / 0.14);
-  --ink: #eeede8;
-  --muted: #a3a29b;
-  --faint: #6d6c67;
-  --on-ink: #0a0a0a;
+  --ink: #e9e9e5;
+  --muted: #9d9d98;
+  --faint: #6a6a66;
+  --on-ink: #121211;
   --accent: #f4f4f0;
-  --accent-ink: #0b0b0b;
+  --accent-ink: #121211;
   --accent-text: #f4f4f0;
-  --accent-soft: rgb(255 255 245 / 0.1);
+  --accent-soft: rgb(255 255 245 / 0.09);
+  --ember: #ff7a45;
+  --ember-soft: rgb(255 122 69 / 0.14);
   --dots: 255 255 245;
-  --green: #4cc38a;
-  --blue: #6ea2f0;
-  --amber: #e0ae42;
-  --red: #ef6a5e;
-  --violet: #a58cf0;
+  --green: #5fc07e;
+  --blue: #72a9ff;
+  --amber: #e7b24c;
+  --red: #ef6b62;
+  --violet: #ab8cf7;
   --orange: #ee8e47;
-  --term-bg: #060606;
+  --term-bg: #0f0f0e;
   --shadow: 0 14px 44px rgb(0 0 0 / 0.6), 0 0 0 1px rgb(255 255 245 / 0.09);
+  --stage-shadow: inset 0 1px 0 rgb(255 255 255 / 0.035), 0 12px 32px -20px rgb(0 0 0 / 0.6);
   color-scheme: dark;
 }
 
 /* Gradients: one light source, overhead. Text always sits on flat colour. */
 :root {
-  --g-canvas: radial-gradient(1200px 520px at 50% -200px, rgb(255 255 255 / 1), transparent 70%), linear-gradient(180deg, #fbfbf9 0%, #f2f2ee 100%);
-  --g-sidebar: linear-gradient(180deg, #f6f6f2 0%, #ecece7 100%);
-  --g-surface: linear-gradient(180deg, #ffffff 0%, #f8f8f5 100%);
-  --g-tile: radial-gradient(120% 100% at 0% 0%, rgb(255 255 255 / 1), transparent 60%), linear-gradient(165deg, #ffffff 0%, #efefea 100%);
-  --g-head: linear-gradient(180deg, rgb(250 250 248 / 0.92), rgb(244 244 240 / 0.92));
-  --g-column: linear-gradient(180deg, #f1f1ed 0%, rgb(241 241 237 / 0.35) 100%);
-  --g-primary: linear-gradient(180deg, #3a3a38 0%, #121211 100%);
-  --g-active: linear-gradient(90deg, rgb(20 20 10 / 0.075) 0%, rgb(20 20 10 / 0.025) 100%);
-  --g-fill: linear-gradient(90deg, #9a9890 0%, #121211 100%);
-  --edge: inset 0 1px 0 rgb(255 255 255 / 1), 0 1px 2px rgb(20 20 10 / 0.05);
-  --edge-primary: inset 0 1px 0 rgb(255 255 255 / 0.14), 0 1px 2px rgb(0 0 0 / 0.22), 0 0 0 1px rgb(0 0 0 / 0.9);
+  --g-canvas: radial-gradient(1100px 420px at 50% -180px, rgb(255 255 255 / 0.9), transparent 70%), linear-gradient(180deg, #fcfcfa 0%, #f7f7f4 100%);
+  --g-sidebar: none;
+  --g-surface: linear-gradient(180deg, #ffffff 0%, #f9f9f6 100%);
+  --g-tile: radial-gradient(120% 100% at 0% 0%, rgb(255 255 255 / 1), transparent 60%), linear-gradient(165deg, #ffffff 0%, #f1f1ed 100%);
+  --g-head: linear-gradient(180deg, rgb(251 251 249 / 0.9), rgb(249 249 246 / 0.9));
+  --g-column: linear-gradient(180deg, #f3f3ef 0%, rgb(243 243 239 / 0.35) 100%);
+  --g-primary: linear-gradient(180deg, #3c3c3a 0%, #121212 100%);
+  --g-active: linear-gradient(90deg, rgb(25 25 20 / 0.075) 0%, rgb(25 25 20 / 0.025) 100%);
+  --g-fill: linear-gradient(90deg, #9a9890 0%, #191918 100%);
+  --edge: inset 0 1px 0 rgb(255 255 255 / 1), 0 1px 2px rgb(25 25 20 / 0.05);
+  --edge-primary: inset 0 1px 0 rgb(255 255 255 / 0.16), 0 1px 2px rgb(0 0 0 / 0.22), 0 0 0 1px rgb(0 0 0 / 0.85);
 }
 .dark {
-  --g-canvas: radial-gradient(1200px 540px at 50% -220px, rgb(255 255 240 / 0.075), transparent 70%), linear-gradient(180deg, #0e0e0f 0%, #070707 100%);
-  --g-sidebar: linear-gradient(180deg, #121213 0%, #09090a 100%);
-  --g-surface: linear-gradient(180deg, #19191a 0%, #111112 100%);
-  --g-tile: radial-gradient(120% 100% at 0% 0%, rgb(255 255 240 / 0.065), transparent 60%), linear-gradient(165deg, #1b1b1c 0%, #0d0d0e 100%);
-  --g-head: linear-gradient(180deg, rgb(14 14 15 / 0.88), rgb(11 11 12 / 0.88));
-  --g-column: linear-gradient(180deg, #141415 0%, rgb(20 20 21 / 0.3) 100%);
-  --g-primary: linear-gradient(180deg, #ffffff 0%, #d9d9d4 100%);
-  --g-active: linear-gradient(90deg, rgb(255 255 245 / 0.09) 0%, rgb(255 255 245 / 0.025) 100%);
-  --g-fill: linear-gradient(90deg, #4f4e4a 0%, #eeede8 100%);
-  --edge: inset 0 1px 0 rgb(255 255 240 / 0.05), 0 1px 2px rgb(0 0 0 / 0.45);
-  --edge-primary: inset 0 1px 0 rgb(255 255 255 / 1), inset 0 -1px 0 rgb(0 0 0 / 0.12), 0 1px 3px rgb(0 0 0 / 0.55);
+  --g-canvas: radial-gradient(1100px 420px at 50% -200px, rgb(255 255 240 / 0.06), transparent 70%), linear-gradient(180deg, #1c1c1b 0%, #181817 100%);
+  --g-sidebar: none;
+  --g-surface: linear-gradient(180deg, #242423 0%, #1d1d1c 100%);
+  --g-tile: radial-gradient(120% 100% at 0% 0%, rgb(255 255 240 / 0.05), transparent 60%), linear-gradient(165deg, #232322 0%, #1b1b1a 100%);
+  --g-head: linear-gradient(180deg, rgb(28 28 27 / 0.86), rgb(26 26 25 / 0.86));
+  --g-column: linear-gradient(180deg, #1f1f1e 0%, rgb(31 31 30 / 0.3) 100%);
+  --g-primary: linear-gradient(180deg, #f6f6f3 0%, #c9c9c5 100%);
+  --g-active: linear-gradient(90deg, rgb(255 255 245 / 0.085) 0%, rgb(255 255 245 / 0.02) 100%);
+  --g-fill: linear-gradient(90deg, #5a5955 0%, #e9e9e5 100%);
+  --edge: inset 0 1px 0 rgb(255 255 240 / 0.045), 0 1px 2px rgb(0 0 0 / 0.4);
+  --edge-primary: inset 0 1px 0 rgb(255 255 255 / 0.45), 0 1px 2px rgb(0 0 0 / 0.35);
 }
 
 @layer components {
   .g-canvas { background: var(--g-canvas); background-color: var(--canvas); }
+  .g-shell { background: var(--shell); }
+  /* The page's card: 8 px off the window edges, a hairline and a lit top edge. */
+  .stage { margin: 8px 8px 8px 0; border-radius: 12px; border: 1px solid var(--line); box-shadow: var(--stage-shadow); overflow: hidden; }
+  .stage.alone { margin-left: 8px; }
   .g-sidebar { background: var(--g-sidebar); }
   .g-surface { background: var(--g-surface); box-shadow: var(--edge); }
   .g-overlay { background: var(--g-surface); }
@@ -146,7 +161,12 @@
   .mark[aria-current="page"]::before, .mark[data-selected="true"]::before { opacity: 1; transform: none; }
   .mark:hover::before { opacity: .35; transform: scaleY(.7); }
   .pill { display: inline-flex; height: 18px; min-width: 18px; align-items: center; justify-content: center; border-radius: 9px; padding: 0 6px; font-size: 11px; font-variant-numeric: tabular-nums; background: var(--chip); color: var(--muted); }
-  .pill.live { background: var(--accent-soft); color: var(--accent-text); }
+  /* The small meter in lists and the sidebar: one row of 3 px cells. */
+  .pixel-meter { display: flex; height: 4px; width: 100%; background: var(--active);
+    -webkit-mask: linear-gradient(90deg, #000 3px, transparent 0) 0 0 / 4px 4px; mask: linear-gradient(90deg, #000 3px, transparent 0) 0 0 / 4px 4px; }
+  .pixel-meter > i { display: block; height: 100%; background: var(--ink); }
+  .pixel-meter.warn > i { background: var(--orange); }
+  .pill.live { background: var(--ember-soft); color: var(--ember); }
 }
 
 /* Names Loom's stylesheet expects from its host page. */
@@ -181,8 +201,10 @@
   --color-bad: var(--red);
   --color-violet: var(--violet);
   --color-orange: var(--orange);
+  --color-ember: var(--ember);
+  --color-shell: var(--shell);
   --font-sans: "Bricolage Grotesque Variable", "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI Variable", "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
-  --font-mono: ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
+  --font-mono: "Geist Mono Variable", ui-monospace, "Cascadia Mono", "SF Mono", Menlo, Consolas, monospace;
   --text-xs: 11.5px;
   --text-xs--line-height: 16px;
   --text-sm: 12.5px;
@@ -238,18 +260,24 @@ input, textarea, select { font: inherit; letter-spacing: inherit; color: inherit
 @keyframes slide-in { from { transform: translateX(14px); opacity: 0; } to { transform: none; opacity: 1; } }
 .slide-in { animation: slide-in .2s cubic-bezier(.2,.8,.2,1); }
 @keyframes field-in { from { opacity: 0; } to { opacity: 1; } }
-.dot-field { z-index: -1; animation: field-in .7s ease-out; }
-@media (prefers-reduced-motion: reduce) { .pulse, .fade-in, .slide-in, .drop-in, .dot-field { animation: none; } }
+/* The stage backdrop: full on Home, a whisper behind busy pages. */
+.cristae { position: absolute; inset: 0; z-index: -1; width: 100%; height: 100%; image-rendering: pixelated; pointer-events: none; animation: field-in .7s ease-out; transition: opacity .4s cubic-bezier(.2,0,0,1); }
+.cristae.faint { opacity: .14; }
+@media (prefers-reduced-motion: reduce) { .pulse, .fade-in, .slide-in, .drop-in, .cristae { animation: none; } }
 
-/* Memory bar (drawn by shared/memory-bar.js). */
-.mbar-track { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--active); gap: 1px; }
-.mbar-seg { display: block; min-width: 2px; }
+/* Memory bar (drawn by shared/memory-bar.js), cut into square cells:
+   two rows of 5 px pixels with a 1 px gap. Your jobs in ink, Mitochondria
+   itself in ember, everything else quiet. */
+.mbar-track { display: flex; height: 11px; overflow: hidden; gap: 0; background: var(--active);
+  -webkit-mask: linear-gradient(90deg, #000 5px, transparent 0) 0 0 / 6px 6px, linear-gradient(#000 5px, transparent 0) 0 0 / 6px 6px;
+  -webkit-mask-composite: source-in; mask: linear-gradient(90deg, #000 5px, transparent 0) 0 0 / 6px 6px, linear-gradient(#000 5px, transparent 0) 0 0 / 6px 6px; mask-composite: intersect; }
+.mbar-seg { display: block; min-width: 6px; }
 .mbar-other { background: var(--faint); }
-.mbar-mito { background: var(--violet); }
+.mbar-mito { background: var(--ember); }
 .mbar-job { background: var(--ink); }
-.mbar-free { background: color-mix(in srgb, var(--green) 45%, transparent); }
-.mbar-reserve { background: repeating-linear-gradient(135deg, var(--line-strong) 0 3px, transparent 3px 6px); }
-.mbar.over .mbar-track { box-shadow: 0 0 0 1px var(--orange); }
+.mbar-free { background: color-mix(in srgb, var(--green) 30%, transparent); }
+.mbar-reserve { background: var(--line-strong); }
+.mbar.over .mbar-track { background: color-mix(in srgb, var(--orange) 25%, transparent); }
 .mbar-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font-size: 11.5px; color: var(--muted); }
 .mbar-key { display: inline-flex; align-items: center; gap: 6px; }
 .mbar-dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }
@@ -266,3 +294,127 @@ input[type="range"]:disabled { opacity: .45; }
 .xterm-host { background: #0d0f12; height: 100%; padding: 6px 0 0 8px; }
 .term-body { background: #0b0b0c; padding: 8px 4px 4px 12px; }
 .term-body .xterm-viewport { scrollbar-width: thin; scrollbar-color: rgb(255 255 245 / 0.18) transparent; }
+
+/* ----- the rail ------------------------------------------------------------ */
+.rail-btn { position: relative; display: flex; width: 38px; height: 38px; align-items: center; justify-content: center;
+  border-radius: 10px; color: var(--faint); text-decoration: none; transition: color .15s, background-color .15s; }
+.rail-btn:hover { color: var(--ink); background: var(--hover); }
+.rail-btn.on { color: var(--ink); background: var(--active); box-shadow: inset 0 0 0 1px var(--line); }
+.rail-btn.on::before { content: ""; position: absolute; left: -11px; top: 11px; bottom: 11px; width: 3px; border-radius: 0 2px 2px 0; background: var(--ink); }
+.rail-badge { position: absolute; top: 3px; right: 2px; min-width: 15px; height: 15px; padding: 0 4px; border-radius: 8px;
+  font: 600 9.5px/15px var(--font-mono); text-align: center; color: var(--canvas); background: var(--muted); }
+.rail-badge.live { background: var(--ember); color: #fff; }
+.rail-logo { color: var(--ink); background: var(--canvas); box-shadow: inset 0 0 0 1px var(--line), var(--stage-shadow); transition: transform .15s; }
+.rail-logo:hover { transform: translateY(-1px); }
+.rail-new { display: flex; width: 38px; height: 38px; align-items: center; justify-content: center; border-radius: 10px;
+  color: var(--canvas); background: var(--ink); transition: transform .15s, opacity .15s; }
+.rail-new:hover { transform: translateY(-1px); }
+/* Labels on hover, to the right of the rail. */
+[data-tip]:not([aria-expanded="true"]):not([aria-pressed="true"]):hover::after { content: attr(data-tip); position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%);
+  white-space: pre; padding: 4px 8px; border-radius: 6px; font: 500 12px/1.3 var(--font-sans, inherit); color: var(--canvas); background: var(--ink);
+  pointer-events: none; z-index: 60; animation: tip-in .12s ease-out; }
+@keyframes tip-in { from { opacity: 0; transform: translate(-3px, -50%); } }
+
+/* ----- pixel characters (the website's cast): a gentle bob, a blink now and then */
+.px-bob { animation: px-bob 2.6s steps(2, jump-none) infinite; }
+.px-blink { transform-box: fill-box; transform-origin: center; animation: px-blink 4.2s steps(1) infinite; }
+@keyframes px-bob { 0%, 100% { translate: 0 0; } 50% { translate: 0 -6%; } }
+@keyframes px-blink { 0%, 92%, 100% { scale: 1 1; } 95% { scale: 1 .15; } }
+@media (prefers-reduced-motion: reduce) { .px-bob, .px-blink { animation: none; } }
+
+/* ----- the first-run tour ---------------------------------------------------- */
+/* Light, so the page the step opened reads behind the card. */
+.tour-veil { background: color-mix(in srgb, var(--shell) 28%, transparent); animation: fade-veil .2s ease-out; }
+@keyframes fade-veil { from { opacity: 0; } }
+.tour-ring { position: absolute; border-radius: 13px; pointer-events: none; box-shadow: 0 0 0 2px var(--ember), 0 0 0 7px color-mix(in srgb, var(--ember) 22%, transparent);
+  transition: top .25s cubic-bezier(.2,.8,.2,1), left .25s, width .25s, height .25s; }
+.tour-card { position: absolute; width: 330px; padding: 16px; border-radius: 12px; background: var(--canvas); border: 1px solid var(--line-strong);
+  box-shadow: var(--shadow), 0 18px 50px -12px rgb(0 0 0 / .45); animation: tour-in .22s cubic-bezier(.2,.8,.2,1); }
+@keyframes tour-in { from { opacity: 0; transform: translateX(-6px); } }
+.tour-arrow { position: absolute; left: -7px; width: 12px; height: 12px; rotate: 45deg; background: var(--canvas);
+  border-left: 1px solid var(--line-strong); border-bottom: 1px solid var(--line-strong); }
+.tour-sprite { display: flex; width: 54px; height: 54px; flex: none; align-items: center; justify-content: center; border-radius: 10px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--ink) 18%, transparent) 1px, transparent 1.4px) 0 0 / 5px 5px, var(--active);
+  box-shadow: inset 0 0 0 1px var(--line); }
+.tour-pip { display: block; width: 6px; height: 6px; background: var(--line-strong); }
+.tour-pip.on { background: var(--ember); }
+@media (prefers-reduced-motion: reduce) { .tour-card, .tour-veil { animation: none; } .tour-ring { transition: none; } }
+
+/* ----- dithered dot gradients ---------------------------------------------------
+   Dots on a 4 px grid, thinned out by a gradient mask: the further from the
+   source, the fewer and fainter the dots, like an ordered dither. */
+.rail { background:
+  radial-gradient(circle at 50% 100%, color-mix(in srgb, var(--ember) 7%, transparent), transparent 55%); }
+.rail::before { content: ""; position: absolute; inset: 0; z-index: -1; pointer-events: none;
+  background: radial-gradient(circle, color-mix(in srgb, var(--ink) 11%, transparent) .9px, transparent 1.2px) 0 0 / 4px 4px;
+  -webkit-mask: linear-gradient(to top, #000, transparent 70%); mask: linear-gradient(to top, #000, transparent 70%); opacity: .55; }
+.dot-tile::before { content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: radial-gradient(circle, color-mix(in srgb, var(--tint) 32%, transparent) .9px, transparent 1.25px) 0 0 / 4px 4px;
+  -webkit-mask: radial-gradient(120% 140% at 100% 100%, #000, transparent 62%); mask: radial-gradient(120% 140% at 100% 100%, #000, transparent 62%);
+  opacity: .5; transition: opacity .2s; }
+.dot-tile:hover::before { opacity: .85; }
+.dot-tile > :not(.absolute) { position: relative; }
+html:not(.dark) .dot-tile::before { opacity: .7; }
+
+/* ----- isometric scenes (the website's kit): its colour names, in the app's theme */
+.iso { --hi: var(--ink); --panel: var(--canvas); --mut: var(--muted); --chip-2: var(--active); --bg: var(--canvas); }
+.iso-thread { animation: iso-march 1.2s linear infinite; }
+@keyframes iso-march { to { stroke-dashoffset: -16; } }
+@media (prefers-reduced-motion: reduce) { .iso-thread { animation: none; } }
+
+/* ----- signing an agent in on a device ---------------------------------------------- */
+.signin-num { display: flex; width: 20px; height: 20px; flex: none; align-items: center; justify-content: center; border-radius: 5px;
+  font: 600 11px/1 var(--font-mono); color: var(--ink); background: var(--active); box-shadow: inset 0 0 0 1px var(--line); }
+.signin-safe { background:
+  radial-gradient(circle, color-mix(in srgb, var(--green) 30%, transparent) .9px, transparent 1.25px) 0 0 / 4px 4px,
+  color-mix(in srgb, var(--green) 7%, var(--canvas));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 28%, transparent); }
+.signin-step { padding: 8px 9px; border-radius: 8px; border: 1px solid var(--line); opacity: .55; transition: opacity .3s, border-color .3s, background-color .3s; }
+.signin-step.on { opacity: 1; border-color: var(--line-strong); background: var(--active); }
+.signin-done { display: flex; width: 76px; height: 76px; align-items: center; justify-content: center; border-radius: 16px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--green) 45%, transparent) 1px, transparent 1.4px) 0 0 / 5px 5px, color-mix(in srgb, var(--green) 10%, var(--canvas));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 35%, transparent); animation: done-pop .45s cubic-bezier(.2,1.4,.4,1); }
+@keyframes done-pop { from { transform: scale(.7); opacity: 0; } }
+.signin-chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 500;
+  color: var(--ember); background: color-mix(in srgb, var(--ember) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ember) 30%, transparent); }
+.signin-chip:hover { background: color-mix(in srgb, var(--ember) 16%, transparent); }
+
+/* ----- a page's character, peeking out of the rail after a moment's hover */
+.peek-card { position: fixed; z-index: 70; display: flex; width: 300px; gap: 14px; padding: 14px; border-radius: 12px; pointer-events: none;
+  background: var(--canvas); border: 1px solid var(--line-strong); box-shadow: var(--shadow), 0 18px 50px -14px rgb(0 0 0 / .45);
+  transform-origin: left center; animation: peek-in .28s cubic-bezier(.2,.9,.25,1.15); }
+@keyframes peek-in { from { opacity: 0; transform: translateX(-8px) scale(.96); } }
+.peek-sprite { display: flex; width: 64px; height: 64px; flex: none; align-items: center; justify-content: center; border-radius: 10px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--ink) 14%, transparent) 1px, transparent 1.4px) 0 0 / 5px 5px, var(--active);
+  box-shadow: inset 0 0 0 1px var(--line); }
+.peek-sprite > svg { animation: peek-rise .45s cubic-bezier(.2,1.3,.4,1) both, px-bob 2.6s steps(2, jump-none) .45s infinite; }
+@keyframes peek-rise { from { opacity: 0; transform: translateY(14px) scale(.8); } }
+
+/* ----- the open page's character, rising in at the top */
+.page-px { display: inline-flex; align-items: flex-end; height: 24px; animation: page-px-in .5s cubic-bezier(.2,1.3,.4,1) both; }
+@keyframes page-px-in { from { opacity: 0; transform: translateY(10px) scale(.85); } }
+@media (prefers-reduced-motion: reduce) { .peek-card, .peek-sprite > svg, .page-px { animation: none; } }
+
+
+/* ----- the anatomy sheet */
+.anat-card { display: flex; gap: 12px; padding: 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--g-tile); }
+.anat-tile { display: flex; width: 58px; height: 58px; flex: none; align-items: center; justify-content: center; border-radius: 9px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--tint) 35%, transparent) .9px, transparent 1.3px) 0 0 / 4px 4px, color-mix(in srgb, var(--tint) 12%, var(--canvas));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--tint) 25%, transparent); }
+.part-tag { display: inline-flex; align-items: center; gap: 5px; height: 20px; padding: 0 7px 0 4px; border-radius: 6px; font: 500 11px/1 var(--font-mono);
+  color: var(--muted); background: var(--active); box-shadow: inset 0 0 0 1px var(--line); }
+.part-tag b { color: var(--ink); font-weight: 600; }
+.tour-card.wide { width: 470px; }
+.tour-story { margin: -4px -4px 14px; padding: 6px; border-radius: 9px; background: var(--g-tile); box-shadow: inset 0 0 0 1px var(--line); }
+
+/* ----- connecting this computer's agents */
+.connect-card { background: radial-gradient(120% 140% at 100% 0%, color-mix(in srgb, #9b7bff 9%, transparent), transparent 60%), var(--g-tile); }
+.connect-sprite { display: flex; width: 56px; height: 56px; flex: none; align-items: center; justify-content: center; border-radius: 10px;
+  background: radial-gradient(circle, color-mix(in srgb, #9b7bff 35%, transparent) .9px, transparent 1.3px) 0 0 / 4px 4px, color-mix(in srgb, #9b7bff 12%, var(--canvas));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, #9b7bff 25%, transparent); }
+.agent-pill { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 9px; border-radius: 7px; font-size: 12.5px; font-weight: 500;
+  background: var(--active); box-shadow: inset 0 0 0 1px var(--line); }
+.agent-pill.missing { opacity: .55; }
+.agent-pill.failed { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--red, #ef6a5e) 45%, transparent); }
+.prompt-row { display: flex; align-items: center; gap: 10px; padding: 8px 10px; border-radius: 8px; background: var(--canvas); box-shadow: inset 0 0 0 1px var(--line); }
+
