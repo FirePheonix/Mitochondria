@@ -355,3 +355,26 @@ input[type="range"]:disabled { opacity: .45; }
 .dot-tile > :not(.absolute) { position: relative; }
 html:not(.dark) .dot-tile::before { opacity: .7; }
 
+/* ----- isometric scenes (the website's kit): its colour names, in the app's theme */
+.iso { --hi: var(--ink); --panel: var(--canvas); --mut: var(--muted); --chip-2: var(--active); --bg: var(--canvas); }
+.iso-thread { animation: iso-march 1.2s linear infinite; }
+@keyframes iso-march { to { stroke-dashoffset: -16; } }
+@media (prefers-reduced-motion: reduce) { .iso-thread { animation: none; } }
+
+/* ----- signing an agent in on a device ---------------------------------------------- */
+.signin-num { display: flex; width: 20px; height: 20px; flex: none; align-items: center; justify-content: center; border-radius: 5px;
+  font: 600 11px/1 var(--font-mono); color: var(--ink); background: var(--active); box-shadow: inset 0 0 0 1px var(--line); }
+.signin-safe { background:
+  radial-gradient(circle, color-mix(in srgb, var(--green) 30%, transparent) .9px, transparent 1.25px) 0 0 / 4px 4px,
+  color-mix(in srgb, var(--green) 7%, var(--canvas));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 28%, transparent); }
+.signin-step { padding: 8px 9px; border-radius: 8px; border: 1px solid var(--line); opacity: .55; transition: opacity .3s, border-color .3s, background-color .3s; }
+.signin-step.on { opacity: 1; border-color: var(--line-strong); background: var(--active); }
+.signin-done { display: flex; width: 76px; height: 76px; align-items: center; justify-content: center; border-radius: 16px;
+  background: radial-gradient(circle, color-mix(in srgb, var(--green) 45%, transparent) 1px, transparent 1.4px) 0 0 / 5px 5px, color-mix(in srgb, var(--green) 10%, var(--canvas));
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--green) 35%, transparent); animation: done-pop .45s cubic-bezier(.2,1.4,.4,1); }
+@keyframes done-pop { from { transform: scale(.7); opacity: 0; } }
+.signin-chip { display: inline-flex; align-items: center; gap: 5px; height: 22px; padding: 0 8px; border-radius: 6px; font-size: 12px; font-weight: 500;
+  color: var(--ember); background: color-mix(in srgb, var(--ember) 10%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--ember) 30%, transparent); }
+.signin-chip:hover { background: color-mix(in srgb, var(--ember) 16%, transparent); }
+
