@@ -1,62 +1,27 @@
-import { useCallback, useEffect, useLayoutEffect, useState } from "react";
-import { finishTour, tourDue } from "../lib/tour";
-import { Pixel, type PixelName } from "./Pixel";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { hrefOf } from "../lib/router";
+import { finishTour, tourDue, tourSteps } from "../lib/tour";
+import { Logo } from "./Logo";
+import { Pixel } from "./Pixel";
 
-/* The first-run tour. Each step points at one part of the rail and
-   introduces it with the character the website uses for the same idea:
-   every device is a cell, its free memory is ATP, and so on. Shown once
-   (finished or skipped), and again from Help → Take the tour. */
-
-type Step = { at: string; px: PixelName; title: string; text: string };
-
-const STEPS: Step[] = [
-  {
-    at: "network",
-    px: "nucleus",
-    title: "Your network's nucleus",
-    text: "The coordinator runs on your main machine and keeps every device in step. Open it for its address, to add a device, or for settings.",
-  },
-  {
-    at: "new",
-    px: "mito",
-    title: "Hand off work",
-    text: "Run a command or give a task to Claude Code, Codex or another agent. Mitochondria puts it on whichever device has the most room.",
-  },
-  {
-    at: "devices",
-    px: "cell",
-    title: "Every device is a cell",
-    text: "Laptops, desktops and phones you've paired. Each shows its spare memory (its ATP) and which agents are installed and signed in.",
-  },
-  {
-    at: "jobs",
-    px: "ribosome",
-    title: "Jobs, wherever they run",
-    text: "A worker on each cell runs the work and streams its output back here, live. Stop, pause or rerun any of it.",
-  },
-  {
-    at: "sessions",
-    px: "cytoplasm",
-    title: "Agent sessions",
-    text: "Each agent works in its own copy of your repo on that device's disk. Read along, reply, and take the changes when they're ready.",
-  },
-  {
-    at: "help",
-    px: "membrane",
-    title: "That's the cell",
-    text: "Hover any icon for its name. The tour is here under Help whenever you want it again.",
-  },
-];
+/* The first-run tour. Each step points at one part of the rail, opens its
+   page behind the card, and introduces it with the character the rail and
+   the website use for the same idea: every device is a cell, its free
+   memory is ATP, and so on. When it ends you're back where you started.
+   Shown once (finished or skipped), and again from Help → Take the tour. */
 
 type Box = { top: number; left: number; right: number; bottom: number };
 
 export function Tour() {
   const [step, setStep] = useState<number | null>(() => (tourDue(localStorage) ? 0 : null));
   const [box, setBox] = useState<Box | null>(null);
+  const from = useRef<string | null>(null);
 
   const close = useCallback(() => {
     finishTour(localStorage);
     setStep(null);
+    if (from.current != null && location.hash !== from.current) location.hash = from.current;
+    from.current = null;
   }, []);
 
   useEffect(() => {
@@ -66,8 +31,16 @@ export function Tour() {
   }, []);
 
   // Steps whose part isn't on screen (a shares-only computer has no Jobs) are skipped.
-  const steps = STEPS.filter((s) => document.querySelector(`[data-tour="${s.at}"]`));
+  const steps = tourSteps((at) => !!document.querySelector(`[data-tour="${at}"]`));
   const cur = step != null ? steps[step] : undefined;
+
+  // Open the step's page behind the card.
+  useEffect(() => {
+    if (!cur) return;
+    from.current ??= location.hash || "#/";
+    const want = hrefOf(cur.page);
+    if (location.hash !== want) location.hash = want;
+  }, [cur]);
 
   useLayoutEffect(() => {
     if (!cur) return;
@@ -102,7 +75,7 @@ export function Tour() {
       <div key={cur.at} className="tour-card" style={{ top, left: box.right + 18 }}>
         <span className="tour-arrow" style={{ top: mid - top - 6 }} />
         <div className="flex items-start gap-3.5">
-          <div className="tour-sprite"><Pixel name={cur.px} height={34} /></div>
+          <div className="tour-sprite">{cur.px === "logo" ? <Logo size={30} /> : <Pixel name={cur.px} height={34} />}</div>
           <div className="min-w-0">
             <div className="text-[11px] font-medium uppercase tracking-[.08em] text-faint">{step + 1} of {steps.length}</div>
             <div className="mt-0.5 text-[15px] font-semibold">{cur.title}</div>

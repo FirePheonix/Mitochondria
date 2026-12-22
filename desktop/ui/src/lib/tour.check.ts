@@ -1,6 +1,6 @@
 // Run with: npm run check
 import assert from "node:assert/strict";
-import { finishTour, tourDue, TOUR_KEY } from "./tour.ts";
+import { finishTour, TOUR_STEPS, tourDue, tourSteps, TOUR_KEY } from "./tour.ts";
 
 const mem = () => {
   const m = new Map<string, string>();
@@ -16,5 +16,14 @@ assert.equal(fresh.getItem(TOUR_KEY), "done");
 const broken = { getItem: () => { throw new Error("storage off"); }, setItem: () => { throw new Error("storage off"); } };
 assert.equal(tourDue(broken), false, "no storage: don't nag on every launch");
 finishTour(broken);
+
+// The tour walks the pages in the rail's order, opening each one as it goes.
+assert.deepEqual(TOUR_STEPS.map((s) => s.page), ["home", "home", "devices", "jobs", "sessions", "terminals", "loom", "schedules", "home"]);
+assert.deepEqual(TOUR_STEPS.map((s) => s.at), ["network", "home", "devices", "jobs", "sessions", "terminals", "loom", "schedules", "help"]);
+// Every page has its own character, the same one its rail icon shows.
+const pageSteps = TOUR_STEPS.slice(1, -1);
+assert.equal(new Set(pageSteps.map((s) => s.px)).size, pageSteps.length, "no two pages share a character");
+// Parts that aren't on screen (a shares-only computer has no Jobs) are left out.
+assert.deepEqual(tourSteps((at) => !["jobs", "loom"].includes(at)).map((s) => s.at), ["network", "home", "devices", "sessions", "terminals", "schedules", "help"]);
 
 console.log("tour: ok");
