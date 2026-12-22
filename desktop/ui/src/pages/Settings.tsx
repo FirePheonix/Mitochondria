@@ -13,7 +13,7 @@ import { ConnectAgents } from "../components/ConnectAgents";
 import { MemoryBar, memJobLines } from "../components/MemoryBar";
 import { Banner, Button, Card, Dot, Kv, Row, Segmented, Switch } from "../components/ui";
 
-const REPO = "https://github.com/FirePheonix/agent-distib-compute";
+const REPO = "https://github.com/FirePheonix/Mitochondria";
 const RELEASES = `${REPO}/releases/latest/download`;
 
 type Tab = "device" | "network" | "appearance";

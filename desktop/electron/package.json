@@ -3,7 +3,7 @@
   "version": "0.1.5",
   "private": true,
   "description": "Mitochondria desktop shell (Electron) over the mitod daemon",
-  "homepage": "https://github.com/FirePheonix/agent-distib-compute",
+  "homepage": "https://github.com/FirePheonix/Mitochondria",
   "main": "out/main.js",
   "author": "Mitochondria",
   "scripts": {
