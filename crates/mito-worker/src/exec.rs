@@ -237,6 +237,8 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
         .env("MITO_ATTEMPT", attempt.to_string())
         .env("MITO_WORKSPACE", &ws_env);
 
+    // Before it starts: a job can be killed for memory before its first sample.
+    let oom_before = crate::cgroup::oom_kills();
     let (mut child, guard, readers) = if let Some(size) = spec.pty {
         // The terminal gives the job its own stdin, stdout and stderr (one stream).
         let emit = em.clone();
@@ -285,7 +287,6 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
     tokio::pin!(deadline);
     let mut procs = ctx.procs.clone();
     let mut peak = 0u64;
-    let oom_before = crate::cgroup::oom_kills();
 
     let (reason, exit_code) = loop {
         tokio::select! {
