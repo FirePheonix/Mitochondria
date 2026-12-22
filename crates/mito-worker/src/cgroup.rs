@@ -32,6 +32,40 @@ pub fn working_set(current: u64, memory_stat: &str) -> u64 {
     current.saturating_sub(inactive)
 }
 
+/// Whether a job that ended this way was the kernel's doing: killed
+/// (exit 137, or by a signal) while the device's own cgroup counted a new
+/// OOM kill.
+pub fn device_oom(exit_code: Option<i32>, kills_before: u64, kills_after: u64) -> bool {
+    matches!(exit_code, None | Some(137)) && kills_after > kills_before
+}
+
+/// OOM kills counted so far in this process's cgroup and its ancestors (v2
+/// counts are hierarchical, so the largest is the one that saw the most).
+pub fn oom_kills() -> u64 {
+    #[cfg(target_os = "linux")]
+    {
+        use std::path::Path;
+        let root = Path::new("/sys/fs/cgroup");
+        let Some(rel) = std::fs::read_to_string("/proc/self/cgroup").ok().as_deref().and_then(v2_path).map(str::to_owned) else {
+            return 0;
+        };
+        let mut most = 0;
+        let mut dir = root.join(rel.trim_start_matches('/'));
+        loop {
+            if let Ok(t) = std::fs::read_to_string(dir.join("memory.events")) {
+                let n = t.lines().find_map(|l| l.strip_prefix("oom_kill ")?.trim().parse::<u64>().ok()).unwrap_or(0);
+                most = most.max(n);
+            }
+            if dir == root || !dir.pop() || !dir.starts_with(root) {
+                break;
+            }
+        }
+        most
+    }
+    #[cfg(not(target_os = "linux"))]
+    0
+}
+
 /// Total and available memory for the device, given what the OS reports and
 /// the cgroup limit, if any.
 pub fn apply(real_total_mb: u64, real_avail_mb: u64, limit: Option<Limit>) -> (u64, u64) {
@@ -128,6 +162,17 @@ mod tests {
         assert_eq!(working_set(629145600, ""), 629145600);
         // Never below zero, whatever the counters say.
         assert_eq!(working_set(100, "inactive_file 4096\n"), 0);
+    }
+
+    #[test]
+    fn a_kill_while_the_device_ran_out_is_an_oom() {
+        assert!(device_oom(Some(137), 2, 3));
+        assert!(device_oom(None, 0, 1));
+        // The counter didn't move: something else killed it.
+        assert!(!device_oom(Some(137), 3, 3));
+        // It exited on its own, even if a neighbour was killed meanwhile.
+        assert!(!device_oom(Some(1), 0, 1));
+        assert!(!device_oom(Some(0), 0, 1));
     }
 
     #[test]

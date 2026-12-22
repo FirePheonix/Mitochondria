@@ -285,6 +285,7 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
     tokio::pin!(deadline);
     let mut procs = ctx.procs.clone();
     let mut peak = 0u64;
+    let oom_before = crate::cgroup::oom_kills();
 
     let (reason, exit_code) = loop {
         tokio::select! {
@@ -372,6 +373,10 @@ pub async fn run(job_id: String, attempt: u32, spec: JobSpec, ctx: ExecCtx, mut 
     let reason = match (reason, cap_mb) {
         (ExitReason::Exited, Some(cap)) if guard.hit_kernel_limit(exit_code, peak) => {
             em.emit(Stream::System, format!("hit its kernel memory cap of {cap} MB\n"));
+            ExitReason::MemoryExceeded
+        }
+        (ExitReason::Exited, _) if crate::cgroup::device_oom(exit_code, oom_before, crate::cgroup::oom_kills()) => {
+            em.emit(Stream::System, "this device ran out of memory and the kernel stopped the job\n");
             ExitReason::MemoryExceeded
         }
         (r, _) => r,
