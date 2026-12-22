@@ -13,7 +13,7 @@ const SETTINGS = "mito-share-settings";
 const BATTERY_STEPS = [20, 30, 50] as const;
 
 // Memory Mitochondria may use on this phone, in MB; 0 is no limit.
-const MEM_STEPS: [string, number][] = [["512 MB", 512], ["1 GB", 1024], ["2 GB", 2048], ["3 GB", 3072], ["No limit", 0]];
+const MEM_STEPS: [string, number][] = [["512 MB", 512], ["1 GB", 1024], ["2 GB", 2048], ["3 GB", 3072], ["Automatic", 0]];
 
 /** shareMemMb: undefined until the owner picks one here (then the worker keeps what it saved). */
 interface Settings { minBattery: number; onlyCharging: boolean; shareMemMb?: number; remoteShare: boolean }
@@ -147,7 +147,7 @@ export default function ThisPhone() {
             rows={[
               ["Shows up as", me.info.name],
               ["Free memory", `${gb(me.resources.mem_available_mb)} of ${gb(me.resources.mem_total_mb)}`],
-              ["For jobs", gb(me.schedulable_mb)],
+              ["Mitochondria can use now", gb(me.schedulable_mb)],
               ["Battery", me.resources.battery ? `${Math.round(me.resources.battery.percent)}%${me.resources.battery.charging ? ", charging" : ""}` : "–"],
               ["Up for", dur(now - (status?.startedAt || now))],
             ]}
@@ -181,7 +181,7 @@ export default function ThisPhone() {
       <View style={card}>
         <Text style={label}>Memory for Mitochondria</Text>
         <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19, marginBottom: 10 }}>
-          Most memory Mitochondria&apos;s jobs may use together. Lowering it never stops a job that is already running.
+          How much memory Mitochondria&apos;s jobs may use together. Pick an amount and it can use all of it whenever the phone has it free, always leaving 768 MB for Android and your apps. Automatic keeps a third of the phone back instead. Lowering it never stops a job that is already running.
         </Text>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           {MEM_STEPS.map(([title, mb]) => (
@@ -228,8 +228,11 @@ export default function ThisPhone() {
           </Text>
           <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19 }}>
             {box.installed
-              ? `Ubuntu with apt, npm, python and git. Takes ${boxMb === null ? "…" : `${boxMb} MB`}. Jobs that ask for the box can run here.`
-              : "Ubuntu inside the app, so jobs can use apt, npm, python and git. About 30 MB to download and 100 MB on this phone. Slower than a laptop."}
+              ? `Ubuntu with apt, npm, python and git. Takes ${boxMb === null ? "…" : `${boxMb} MB`}. Commands sent to this phone can use those tools.`
+              : "Ubuntu inside the app, so commands sent to this phone can use apt, npm, python and git. Without it the phone runs only basic shell commands. About 30 MB to download and 100 MB on this phone."}
+          </Text>
+          <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19, marginTop: 8 }}>
+            Coding agents like Claude Code and Codex run on your computers, not on the phone, so there&apos;s nothing to install here for them. The phone takes commands: scripts, tests and small builds.
           </Text>
           {box.phase === "downloading" || box.phase === "verifying" || box.phase === "unpacking" ? (
             <View style={{ marginTop: 12, gap: 8 }}>

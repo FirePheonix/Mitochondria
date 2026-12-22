@@ -18,6 +18,8 @@
   else root.MitoMemoryBar = api;
 })(typeof globalThis !== "undefined" ? globalThis : this, function () {
   const num = (v) => (Number.isFinite(v) && v > 0 ? v : 0);
+  // mito_proto::SHARE_FLOOR_MB: free memory left alone once the owner picks a share.
+  const SHARE_FLOOR_MB = 768;
 
   function fmt(mb) {
     mb = Math.round(num(mb));
@@ -41,7 +43,9 @@
     const total = num(r.mem_total_mb);
     const reserve = num(device && device.info && device.info.reserve_mb);
     const share = r.share && Number.isFinite(r.share.mem_mb) ? r.share.mem_mb : null;
-    const usable = Math.max(0, Math.min(total - reserve, share == null ? Infinity : share));
+    // As the scheduler: once the owner picks an amount, only a small floor stays back.
+    const keep = share == null ? reserve : Math.min(reserve, SHARE_FLOOR_MB);
+    const usable = Math.max(0, Math.min(total - keep, share == null ? Infinity : share));
 
     const running = (jobs || []).filter((j) => Number.isFinite(j.mem_now_mb));
     const jobSegs = running.map((j) => ({
@@ -62,7 +66,7 @@
     let other = Math.max(0, total - num(r.mem_available_mb) - used);
     other = Math.min(other, Math.max(0, total - used));
     const remaining = Math.max(0, total - used - other);
-    const free = Math.max(0, Math.min(usable - used, remaining));
+    const free = Math.max(0, Math.min(usable - used, remaining - keep));
     const kept = Math.max(0, remaining - free);
     const over = share != null && used > share;
 
@@ -93,8 +97,14 @@
     const by = (k) => segs.filter((s) => s.kind === k).reduce((a, s) => a + s.mb, 0);
     const share = device && device.resources && device.resources.share && device.resources.share.mem_mb;
     if (segs.over) return `Mitochondria is using ${fmt(by("mito") + by("job"))}, over the ${fmt(share)} limit. Running work carries on; new work waits.`;
-    if (share != null) return `Mitochondria may use up to ${fmt(share)} here; ${fmt(by("free"))} is free for it.`;
-    return `${fmt(by("free"))} is free for Mitochondria.`;
+    const info = (device && device.info) || {};
+    const where = info.platform === "android" ? "the phone" : "this computer";
+    const free = by("free");
+    if (share != null) {
+      if (free + by("mito") + by("job") >= share - 1) return `Mitochondria can use all ${fmt(share)} you chose. It always leaves ${fmt(Math.min(num(info.reserve_mb), SHARE_FLOOR_MB))} free for ${where}.`;
+      return `Mitochondria can use ${fmt(free)} right now, less than the ${fmt(share)} you chose: ${where} has only ${fmt(device.resources.mem_available_mb)} free. Closing apps frees more.`;
+    }
+    return `Mitochondria can use ${fmt(free)} right now. It keeps ${fmt(info.reserve_mb)} back for ${where}; pick an amount to choose yourself.`;
   }
 
   // Draw the bar and a legend into `el` (any element); safe to call again.

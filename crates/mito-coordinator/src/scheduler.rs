@@ -17,6 +17,8 @@
 //!
 //! The owner's sharing limits ([`mito_proto::Share`]) cap both: a device that
 //! shares 6 GB never has more than 6 GB of reservations, whatever is free.
+//! Choosing an amount also replaces the device's reserve with a small floor
+//! ([`mito_proto::Share::kept_mb`]): the owner decided what to give.
 //! CPU reservations are capped the same way, and a job that states the disk
 //! it needs only goes where that much is free and shared.
 
@@ -60,7 +62,7 @@ pub struct Capacity {
 
 pub fn capacity(c: &Candidate, now_ms: i64) -> Capacity {
     let share = &c.resources.share;
-    let reserve = c.info.reserve_mb;
+    let reserve = share.kept_mb(c.info.reserve_mb);
     let usable_mb = c.resources.mem_total_mb.saturating_sub(reserve).min(share.mem_mb.unwrap_or(u64::MAX));
     let committed_mb: u64 = c.active.iter().map(|j| j.mem_mb).sum();
     let committed_cpu: f32 = c.active.iter().map(|j| j.cpu).sum();
@@ -178,7 +180,7 @@ pub fn place(spec: &JobSpec, candidates: &[Candidate], now_ms: i64, avoid: Optio
         // eligible device just rejected it is told that device's real size.
         let cap = capacity(c, now_ms);
         largest_usable = largest_usable.max(cap.usable_mb);
-        let share_binds = c.resources.share.mem_mb.is_some_and(|m| m < c.resources.mem_total_mb.saturating_sub(c.info.reserve_mb));
+        let share_binds = c.resources.share.mem_mb.is_some_and(|m| m < c.resources.mem_total_mb.saturating_sub(c.resources.share.kept_mb(c.info.reserve_mb)));
         if avoid == Some(c.info.device_id.as_str()) {
             busy_reason.get_or_insert_with(|| format!("{} just turned it down", c.info.name));
             continue;
@@ -330,6 +332,19 @@ mod tests {
 
     fn cand<'a>(i: &'a DeviceInfo, r: &'a Resources) -> Candidate<'a> {
         Candidate { info: i, resources: r, online: true, draining: false, active: vec![] }
+    }
+
+    #[test]
+    fn a_phone_gives_the_memory_its_owner_chose() {
+        // CPH2737 as it reported itself: 7.3 GB, 2.8 GB free, a third kept back.
+        let mut phone = info("phone", Platform::Android);
+        phone.reserve_mb = 2491;
+        let mut r = res(7474, 2836);
+        assert_eq!(capacity(&cand(&phone, &r), 0).schedulable_mb, 345);
+        r.share.mem_mb = Some(2048);
+        assert_eq!(capacity(&cand(&phone, &r), 0).schedulable_mb, 2048);
+        r.mem_available_mb = 1500;
+        assert_eq!(capacity(&cand(&phone, &r), 0).schedulable_mb, 1500 - mito_proto::SHARE_FLOOR_MB);
     }
 
     #[test]

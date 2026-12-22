@@ -43,3 +43,22 @@ test("odd reports never overflow or go negative", () => {
   assert.ok(s.every((x) => x.mb >= 0));
   assert.deepEqual(segments({}, []).map((x) => x.mb), [0, 0, 0, 0]);
 });
+
+test("free for Mitochondria is what the scheduler offers", () => {
+  // A phone kept a third of itself back, so a 2 GB share offered 345 MB.
+  const phone = (over = {}) => ({ info: { platform: "android", reserve_mb: 2491 }, resources: { mem_total_mb: 7474, mem_available_mb: 2836, share: {}, ...over } });
+  const free = (d) => Math.round(segments(d, []).find((x) => x.kind === "free").mb);
+  assert.equal(free(phone()), 345);
+  assert.equal(free(phone({ share: { mem_mb: 2048 } })), 2048);
+  assert.equal(free(phone({ share: { mem_mb: 2048 }, mem_available_mb: 1500 })), 1500 - 768);
+});
+
+test("the sentence says why the number is what it is", () => {
+  const phone = (over = {}) => ({ info: { platform: "android", reserve_mb: 2491 }, resources: { mem_total_mb: 7474, mem_available_mb: 2836, share: {}, ...over } });
+  const say = (d) => summary(d, segments(d, []));
+  assert.equal(say(phone({ share: { mem_mb: 2048 } })), "Mitochondria can use all 2.0 GB you chose. It always leaves 768 MB free for the phone.");
+  assert.equal(say(phone({ share: { mem_mb: 2048 }, mem_available_mb: 1500 })), "Mitochondria can use 732 MB right now, less than the 2.0 GB you chose: the phone has only 1.5 GB free. Closing apps frees more.");
+  assert.equal(say(phone()), "Mitochondria can use 345 MB right now. It keeps 2.4 GB back for the phone; pick an amount to choose yourself.");
+  const pc = { info: { platform: "windows", reserve_mb: 2011 }, resources: { mem_total_mb: 16095, mem_available_mb: 4069, share: {} } };
+  assert.equal(say(pc), "Mitochondria can use 2.0 GB right now. It keeps 2.0 GB back for this computer; pick an amount to choose yourself.");
+});
