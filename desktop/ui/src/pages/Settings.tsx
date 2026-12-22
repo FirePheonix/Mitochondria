@@ -9,6 +9,7 @@ import type { AppState } from "../lib/types";
 import { useDialogs } from "../components/dialogs";
 import { ShareSlider, StorageCard } from "../components/device";
 import { PageHeader } from "../components/layout";
+import { ConnectAgents } from "../components/ConnectAgents";
 import { MemoryBar, memJobLines } from "../components/MemoryBar";
 import { Banner, Button, Card, Dot, Kv, Row, Segmented, Switch } from "../components/ui";
 
@@ -66,6 +67,7 @@ function DeviceTab() {
   return (
     <>
       {app.error && <Banner tone="error">{app.error}</Banner>}
+      {app.can_control && <ConnectAgents compact />}
       <Card>
         <Row title={<span className="flex items-center gap-2"><Dot tone={tone} pulse={tone === "green" && !!w?.running_jobs} />{title}</span>} hint={text}>
           {w && <Button variant={app.sharing.paused ? "primary" : "secondary"} onClick={togglePause}>{app.sharing.paused ? <><Play size={13} />Resume sharing</> : <><Pause size={13} />Pause sharing</>}</Button>}

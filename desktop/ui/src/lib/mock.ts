@@ -289,6 +289,18 @@ export async function mockInvoke(cmd: string, args?: object): Promise<unknown> {
     case "autostart_set": autostart = !!a.enabled; return autostart;
     case "open_url": return null;
     case "open_sign_in": return null;
+    case "agents_status": return wait({ mito: "C:\\Program Files\\Mitochondria\\resources\\mito.exe", agents: [
+      { agent: "claude", state: "ready", detail: "would run `claude mcp add --scope user mito -- mito mcp`" },
+      { agent: "codex", state: "ready", detail: "would update C:\\Users\\you\\.codex\\config.toml" },
+      { agent: "gemini", state: "missing", detail: "not installed, skipped" },
+      { agent: "opencode", state: "missing", detail: "not installed, skipped" },
+    ] }, 300);
+    case "agents_connect": return wait({ mito: "mito.exe", agents: [
+      { agent: "claude", state: "connected", detail: "added (user scope)" },
+      { agent: "codex", state: "connected", detail: "added to C:\\Users\\you\\.codex\\config.toml" },
+      { agent: "gemini", state: "missing", detail: "not installed, skipped" },
+      { agent: "opencode", state: "missing", detail: "not installed, skipped" },
+    ] }, 900);
     default: throw new Error(`unknown command ${cmd}`);
   }
 }

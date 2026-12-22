@@ -117,3 +117,10 @@ export const schedules = {
   action: (scheduleId: string, what: "pause" | "resume" | "run-now") => call("POST", `/api/schedules/${id(scheduleId)}/${what}`),
   remove: (scheduleId: string) => call("DELETE", `/api/schedules/${id(scheduleId)}`),
 };
+
+/** This computer's coding agents and Mitochondria's MCP server. */
+export type AgentLine = { agent: string; state: "connected" | "ready" | "missing" | "failed"; detail: string };
+export const agents = {
+  status: () => invoke<{ agents: AgentLine[]; mito: string }>("agents_status"),
+  connect: () => invoke<{ agents: AgentLine[]; note?: string; mito: string }>("agents_connect"),
+};

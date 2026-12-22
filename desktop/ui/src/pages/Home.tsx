@@ -1,4 +1,5 @@
 import { Pixel } from "../components/Pixel";
+import { AGENTS_KEY, ConnectAgents } from "../components/ConnectAgents";
 import { ArrowUp, Bot, Cpu, Layers, MemoryStick, Pause, Play, Smartphone, Terminal } from "lucide-react";
 import { useState } from "react";
 import { app as appApi, jobs as jobApi } from "../lib/api";
@@ -20,6 +21,8 @@ export function Home() {
   const [agent, setAgent] = useState("claude");
   const [device, setDevice] = useState("");
   const [text, setText] = useState("");
+  // Until the agents here are connected (or the card is hidden), Home offers it first.
+  const [showAgents, setShowAgents] = useState(() => localStorage.getItem(AGENTS_KEY) !== "done");
   if (!app) return null;
 
   const online = devices.filter((d) => d.online);
@@ -70,6 +73,8 @@ export function Home() {
             <h1 className="g-title text-2xl font-semibold">{greeting()}</h1>
             <p className="mt-1 text-muted">Run a command or hand a task to an agent. Mitochondria puts it on whichever device has the most room.</p>
           </div>
+
+          {showAgents && <ConnectAgents onDone={() => { localStorage.setItem(AGENTS_KEY, "done"); setShowAgents(false); }} />}
 
           <div className="grid grid-cols-4 gap-3">
             {stats.map((s) => (
