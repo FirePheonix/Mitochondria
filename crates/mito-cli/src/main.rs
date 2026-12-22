@@ -52,6 +52,9 @@ struct Place {
     /// Require a device tag (repeatable).
     #[arg(long = "tag")]
     tags: Vec<String>,
+    /// Require a toolchain on the device, e.g. --needs node (repeatable)
+    #[arg(long = "needs")]
+    needs: Vec<String>,
     /// Run inside a phone's Linux box (Ubuntu with apt, npm, git…).
     #[arg(long = "linux-box")]
     linux_box: bool,
@@ -661,6 +664,7 @@ fn apply(spec: &mut JobSpec, p: &Place) -> Result<()> {
         spec.placement.platform = Some(Platform::parse(pl).ok_or_else(|| anyhow::anyhow!("unknown platform {pl}"))?);
     }
     spec.placement.tags = p.tags.clone();
+    spec.placement.needs = p.needs.clone();
     if p.linux_box {
         spec.backend = mito_proto::BackendKind::LinuxBox;
     }

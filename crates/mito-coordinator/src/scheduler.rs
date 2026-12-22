@@ -111,6 +111,11 @@ pub fn eligible(spec: &JobSpec, info: &DeviceInfo) -> Result<(), String> {
     if info.platform == Platform::Android && heavy_for_a_phone(spec) {
         return Err("coding agents and repository builds stay on computers; name the phone or use --platform android to send it there".into());
     }
+    for need in &spec.placement.needs {
+        if !info.toolchains.iter().any(|t| t.name.eq_ignore_ascii_case(need)) {
+            return Err(format!("needs {}", need.to_ascii_lowercase()));
+        }
+    }
     for tag in &spec.placement.tags {
         if !info.tags.iter().any(|t| t.eq_ignore_ascii_case(tag)) {
             return Err(format!("needs tag {tag}"));
@@ -294,6 +299,18 @@ mod tests {
         let mut p = info("phone", Platform::Android);
         p.agents.push(AgentInfo { kind: "claude".into(), path: String::new() });
         p
+    }
+
+    #[test]
+    fn needs_a_toolchain() {
+        let mut job = spec(256);
+        job.placement.needs = vec!["Node".into()];
+        let bare = info("bare", Platform::Linux);
+        let err = eligible(&job, &bare).unwrap_err();
+        assert_eq!(err, "needs node");
+        let mut dev = info("dev", Platform::Linux);
+        dev.toolchains.push(mito_proto::Toolchain { name: "node".into(), version: "22.12.0".into() });
+        assert!(eligible(&job, &dev).is_ok());
     }
 
     #[test]

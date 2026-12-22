@@ -112,8 +112,9 @@ pub async fn handle(client: &Client, line: &str) -> Option<Value> {
             "capabilities": { "tools": {} },
             "serverInfo": { "name": "mito", "version": env!("CARGO_PKG_VERSION") },
             "instructions": "Mitochondria runs work on the user's own devices (laptops, desktops, phones). \
-                Check mito_devices for free memory and installed agents, then use mito_run or \
-                mito_spawn_agent. Each job is an independent process on one device; memory is not pooled. \
+                Check mito_devices for free memory, installed agents and toolchains (node, python, go…), then use \
+                mito_run or mito_spawn_agent; pass needs: [\"node\"] when the work needs a toolchain. Coding agents and \
+                repository builds stay on computers: a phone takes them only when you name it. Each job is an independent process on one device; memory is not pooled. \
                 The agents you start are cells of your run: they can message you (read mito_inbox) and each \
                 other (mito_peers, mito_send). If an earlier orchestrator stopped, mito_runs and mito_adopt pick its run up.",
             }))
@@ -141,6 +142,7 @@ fn tools() -> Value {
         "device": { "type": "string", "description": "Device name or id; omit to let the scheduler choose." },
         "platform": { "type": "string", "enum": ["linux", "macos", "windows", "android"] },
         "linux_box": { "type": "boolean", "description": "Run inside a phone's Linux box (Ubuntu with apt, npm, git…). Only devices with \"linux_box\": true can; shell commands only." },
+        "needs": { "type": "array", "items": { "type": "string" }, "description": "Toolchains the device must have, by name as mito_devices lists them (node, python, go…)." },
         "mem_mb": { "type": "integer", "description": "Memory to reserve on the device (MB)." },
         "timeout_secs": { "type": "integer" },
         "restart_on_fail": { "type": "integer", "description": "Run it again (up to 5 times, preferring another device) if it fails." },
@@ -154,7 +156,7 @@ fn tools() -> Value {
     json!([
         {
             "name": "mito_devices",
-            "description": "List the user's devices with platform, CPU, total/free/schedulable memory, battery, installed coding agents and running jobs.",
+            "description": "List the user's devices: phone or computer, platform, CPU, total/free/schedulable memory, battery, installed coding agents, toolchains with versions (node, python, go…) and running jobs.",
             "inputSchema": { "type": "object", "properties": {} }
         },
         {
@@ -528,6 +530,9 @@ fn apply_placement(spec: &mut JobSpec, args: &Value) -> Result<()> {
     if args.get("linux_box").and_then(|v| v.as_bool()) == Some(true) {
         spec.backend = mito_proto::BackendKind::LinuxBox;
     }
+    if let Some(needs) = args.get("needs").and_then(|v| v.as_array()) {
+        spec.placement.needs = needs.iter().filter_map(|v| v.as_str().map(str::to_owned)).collect();
+    }
     if let Some(m) = n(args, "mem_mb") {
         spec.resources.mem_mb = m;
     }
@@ -570,6 +575,7 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
                 "id": d.info.device_id,
                 "online": d.online,
                 "platform": d.info.platform,
+                "kind": if d.info.platform == Platform::Android { "phone" } else { "computer" },
                 "cpu_cores": d.resources.cpu_cores,
                 "cpu_usage": d.resources.cpu_usage.round(),
                 "mem_total_mb": d.resources.mem_total_mb,
@@ -578,6 +584,7 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
                 "battery": d.resources.battery,
                 "accepting": d.resources.accepting && !d.draining,
                 "agents": d.info.agents.iter().map(|a| &a.kind).collect::<Vec<_>>(),
+                "toolchains": d.info.toolchains.iter().map(|t| (t.name.clone(), json!(t.version))).collect::<serde_json::Map<_, _>>(),
                 "linux_box": d.info.backends.contains(&mito_proto::BackendKind::LinuxBox),
                 "running_jobs": d.running_jobs,
                 "tags": d.info.tags,
