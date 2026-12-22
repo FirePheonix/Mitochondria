@@ -10,7 +10,6 @@ export function needsSignIn(d: DeviceLike, agent: string): boolean {
 
 const SIGN_IN = /https:\/\/(?:claude\.ai|console\.anthropic\.com|platform\.claude\.com)\/oauth\//g;
 const URL_CHAR = /[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]/;
-// eslint-disable-next-line no-control-regex
 const ANSI = /\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b\][^\x07]*(?:\x07|\x1b\\)/g;
 
 /** The latest sign-in link in a terminal's output, put back together if the
