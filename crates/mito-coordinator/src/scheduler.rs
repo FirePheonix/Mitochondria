@@ -20,7 +20,7 @@
 //! CPU reservations are capped the same way, and a job that states the disk
 //! it needs only goes where that much is free and shared.
 
-use mito_proto::{DeviceId, DeviceInfo, JobSpec, Resources};
+use mito_proto::{DeviceId, DeviceInfo, JobSpec, Platform, Resources};
 
 /// Jobs placed this recently may not show in a device's telemetry yet.
 pub const RAMP_MS: i64 = 15_000;
@@ -87,6 +87,17 @@ pub fn capacity(c: &Candidate, now_ms: i64) -> Capacity {
     }
 }
 
+/// Agents and repository work (clone, install, build) belong on computers:
+/// a phone takes them only when the job asks for it by name, by platform, or
+/// through its Linux box.
+fn heavy_for_a_phone(spec: &JobSpec) -> bool {
+    let asked = spec.placement.device.is_some()
+        || spec.placement.platform == Some(Platform::Android)
+        || spec.backend == mito_proto::BackendKind::LinuxBox;
+    let heavy = spec.required_agent().is_some() || matches!(spec.workspace, mito_proto::WorkspaceSpec::Git { .. });
+    heavy && !asked
+}
+
 /// Can this device run the job at all (ignoring current load)?
 pub fn eligible(spec: &JobSpec, info: &DeviceInfo) -> Result<(), String> {
     if let Some(want) = &spec.placement.device
@@ -97,6 +108,9 @@ pub fn eligible(spec: &JobSpec, info: &DeviceInfo) -> Result<(), String> {
         && p != info.platform {
             return Err(format!("needs platform {}", p.as_str()));
         }
+    if info.platform == Platform::Android && heavy_for_a_phone(spec) {
+        return Err("coding agents and repository builds stay on computers; name the phone or use --platform android to send it there".into());
+    }
     for tag in &spec.placement.tags {
         if !info.tags.iter().any(|t| t.eq_ignore_ascii_case(tag)) {
             return Err(format!("needs tag {tag}"));
@@ -258,6 +272,60 @@ mod tests {
         let mut s = JobSpec::shell("x");
         s.resources.mem_mb = mem;
         s
+    }
+
+    fn claude_job() -> JobSpec {
+        mito_proto::AgentRequest {
+            agent: "claude".into(),
+            prompt: "fix it".into(),
+            args: vec![],
+            device: None,
+            repo: None,
+            mem_mb: None,
+            timeout_secs: None,
+            env: Default::default(),
+            unset_env: vec![],
+        }
+        .into_spec()
+    }
+
+    fn phone_with_claude() -> DeviceInfo {
+        let mut p = info("phone", Platform::Android);
+        p.agents.push(AgentInfo { kind: "claude".into(), path: String::new() });
+        p
+    }
+
+    #[test]
+    fn phone_skips_agent_jobs() {
+        let err = eligible(&claude_job(), &phone_with_claude()).unwrap_err();
+        assert!(err.contains("stay on computers"), "{err}");
+        let mut laptop = info("laptop", Platform::Linux);
+        laptop.agents.push(AgentInfo { kind: "claude".into(), path: String::new() });
+        assert!(eligible(&claude_job(), &laptop).is_ok());
+    }
+
+    #[test]
+    fn phone_skips_repo_jobs() {
+        let mut job = spec(256);
+        job.workspace = mito_proto::WorkspaceSpec::Git { url: "https://example.com/r.git".into(), rev: None };
+        let err = eligible(&job, &info("phone", Platform::Android)).unwrap_err();
+        assert!(err.contains("stay on computers"), "{err}");
+    }
+
+    #[test]
+    fn phone_runs_agents_when_named() {
+        let phone = phone_with_claude();
+        let mut by_name = claude_job();
+        by_name.placement.device = Some("phone".into());
+        assert!(eligible(&by_name, &phone).is_ok());
+        let mut by_platform = claude_job();
+        by_platform.placement.platform = Some(Platform::Android);
+        assert!(eligible(&by_platform, &phone).is_ok());
+    }
+
+    #[test]
+    fn phone_still_takes_plain_commands() {
+        assert!(eligible(&spec(256), &info("phone", Platform::Android)).is_ok());
     }
 
     #[test]
