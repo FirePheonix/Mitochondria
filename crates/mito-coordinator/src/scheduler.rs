@@ -137,6 +137,23 @@ pub fn eligible(spec: &JobSpec, info: &DeviceInfo) -> Result<(), String> {
 /// Pick a device for `spec`, or explain why it has to wait.
 ///
 /// `avoid` skips one device (one that just rejected this job).
+/// The agent the job runs is signed in on the device, or the device can't
+/// tell (it reports nothing). A job sent to a signed-out device would only
+/// fail on the login prompt, so naming the device doesn't override this.
+pub fn signed_in(spec: &JobSpec, r: &Resources) -> Result<(), String> {
+    match spec.required_agent() {
+        Some(agent) if r.signed_out.iter().any(|k| k.eq_ignore_ascii_case(agent)) => {
+            Err(format!("{agent} isn't signed in on this device; sign it in from Devices"))
+        }
+        _ => Ok(()),
+    }
+}
+
+/// `eligible`, then `signed_in`: whether this device can take the job at all.
+fn fits(spec: &JobSpec, c: &Candidate) -> Result<(), String> {
+    eligible(spec, c.info).and_then(|_| signed_in(spec, c.resources))
+}
+
 pub fn place(spec: &JobSpec, candidates: &[Candidate], now_ms: i64, avoid: Option<&str>) -> Result<DeviceId, String> {
     if !candidates.iter().any(|c| c.online) {
         return Err("no devices online".into());
@@ -153,7 +170,7 @@ pub fn place(spec: &JobSpec, candidates: &[Candidate], now_ms: i64, avoid: Optio
     let mut limited_by_share = false;
 
     for c in candidates.iter().filter(|c| c.online) {
-        if eligible(spec, c.info).is_err() {
+        if fits(spec, c).is_err() {
             continue;
         }
         matched += 1;
@@ -227,7 +244,7 @@ pub fn place(spec: &JobSpec, candidates: &[Candidate], now_ms: i64, avoid: Optio
         let why = candidates
             .iter()
             .filter(|c| c.online)
-            .filter_map(|c| eligible(spec, c.info).err().map(|e| format!("{}: {e}", c.info.name)))
+            .filter_map(|c| fits(spec, c).err().map(|e| format!("{}: {e}", c.info.name)))
             .collect::<Vec<_>>()
             .join("; ");
         return Err(format!("no online device fits the placement ({why})"));
@@ -299,6 +316,47 @@ mod tests {
         let mut p = info("phone", Platform::Android);
         p.agents.push(AgentInfo { kind: "claude".into(), path: String::new() });
         p
+    }
+
+    fn with_claude(id: &str) -> DeviceInfo {
+        let mut d = info(id, Platform::Linux);
+        d.agents.push(AgentInfo { kind: "claude".into(), path: String::new() });
+        d
+    }
+
+    fn signed_out_res() -> Resources {
+        Resources { signed_out: vec!["claude".into()], ..res(8192, 8000) }
+    }
+
+    fn cand<'a>(i: &'a DeviceInfo, r: &'a Resources) -> Candidate<'a> {
+        Candidate { info: i, resources: r, online: true, draining: false, active: vec![] }
+    }
+
+    #[test]
+    fn skips_a_device_where_claude_is_signed_out() {
+        assert_eq!(signed_in(&claude_job(), &signed_out_res()).unwrap_err(), "claude isn't signed in on this device; sign it in from Devices");
+        let (a, b) = (with_claude("a"), with_claude("b"));
+        let (ra, rb) = (signed_out_res(), res(4096, 3000));
+        assert_eq!(place(&claude_job(), &[cand(&a, &ra), cand(&b, &rb)], 0, None).unwrap(), "b");
+        let err = place(&claude_job(), &[cand(&a, &ra)], 0, None).unwrap_err();
+        assert!(err.contains("a: claude isn't signed in"), "{err}");
+    }
+
+    #[test]
+    fn a_named_device_is_still_skipped() {
+        let mut job = claude_job();
+        job.placement.device = Some("a".into());
+        assert!(signed_in(&job, &signed_out_res()).is_err());
+    }
+
+    #[test]
+    fn shell_jobs_ignore_sign_in() {
+        assert!(signed_in(&spec(256), &signed_out_res()).is_ok());
+    }
+
+    #[test]
+    fn unknown_means_go() {
+        assert!(signed_in(&claude_job(), &res(8192, 8000)).is_ok());
     }
 
     #[test]
