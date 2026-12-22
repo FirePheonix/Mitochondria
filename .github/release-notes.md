@@ -30,4 +30,4 @@ Licensed under Apache-2.0.
 
 The installers aren't code-signed yet. On Windows, click **More info → Run anyway**. On macOS, right-click the app and choose **Open**, or run `xattr -dr com.apple.quarantine /Applications/Mitochondria.app`.
 
-More detail: [docs/testing-two-devices.md](https://github.com/FirePheonix/agent-distib-compute/blob/main/docs/testing-two-devices.md).
+More detail: [docs/testing-two-devices.md](https://github.com/FirePheonix/Mitochondria/blob/main/docs/testing-two-devices.md).

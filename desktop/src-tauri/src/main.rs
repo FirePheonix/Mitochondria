@@ -32,7 +32,7 @@ fn err(e: impl std::fmt::Display) -> String {
 
 /// Open a page of Mitochondria's own repository (downloads, docs) in the browser.
 /// Nothing else: the window must not become a way to launch arbitrary URLs.
-const REPO: &str = "https://github.com/FirePheonix/agent-distib-compute";
+const REPO: &str = "https://github.com/FirePheonix/Mitochondria";
 
 fn allowed_url(url: &str) -> bool {
     let ok = url == REPO || url.strip_prefix(REPO).is_some_and(|rest| rest.starts_with('/'));
@@ -257,7 +257,7 @@ mod tests {
 
     #[test]
     fn only_repo_links_open() {
-        let r = "https://github.com/FirePheonix/agent-distib-compute";
+        let r = "https://github.com/FirePheonix/Mitochondria";
         assert!(allowed_url(r));
         assert!(allowed_url(&format!("{r}/releases/latest")));
         assert!(allowed_url(&format!("{r}/blob/main/a.md#x")));

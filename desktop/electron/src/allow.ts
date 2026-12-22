@@ -1,5 +1,5 @@
 /** Open only pages of Mitochondria's own repository (downloads, docs). Port of the Tauri `allowed_url`. */
-export const REPO = 'https://github.com/FirePheonix/agent-distib-compute';
+export const REPO = 'https://github.com/FirePheonix/Mitochondria';
 
 export function allowedUrl(url: string): boolean {
   const ok = url === REPO || (url.startsWith(REPO) && url[REPO.length] === '/');

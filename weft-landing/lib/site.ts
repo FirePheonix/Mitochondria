@@ -1,4 +1,4 @@
-export const REPO = "https://github.com/FirePheonix/agent-distib-compute";
+export const REPO = "https://github.com/FirePheonix/Mitochondria";
 export const RELEASES = `${REPO}/releases/latest`;
 export const DL = `${RELEASES}/download`;
 export const VERSION = "0.1.5";
