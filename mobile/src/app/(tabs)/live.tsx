@@ -1,6 +1,7 @@
 import { useFocusEffect, router } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
 import { FlatList, Pressable, RefreshControl, Text, View } from "react-native";
+import { Page } from "../../Page";
 import { useStore } from "../../store";
 import { useTheme } from "../../theme";
 import { buildTree, flattenTree, isLive, jobLabel, shortMs } from "../../shared";
@@ -34,6 +35,7 @@ export default function Live() {
   const open = (j: Job) => router.push({ pathname: "/thread/[id]", params: { id: j.id, ids: order.join(",") } });
 
   return (
+    <Page>
     <FlatList
       data={rows}
       keyExtractor={(r, i) => r.node.job?.id ?? `g${i}`}
@@ -76,5 +78,6 @@ export default function Live() {
         );
       }}
     />
+    </Page>
   );
 }

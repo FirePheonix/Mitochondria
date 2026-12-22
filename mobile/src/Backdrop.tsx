@@ -13,8 +13,8 @@ export const Backdrop = memo(function Backdrop({ faint = false }: { faint?: bool
   const dark = useDark();
   const [size, setSize] = useState<{ w: number; h: number } | null>(null);
   const grid = useMemo(() => (size ? cristae(size.w / CELL, size.h / CELL) : null), [size]);
-  // The desktop's alphas (out of 255), lighter still when faint.
-  const k = faint ? 0.55 : 1;
+  // The desktop's alphas (out of 255), a little lighter on a small screen, lighter still when faint.
+  const k = faint ? 0.45 : 0.7;
   const strong = ((dark ? 54 : 44) / 255) * k;
   const soft = ((dark ? 20 : 18) / 255) * k;
   return (

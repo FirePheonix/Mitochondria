@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { useState } from "react";
 import { RefreshControl, SectionList, Text, View } from "react-native";
+import { Page } from "../../Page";
 import { useStore } from "../../store";
 import { ago, dur, gb, useTheme } from "../../theme";
 import { agentOf } from "../../terminals";
@@ -30,8 +31,9 @@ export default function Jobs() {
   const sections = ORDER.map(([key, title]) => ({ key, title, data: jobs.filter((j) => group(j) === key) })).filter((x) => x.data.length);
 
   return (
+    <Page>
     <SectionList<Job>
-      style={{ backgroundColor: t.panel }}
+      style={{ backgroundColor: "transparent" }}
       sections={sections}
       extraData={now}
       keyExtractor={(j) => j.id}
@@ -81,5 +83,6 @@ export default function Jobs() {
         );
       }}
     />
+    </Page>
   );
 }
