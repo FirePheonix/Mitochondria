@@ -3,7 +3,31 @@
 # `claude -p --output-format stream-json --verbose -- "<prompt>"`: prints the
 # same kind of JSON events, holds real memory if the prompt says mem=<MB>,
 # and edits a file in the working directory so the job has changes to return.
-# No model, no login, no network.
+# No model and no network. Like the real one it needs a sign-in: run
+# without -p it asks for one (a stand-in link and code) and saves
+# ~/.claude/.credentials.json; with -p and no sign-in it stops at the login.
+creds="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/.credentials.json"
+case " $* " in
+  *" -p "*|*" --print "*) ;;
+  *)
+    if [ -f "$creds" ]; then echo "Already signed in. Nothing to do here; ask for something with -p."; exit 0; fi
+    echo "Welcome to Claude Code (test stand-in)."
+    echo
+    echo "Open this link in your browser to sign in:"
+    echo "https://claude.ai/oauth/authorize?client=stand-in&state=$(head -c 6 /dev/urandom | od -An -tx1 | tr -d ' \n')"
+    echo
+    printf "Paste code here if prompted > "
+    read -r code
+    [ -n "$code" ] || { echo "No code; not signed in."; exit 1; }
+    mkdir -p "$(dirname "$creds")" && umask 077 && printf '{"stand_in":true}\n' > "$creds"
+    echo "Signed in. You can close this terminal."
+    exit 0
+    ;;
+esac
+if [ ! -f "$creds" ]; then
+  echo "Invalid API key · Please run /login" >&2
+  exit 1
+fi
 prompt=""
 for a in "$@"; do
   case "$a" in -p|--print|--verbose|--output-format|stream-json|text|json|--) ;; *) prompt="$a" ;; esac

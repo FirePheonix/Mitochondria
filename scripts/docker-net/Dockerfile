@@ -17,5 +17,7 @@ COPY --from=build /usr/local/bin/mito-worker /usr/local/bin/mito /usr/local/bin/
 COPY scripts/docker-net/fake-claude /usr/local/bin/claude
 RUN sed -i 's/\r$//' /usr/local/bin/claude && chmod +x /usr/local/bin/claude
 USER dev
+# Claude's sign-in lives here; up.ps1 keeps it on a volume per container.
+RUN mkdir -p /home/dev/.claude
 WORKDIR /home/dev
 ENTRYPOINT []

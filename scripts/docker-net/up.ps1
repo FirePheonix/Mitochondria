@@ -55,7 +55,7 @@ foreach ($d in $Devices) {
   # Pair once (the token is saved in the container), then run without the
   # code, so `docker restart` reconnects instead of reusing an expired code.
   $coord = "host.docker.internal:$Port"
-  & $docker run -d --name $name --hostname $name --label mito-net=1 --memory $mem --memory-swap $mem $Image `
+  & $docker run -d --name $name --hostname $name --label mito-net=1 --memory $mem --memory-swap $mem -v "mito-$name-claude:/home/dev/.claude" $Image `
     sh -c "test -f /home/dev/.paired || { mito-worker --coordinator $coord --pair $code --pair-only --name $name && touch /home/dev/.paired; }; exec mito-worker --coordinator $coord --name $name" | Out-Null
   Add-Content "$data\pids.txt" "container $name"
 }
