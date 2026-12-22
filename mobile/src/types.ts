@@ -68,6 +68,8 @@ export interface JobSpec {
   resources?: { mem_mb: number; cpu?: number };
   limits?: { timeout_secs?: number; max_mem_mb?: number };
   placement?: { device?: string; platform?: Platform; tags?: string[] };
+  /** Where it runs on the device: "linuxbox" is the phone's Ubuntu. */
+  backend?: "process" | "docker" | "linuxbox";
   max_retries?: number;
   /** The orchestrator session that started this job. */
   group?: string;
