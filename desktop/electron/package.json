@@ -12,7 +12,8 @@
     "smoke": "npm run build && electron . --smoke",
     "typecheck": "tsc --noEmit",
     "pack": "npm run build && electron-builder --dir",
-    "dist": "npm run build && electron-builder"
+    "dist": "npm run build && electron-builder",
+    "check": "node --experimental-strip-types src/allow.check.ts"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
