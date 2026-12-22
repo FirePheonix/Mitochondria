@@ -261,6 +261,7 @@ mod tests {
             worker_version: "0".into(),
             remote_share: true,
             can_standby: false,
+            toolchains: vec![],
         }
     }
 

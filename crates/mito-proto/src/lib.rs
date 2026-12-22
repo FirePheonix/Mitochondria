@@ -199,6 +199,17 @@ pub struct DeviceInfo {
     /// when the main machine goes away (the desktop app's daemon can).
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub can_standby: bool,
+    /// Common toolchains found on the device (node, python, go...), with a
+    /// bare version number. Empty when the device keeps this to itself.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub toolchains: Vec<Toolchain>,
+}
+
+/// A toolchain a device has: a name from the worker's fixed list and its version.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
+pub struct Toolchain {
+    pub name: String,
+    pub version: String,
 }
 
 // ---------------------------------------------------------------------------
@@ -1127,6 +1138,16 @@ impl Role {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn device_info_from_an_older_worker_has_no_toolchains() {
+        let old = r#"{"device_id":"d","name":"n","platform":"linux","os_version":"","arch":"x86_64","hostname":"h","backends":[],"agents":[],"max_concurrent_jobs":1,"reserve_mb":512,"worker_version":"0.1.0"}"#;
+        let info: super::DeviceInfo = serde_json::from_str(old).unwrap();
+        assert!(info.toolchains.is_empty());
+        let with = super::DeviceInfo { toolchains: vec![super::Toolchain { name: "node".into(), version: "22.12.0".into() }], ..info };
+        let back: super::DeviceInfo = serde_json::from_str(&serde_json::to_string(&with).unwrap()).unwrap();
+        assert_eq!(back.toolchains, with.toolchains);
+    }
+
     #[test]
     fn the_old_folder_moves_over_once() {
         let root = std::env::temp_dir().join(format!("mito-adopt-{}", std::process::id()));

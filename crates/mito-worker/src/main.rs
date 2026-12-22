@@ -147,6 +147,9 @@ struct RunArgs {
     /// Never offer the Docker backend.
     #[arg(long)]
     no_docker: bool,
+    /// Don't tell the network which toolchains (node, python, go...) are installed.
+    #[arg(long, env = "MITO_NO_TOOLCHAINS")]
+    no_toolchains: bool,
     /// Most memory Mitochondria's jobs may use together, e.g. 6G or 1500M (default:
     /// everything above the reserve). `0` means no limit, and also ignores
     /// limits saved from an earlier change made from another device.
@@ -239,6 +242,7 @@ fn config(a: RunArgs) -> anyhow::Result<WorkerConfig> {
     c.allow_path_workspaces = a.allow_path_workspaces;
     c.agents = a.agents;
     c.docker = !a.no_docker;
+    c.toolchains = !a.no_toolchains;
     c.sim = Simulation { mem_mb: a.sim_mem_mb, cpus: a.sim_cpus, battery: a.sim_battery, platform: a.sim_platform };
     c.remote_share = !a.no_remote_share;
     c.sharing_pinned = a.share_mem.is_some() || a.share_cpus.is_some() || a.share_disk.is_some();

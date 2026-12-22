@@ -245,6 +245,7 @@ async fn the_standby_pulls_copies_and_nothing_else() {
         worker_version: String::new(),
         remote_share: true,
         can_standby: true,
+        toolchains: vec![],
     };
     let hello = mito_proto::WorkerMsg::Hello { protocol: mito_proto::PROTOCOL_VERSION, token: admin.clone(), device, resources: Default::default(), running_jobs: vec![], paused_jobs: vec![] };
     c.worker_connected(hello, tx).unwrap();

@@ -17,6 +17,7 @@ pub mod platform;
 pub mod pty;
 pub mod stress;
 pub mod telemetry;
+pub mod toolchains;
 pub mod workspaces;
 
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -53,6 +54,9 @@ pub struct WorkerConfig {
     pub max_jobs: u32,
     pub reserve_mb: Option<u64>,
     pub tags: Vec<String>,
+    /// Tell the network which common toolchains are installed (names and
+    /// version numbers only). Off with `--no-toolchains`.
+    pub toolchains: bool,
     pub sim: Simulation,
     pub policy: Policy,
     pub allow_path_workspaces: bool,
@@ -153,6 +157,7 @@ impl WorkerConfig {
             remote_share: true,
             can_standby: false,
             sharing_pinned: false,
+            toolchains: true,
         }
     }
 }
@@ -427,6 +432,8 @@ async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Contr
         worker_version: env!("CARGO_PKG_VERSION").into(),
         remote_share: cfg.remote_share,
         can_standby: cfg.can_standby,
+        // A simulated device shares this machine's tools; leave them out.
+        toolchains: if cfg.toolchains && cfg.sim.mem_mb.is_none() { toolchains::detect() } else { Vec::new() },
     };
     info!(
         name = %info.name, id = %info.device_id, platform = platform.as_str(),

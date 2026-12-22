@@ -1412,6 +1412,7 @@ mod tests {
                 worker_version: String::new(),
                 remote_share: true,
                 can_standby: false,
+                toolchains: vec![],
             },
             resources: Resources::default(),
             running_jobs: vec![],
