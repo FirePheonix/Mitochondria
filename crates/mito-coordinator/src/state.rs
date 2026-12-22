@@ -988,7 +988,7 @@ impl Coordinator {
                     ExitReason::TimedOut => Some("timed out".into()),
                     ExitReason::MemoryExceeded => Some(match e.job.spec.limits.max_mem_mb {
                         Some(max) => format!("exceeded its memory limit of {max} MB"),
-                        None => "stopped: its device's jobs used more memory than the device shares".into(),
+                        None => "stopped: its device ran short of memory".into(),
                     }),
                     ExitReason::Exited if outcome.exit_code != Some(0) => {
                         Some(format!("exited with code {}", outcome.exit_code.map_or("?".into(), |c| c.to_string())))
@@ -1653,6 +1653,23 @@ mod tests {
     fn exited(c: &Coordinator, dev: &str, conn: u64, job_id: &str, code: i32) {
         let outcome = mito_proto::JobOutcome { reason: mito_proto::ExitReason::Exited, exit_code: Some(code), peak_mem_mb: None, duration_ms: 1 };
         c.worker_message(dev, conn, WorkerMsg::JobExited { job_id: job_id.to_string(), outcome });
+    }
+
+    #[test]
+    fn a_job_stopped_for_memory_without_a_limit_blames_the_device() {
+        let c = coord();
+        let (dev, conn) = one_device(&c);
+        let job = c.submit(JobSpec::shell("true")).unwrap();
+        {
+            let mut inner = c.lock();
+            let e = inner.jobs.get_mut(&job.id).unwrap();
+            e.job.state = JobState::Running;
+            e.job.device_id = Some(dev.clone());
+        }
+        let outcome = mito_proto::JobOutcome { reason: ExitReason::MemoryExceeded, exit_code: Some(137), peak_mem_mb: Some(620), duration_ms: 1 };
+        c.worker_message(&dev, conn, WorkerMsg::JobExited { job_id: job.id.clone(), outcome });
+        // Over the share or out of memory altogether: the worker's log says which.
+        assert_eq!(c.job(&job.id).unwrap().error.as_deref(), Some("stopped: its device ran short of memory"));
     }
 
     #[test]
