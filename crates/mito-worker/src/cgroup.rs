@@ -22,6 +22,16 @@ pub fn v2_path(proc_self_cgroup: &str) -> Option<&str> {
     proc_self_cgroup.lines().find_map(|l| l.strip_prefix("0::")).map(str::trim)
 }
 
+/// Bytes really in use: the charged total minus inactive file cache, which
+/// the kernel drops before it kills anything (the same figure `docker stats` shows).
+pub fn working_set(current: u64, memory_stat: &str) -> u64 {
+    let inactive = memory_stat
+        .lines()
+        .find_map(|l| l.strip_prefix("inactive_file ")?.trim().parse::<u64>().ok())
+        .unwrap_or(0);
+    current.saturating_sub(inactive)
+}
+
 /// Total and available memory for the device, given what the OS reports and
 /// the cgroup limit, if any.
 pub fn apply(real_total_mb: u64, real_avail_mb: u64, limit: Option<Limit>) -> (u64, u64) {
@@ -51,7 +61,8 @@ pub fn current() -> Option<Limit> {
             let mut dir = root.join(rel.trim_start_matches('/'));
             loop {
                 if let Some(max) = read(&dir.join("memory.max")).as_deref().and_then(parse_max) {
-                    let used = read(&dir.join("memory.current")).and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+                    let charged = read(&dir.join("memory.current")).and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+                    let used = working_set(charged, &read(&dir.join("memory.stat")).unwrap_or_default());
                     if best.is_none_or(|b| mb(max) < b.limit_mb) {
                         best = Some(Limit { limit_mb: mb(max), used_mb: mb(used) });
                     }
@@ -66,7 +77,10 @@ pub fn current() -> Option<Limit> {
         }
         let v1 = root.join("memory");
         let max = read(&v1.join("memory.limit_in_bytes")).as_deref().and_then(parse_max)?;
-        let used = read(&v1.join("memory.usage_in_bytes")).and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+        let charged = read(&v1.join("memory.usage_in_bytes")).and_then(|t| t.trim().parse().ok()).unwrap_or(0);
+        // cgroup v1 names it total_inactive_file; v2 inactive_file.
+        let stat = read(&v1.join("memory.stat")).unwrap_or_default().replace("total_inactive_file ", "inactive_file ");
+        let used = working_set(charged, &stat);
         Some(Limit { limit_mb: mb(max), used_mb: mb(used) })
     }
     #[cfg(not(target_os = "linux"))]
@@ -104,6 +118,16 @@ mod tests {
         // Over the limit: nothing available, never an underflow.
         assert_eq!(apply(1962, 1500, Some(Limit { limit_mb: 640, used_mb: 700 })), (640, 0));
         assert_eq!(apply(1962, 1500, None), (1962, 1500));
+    }
+
+    #[test]
+    fn page_cache_the_kernel_can_drop_is_not_used() {
+        let stat = "anon 104857600\nfile 524288000\ninactive_file 419430400\nactive_file 104857600\n";
+        // 600 MB charged, 400 MB of it inactive file cache: 200 MB really in use.
+        assert_eq!(working_set(629145600, stat), 209715200);
+        assert_eq!(working_set(629145600, ""), 629145600);
+        // Never below zero, whatever the counters say.
+        assert_eq!(working_set(100, "inactive_file 4096\n"), 0);
     }
 
     #[test]
