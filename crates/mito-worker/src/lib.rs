@@ -63,6 +63,9 @@ pub struct WorkerConfig {
     pub allow_path_workspaces: bool,
     /// Extra or overriding agent CLIs: kind -> executable.
     pub agents: Vec<(String, PathBuf)>,
+    /// Tell the network which agents aren't signed in (so jobs skip them).
+    /// Off for stand-in agents, which have no login to find.
+    pub check_sign_in: bool,
     pub docker: bool,
     /// The Linux box (phones): offered as the `linuxbox` backend once installed.
     pub linux_box: Option<linuxbox::BoxConfig>,
@@ -151,6 +154,7 @@ impl WorkerConfig {
             policy: Policy { min_battery: 20.0, only_when_charging: false },
             allow_path_workspaces: false,
             agents: vec![],
+            check_sign_in: true,
             docker: true,
             linux_box: None,
             sharing: Sharing::default(),
@@ -688,7 +692,9 @@ impl Worker {
         let mut r = self.probe.resources(jobs_mem, &self.cfg.policy);
         r.mito_mem_mb = self.procs.borrow().process_mem_mb(std::process::id());
         // A sign-in shows up within a few seconds; the check is a few file lookups.
-        if self.signed_out.1.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
+        if !self.cfg.check_sign_in {
+            self.signed_out = (Vec::new(), Some(Instant::now()));
+        } else if self.signed_out.1.is_none_or(|t| t.elapsed() > Duration::from_secs(5)) {
             let installed: Vec<String> = self.host_agents.iter().map(|a| a.kind.clone()).collect();
             let mut out = signin::signed_out(&installed);
             if let Some(b) = self.cfg.linux_box.as_ref().filter(|b| b.is_installed()) {

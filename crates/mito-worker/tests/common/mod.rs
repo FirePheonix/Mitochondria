@@ -60,6 +60,8 @@ pub fn device_cfg(url: &str, dirs: &mut Vec<PathBuf>, name: &str, mem_mb: u64) -
     cfg.device_id = Some(format!("dev-{name}"));
     cfg.reserve_mb = Some(0);
     cfg.docker = false;
+    // Stand-in agents have no login; jobs must still reach them.
+    cfg.check_sign_in = false;
     cfg.sim = Simulation { mem_mb: Some(mem_mb), cpus: Some(4), ..Default::default() };
     cfg.policy = Policy { min_battery: 20.0, only_when_charging: false };
     cfg
