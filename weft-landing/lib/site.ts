@@ -1,7 +1,7 @@
 export const REPO = "https://github.com/FirePheonix/agent-distib-compute";
 export const RELEASES = `${REPO}/releases/latest`;
 export const DL = `${RELEASES}/download`;
-export const VERSION = "0.1.4";
+export const VERSION = "0.1.5";
 /* v0.1.4 went out under the old name, Weft. Releases after it are named
    Mitochondria-<version>-* (apps) and mito-* (command line), so bumping
    VERSION past 0.1.4 switches the links over on its own. */

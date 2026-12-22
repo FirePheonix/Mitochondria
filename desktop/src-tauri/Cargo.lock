@@ -2385,6 +2385,102 @@ dependencies = [
 ]
 
 [[package]]
+name = "mito-coordinator"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "axum",
+ "chrono",
+ "chrono-tz",
+ "clap",
+ "futures-util",
+ "iana-time-zone",
+ "mito-proto",
+ "reqwest",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+]
+
+[[package]]
+name = "mito-desktop"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "mito-coordinator",
+ "mito-proto",
+ "mito-runtime",
+ "mito-worker",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tauri",
+ "tauri-build",
+ "tauri-plugin-autostart",
+ "tauri-plugin-single-instance",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
+name = "mito-proto"
+version = "0.1.5"
+dependencies = [
+ "chrono",
+ "serde",
+ "serde_json",
+ "uuid",
+]
+
+[[package]]
+name = "mito-runtime"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "mito-coordinator",
+ "mito-proto",
+ "mito-worker",
+ "reqwest",
+ "serde",
+ "serde_json",
+ "tokio",
+ "tracing",
+]
+
+[[package]]
+name = "mito-worker"
+version = "0.1.5"
+dependencies = [
+ "anyhow",
+ "base64 0.22.1",
+ "chrono",
+ "clap",
+ "flate2",
+ "futures-util",
+ "libc",
+ "mito-proto",
+ "portable-pty",
+ "serde",
+ "serde_json",
+ "sha2",
+ "socket2",
+ "sysinfo",
+ "tar",
+ "tokio",
+ "tokio-tungstenite 0.30.0",
+ "tracing",
+ "tracing-subscriber",
+ "uuid",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "muda"
 version = "0.22.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5138,102 +5234,6 @@ dependencies = [
  "thiserror 2.0.21",
  "windows",
  "windows-core",
-]
-
-[[package]]
-name = "mito-coordinator"
-version = "0.1.4"
-dependencies = [
- "anyhow",
- "axum",
- "chrono",
- "chrono-tz",
- "clap",
- "futures-util",
- "iana-time-zone",
- "reqwest",
- "rusqlite",
- "serde",
- "serde_json",
- "sha2",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "uuid",
- "mito-proto",
-]
-
-[[package]]
-name = "mito-desktop"
-version = "0.1.4"
-dependencies = [
- "anyhow",
- "reqwest",
- "serde",
- "serde_json",
- "tauri",
- "tauri-build",
- "tauri-plugin-autostart",
- "tauri-plugin-single-instance",
- "tokio",
- "tracing",
- "tracing-subscriber",
- "mito-coordinator",
- "mito-proto",
- "mito-runtime",
- "mito-worker",
-]
-
-[[package]]
-name = "mito-proto"
-version = "0.1.4"
-dependencies = [
- "chrono",
- "serde",
- "serde_json",
- "uuid",
-]
-
-[[package]]
-name = "mito-runtime"
-version = "0.1.4"
-dependencies = [
- "anyhow",
- "reqwest",
- "serde",
- "serde_json",
- "tokio",
- "tracing",
- "mito-coordinator",
- "mito-proto",
- "mito-worker",
-]
-
-[[package]]
-name = "mito-worker"
-version = "0.1.4"
-dependencies = [
- "anyhow",
- "base64 0.22.1",
- "chrono",
- "clap",
- "flate2",
- "futures-util",
- "libc",
- "portable-pty",
- "serde",
- "serde_json",
- "sha2",
- "socket2",
- "sysinfo",
- "tar",
- "tokio",
- "tokio-tungstenite 0.30.0",
- "tracing",
- "tracing-subscriber",
- "uuid",
- "mito-proto",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

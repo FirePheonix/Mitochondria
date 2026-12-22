@@ -2,11 +2,14 @@ Mitochondria turns your laptops, desktops and Android phone into one network for
 
 ## New in this release
 
-- **A new desktop app.** It is built on Electron, and Mitochondria's work now runs in a background service (`mitod`). Closing the window, or quitting the app, keeps your computer sharing. It has a redesigned interface, a quick-open bar (Ctrl K), and the agents' own logos.
-- **Terminals.** Open Claude Code, Codex, Gemini CLI, OpenCode or a shell on any of your devices and type into it from the desktop app or your phone. A grid view shows every running agent side by side.
-- **Sessions you can continue.** Pick up an agent's session where it stopped, with a summary of what it did.
-- **The phone app** has a Terminals tab and a lighter, cleaner look.
-- **Sign in with Google** (early). Settings, then Account, signs the app in through your browser. Nothing needs an account yet.
+- **No accounts, anywhere.** The desktop app's optional Google sign-in is gone and the website is fully static. Devices pair with a 6-digit code, straight over your own network.
+- **Let your agents use Mitochondria.** One click on the main laptop (Home, or Settings → This device) adds Mitochondria's MCP server to Claude Code, Codex, Gemini CLI and OpenCode. Restart the agent and ask it, for example, "Use mito to run the test suite on whichever of my devices has the most free memory".
+- **Sign a device in to Claude Code from the device itself.** Devices that aren't signed in say so, jobs skip them, and a **Sign in** chip opens a private terminal there. Nothing it shows is stored.
+- **The cell, explained.** Your main laptop is the nucleus, your network the membrane, each device a cell, spare memory and CPU the ATP. A first-run tour, hover cards on the sidebar and Help → How it works walk through it with short animations.
+- **A new look**: darker, quieter, with the black-on-white Mitochondria icon.
+- **Phone app**: the Android build is current again (a library it bundles moved upstream).
+
+Licensed under Apache-2.0.
 
 ## Which file do I need?
 
