@@ -164,6 +164,7 @@ export function DevicePeek({ deviceId, full }: { deviceId: string; full: boolean
               ["Disk", `${gb(r.disk_available_mb)} free of ${gb(r.disk_total_mb)}`],
               ["Battery", r.battery ? `${Math.round(r.battery.percent)}%${r.battery.charging ? ", charging" : ""}` : null],
               ["Not sharing", r.not_accepting_reason],
+              ["Toolchains", d.info.toolchains?.length ? <span className="flex flex-wrap gap-1.5">{d.info.toolchains.map((t) => <Chip key={t.name}>{t.name}<span className="font-mono text-faint">{t.version}</span></Chip>)}</span> : "-"],
               ["Agents", d.info.agents.length ? <span className="flex flex-wrap gap-1.5">{d.info.agents.map((a) => <Chip key={a.kind}><AgentIcon agent={a.kind} size={12} />{agentName(a.kind)}</Chip>)}</span> : "-"],
               ["Standby", isStandby ? (cluster?.fallbacks?.length ? `Takes over at ${cluster.fallbacks[0]} if the main machine goes away` : "Chosen; it hasn't pulled a copy yet") : null],
               ["Last seen", d.online ? "now" : ago(d.last_seen_ms)],

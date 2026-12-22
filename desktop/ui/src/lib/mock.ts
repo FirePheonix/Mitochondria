@@ -20,11 +20,12 @@ let app: AppState = {
 let autostart = true;
 let account: { user: { sub: string; email: string; name: string }; expires_at: number; server: string } | null = null;
 
-const dev = (id: string, name: string, platform: string, os: string, o: Partial<Device["resources"]> & { online?: boolean; agents?: string[]; running?: string[]; draining?: boolean } = {}): Device => ({
+const dev = (id: string, name: string, platform: string, os: string, o: Partial<Device["resources"]> & { online?: boolean; agents?: string[]; running?: string[]; draining?: boolean; tools?: Record<string, string> } = {}): Device => ({
   info: {
     device_id: id, name, platform, os_version: os, arch: "x86_64", hostname: name.toUpperCase(),
     agents: (o.agents ?? []).map((k) => ({ kind: k, path: `/usr/bin/${k}` })), remote_share: true, reserve_mb: 2048, worker_version: "0.1.3",
     can_standby: platform !== "android",
+    toolchains: Object.entries(o.tools ?? {}).map(([name, version]) => ({ name, version })),
   },
   resources: {
     cpu_cores: o.cpu_cores ?? 8, cpu_usage: o.cpu_usage ?? 18, mem_total_mb: o.mem_total_mb ?? 16384, mem_available_mb: o.mem_available_mb ?? 9000,
@@ -36,9 +37,9 @@ const dev = (id: string, name: string, platform: string, os: string, o: Partial<
 });
 
 const devices: Device[] = [
-  dev("dev-desktop", "desktop", "windows", "Windows 11", { cpu_cores: 12, mem_total_mb: 32768, mem_available_mb: 17400, cpu_usage: 34, share: { mem_mb: 12288 }, agents: ["claude", "codex", "opencode"], running: ["j-refactor", "j-bench"] }),
-  dev("dev-mbp", "macbook", "macos", "macOS 15.2", { cpu_cores: 10, mem_total_mb: 16384, mem_available_mb: 6100, cpu_usage: 52, battery: { percent: 64, charging: false }, agents: ["claude", "gemini"], running: ["j-docs"] }),
-  dev("dev-linux", "build-box", "linux", "Ubuntu 24.04", { cpu_cores: 16, mem_total_mb: 65536, mem_available_mb: 52000, cpu_usage: 6, agents: ["claude", "codex", "aider"], running: [] }),
+  dev("dev-desktop", "desktop", "windows", "Windows 11", { cpu_cores: 12, mem_total_mb: 32768, mem_available_mb: 17400, cpu_usage: 34, share: { mem_mb: 12288 }, agents: ["claude", "codex", "opencode"], running: ["j-refactor", "j-bench"], tools: { node: "22.12.0", python: "3.11.15", rust: "1.97.1", go: "1.27.4", git: "2.46.0", docker: "29.10.2" } }),
+  dev("dev-mbp", "macbook", "macos", "macOS 15.2", { cpu_cores: 10, mem_total_mb: 16384, mem_available_mb: 6100, cpu_usage: 52, battery: { percent: 64, charging: false }, agents: ["claude", "gemini"], running: ["j-docs"], tools: { node: "20.18.1", python: "3.12.4", git: "2.47.1" } }),
+  dev("dev-linux", "build-box", "linux", "Ubuntu 24.04", { cpu_cores: 16, mem_total_mb: 65536, mem_available_mb: 52000, cpu_usage: 6, agents: ["claude", "codex", "aider"], running: [], tools: { node: "22.12.0", python: "3.12.3", rust: "1.97.1", gcc: "13.3.0", cmake: "3.28.3", git: "2.43.0" } }),
   dev("dev-pixel", "pixel", "android", "Android 15", { cpu_cores: 8, mem_total_mb: 8192, mem_available_mb: 2100, online: false, agents: [] }),
 ];
 

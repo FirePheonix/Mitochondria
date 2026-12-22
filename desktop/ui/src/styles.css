@@ -161,6 +161,11 @@
   .mark[aria-current="page"]::before, .mark[data-selected="true"]::before { opacity: 1; transform: none; }
   .mark:hover::before { opacity: .35; transform: scaleY(.7); }
   .pill { display: inline-flex; height: 18px; min-width: 18px; align-items: center; justify-content: center; border-radius: 9px; padding: 0 6px; font-size: 11px; font-variant-numeric: tabular-nums; background: var(--chip); color: var(--muted); }
+  /* The small meter in lists and the sidebar: one row of 3 px cells. */
+  .pixel-meter { display: flex; height: 4px; width: 100%; background: var(--active);
+    -webkit-mask: linear-gradient(90deg, #000 3px, transparent 0) 0 0 / 4px 4px; mask: linear-gradient(90deg, #000 3px, transparent 0) 0 0 / 4px 4px; }
+  .pixel-meter > i { display: block; height: 100%; background: var(--ink); }
+  .pixel-meter.warn > i { background: var(--orange); }
   .pill.live { background: var(--ember-soft); color: var(--ember); }
 }
 
@@ -260,15 +265,19 @@ input, textarea, select { font: inherit; letter-spacing: inherit; color: inherit
 .cristae.faint { opacity: .22; }
 @media (prefers-reduced-motion: reduce) { .pulse, .fade-in, .slide-in, .drop-in, .cristae { animation: none; } }
 
-/* Memory bar (drawn by shared/memory-bar.js). */
-.mbar-track { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--active); gap: 1px; }
-.mbar-seg { display: block; min-width: 2px; }
+/* Memory bar (drawn by shared/memory-bar.js), cut into square cells:
+   two rows of 5 px pixels with a 1 px gap. Your jobs in ink, Mitochondria
+   itself in ember, everything else quiet. */
+.mbar-track { display: flex; height: 11px; overflow: hidden; gap: 0; background: var(--active);
+  -webkit-mask: linear-gradient(90deg, #000 5px, transparent 0) 0 0 / 6px 6px, linear-gradient(#000 5px, transparent 0) 0 0 / 6px 6px;
+  -webkit-mask-composite: source-in; mask: linear-gradient(90deg, #000 5px, transparent 0) 0 0 / 6px 6px, linear-gradient(#000 5px, transparent 0) 0 0 / 6px 6px; mask-composite: intersect; }
+.mbar-seg { display: block; min-width: 6px; }
 .mbar-other { background: var(--faint); }
-.mbar-mito { background: var(--violet); }
+.mbar-mito { background: var(--ember); }
 .mbar-job { background: var(--ink); }
-.mbar-free { background: color-mix(in srgb, var(--green) 45%, transparent); }
-.mbar-reserve { background: repeating-linear-gradient(135deg, var(--line-strong) 0 3px, transparent 3px 6px); }
-.mbar.over .mbar-track { box-shadow: 0 0 0 1px var(--orange); }
+.mbar-free { background: color-mix(in srgb, var(--green) 30%, transparent); }
+.mbar-reserve { background: var(--line-strong); }
+.mbar.over .mbar-track { background: color-mix(in srgb, var(--orange) 25%, transparent); }
 .mbar-legend { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 8px; font-size: 11.5px; color: var(--muted); }
 .mbar-key { display: inline-flex; align-items: center; gap: 6px; }
 .mbar-dot { width: 8px; height: 8px; border-radius: 2px; display: inline-block; }

@@ -181,7 +181,7 @@ export function Kv({ rows }: { rows: [string, ReactNode][] }) {
 }
 
 export function Meter({ value, warn }: { value: number; warn?: boolean }) {
-  return <div className="h-1 w-full overflow-hidden rounded-full bg-active"><i className={cx("block h-full rounded-full", warn ? "bg-orange" : "g-fill")} style={{ width: `${Math.max(0, Math.min(100, value))}%` }} /></div>;
+  return <div className={cx("pixel-meter", warn && "warn")}><i style={{ width: `${Math.max(0, Math.min(100, value))}%` }} /></div>;
 }
 
 export function Avatar({ name, size = 22 }: { name: string; size?: number }) {

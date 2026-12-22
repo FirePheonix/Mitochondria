@@ -72,6 +72,8 @@ export interface Device {
     worker_version?: string;
     /** Runs the desktop app, so it can be the standby. */
     can_standby?: boolean;
+    /** Common toolchains found on the device, with a bare version number. */
+    toolchains?: { name: string; version: string }[];
   };
   resources: {
     cpu_cores: number;

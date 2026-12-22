@@ -186,7 +186,7 @@ export function Sidebar({ route }: { route: Route }) {
                     <span className={dv.online ? "" : "opacity-40 grayscale"}><PlatformIcon platform={dv.info.platform} size={14} /></span>
                     <span className="flex-1 truncate">{dv.info.name}</span>
                     {dv.online
-                      ? <span className="h-1 w-9 overflow-hidden rounded-full bg-chip"><i className="block h-full rounded-full g-fill" style={{ width: `${Math.max(6, used * 100)}%` }} /></span>
+                      ? <span className="pixel-meter w-9"><i style={{ width: `${Math.max(8, used * 100)}%` }} /></span>
                       : <span className="text-[11px]">offline</span>}
                   </a>
                 );

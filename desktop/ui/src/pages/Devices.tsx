@@ -6,7 +6,7 @@ import { DevicePeek, DeviceStatusChip } from "../components/device";
 import { AgentIcon } from "../components/AgentIcon";
 import { platformIcon } from "../components/jobparts";
 import { PageHeader } from "../components/layout";
-import { Button, Chip, Empty, Meter } from "../components/ui";
+import { Button, Empty, Meter } from "../components/ui";
 
 export function Devices({ route }: { route: Route }) {
   const { devices, app, myDeviceId } = useStore();
@@ -34,8 +34,8 @@ export function Devices({ route }: { route: Route }) {
                       className={`flex h-12 items-center gap-3 border-b border-line px-4 no-underline hover:bg-hover ${route.id === d.info.device_id ? "bg-active" : ""}`}>
                       <span className="flex min-w-0 flex-1 items-center gap-2.5">
                         <span className="text-muted">{platformIcon(d.info.platform, 16)}</span>
-                        <span className="min-w-0"><span className="flex items-center gap-1.5 text-base font-medium"><span className="truncate">{d.info.name}</span>{d.info.device_id === myDeviceId && <Chip>This computer</Chip>}</span>
-                          <span className="block truncate text-xs text-faint">{d.info.os_version}{r.battery ? `, ${Math.round(r.battery.percent)}%${r.battery.charging ? " charging" : ""}` : ""}</span></span>
+                        <span className="min-w-0"><span className="block truncate text-base font-medium">{d.info.name}</span>
+                          <span className="block truncate text-xs text-faint">{d.info.device_id === myDeviceId && <span className="text-muted">This computer · </span>}{d.info.os_version}{r.battery ? `, ${Math.round(r.battery.percent)}%${r.battery.charging ? " charging" : ""}` : ""}</span></span>
                       </span>
                       <span className="w-28 text-xs text-muted">{d.online ? <><span className="tabular-nums">{Math.round(r.cpu_usage)}%</span> of {r.cpu_cores} cores<div className="mt-1"><Meter value={r.cpu_usage} /></div></> : "-"}</span>
                       <span className="w-40 text-xs text-muted">{d.online ? <><span className="tabular-nums">{gb(r.mem_available_mb)}</span> free of {gb(r.mem_total_mb)}<div className="mt-1"><Meter value={used} warn={used > 85} /></div></> : "-"}</span>
