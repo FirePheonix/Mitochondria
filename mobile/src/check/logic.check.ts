@@ -5,7 +5,7 @@ import { mix, parse } from "../color.ts";
 import { cristae } from "../cristae.ts";
 import { AGENT_OPTIONS, NODE_SHA256, agentOption, installScript } from "../agents.ts";
 import { keptMb, segments, SHARE_FLOOR_MB, summary } from "../memory.ts";
-import { needsSignIn, signInLink } from "../signin.ts";
+import { deviceCode, needsSignIn, signInLink, signInScript } from "../signin.ts";
 import { SPRITES } from "../sprites.ts";
 import { TAB_PARTS, TOUR_STEPS, readThemePref, tourDue, tourSteps, type Tab } from "../tour.ts";
 
@@ -71,6 +71,13 @@ assert.equal(
   signInLink("Open:\r\n\x1b[2mhttps://claude.ai/oauth/authorize?code=true&client\r\n_id=abc\x1b[0m\r\n\r\nPaste code here"),
   "https://claude.ai/oauth/authorize?code=true&client_id=abc",
 );
+// Claude Code's clipboard copy of the link (OSC 52) beats a shortened one drawn on screen.
+const fullLink = "https://claude.ai/oauth/authorize?code=true&client_id=9d1c&state=abc";
+assert.equal(signInLink(`\x1b]52;c;${Buffer.from(fullLink).toString("base64")}\x07https://claude.ai/oauth/authorize?z-o-Wow\r\n`), fullLink);
+// Each agent signs in without a browser on the device; Codex with a one-time code.
+const boxDev = { info: { platform: "android", agents: [{ kind: "codex", path: "/usr/local/bin/codex" }] } };
+assert.equal(signInScript("codex", boxDev), "'/usr/local/bin/codex' login --device-auth");
+assert.equal(deviceCode("Enter this one-time code ABCD-12EF"), "ABCD-12EF");
 
 // The backdrop: the same squares for the same size, inside the grid, mostly in the lower half (the membranes).
 const a = cristae(98, 200), b = cristae(98, 200);
