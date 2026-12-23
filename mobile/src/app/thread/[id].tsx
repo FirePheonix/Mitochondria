@@ -29,7 +29,7 @@ function Page({ id, near, width }: { id: string; near: boolean; width: number })
           </Pressable>
         )) : null}
       </View>
-      {effective === "transcript" && log?.A ? <TranscriptView log={log} job={job} /> : <TerminalView log={log} />}
+      {effective === "transcript" && log?.A ? <TranscriptView log={log} job={job} /> : <TerminalView log={log} cols={job.spec.pty?.cols} />}
       {job.spec.pty && api && effective === "terminal" ? <TerminalInput api={api} jobId={job.id} disabled={job.state !== "running"} /> : null}
     </View>
   );

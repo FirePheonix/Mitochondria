@@ -1,9 +1,10 @@
 // Renders an agent's output on the phone: the shared parser (../../shared)
 // turns log chunks into entries; this file only draws them.
 import { useEffect, useRef, useState } from "react";
-import { ScrollView, Text, View, type ScrollViewInstance } from "react-native";
+import { Pressable, ScrollView, Text, View, type ScrollViewInstance } from "react-native";
 import { useStore } from "./store";
 import { mono, useTheme } from "./theme";
+import { fitFontSize, TERM_PAD } from "./termfit";
 import { ThreadLog, ansiToSpans, isLive, shortCount, shortMs, type Entry } from "./shared";
 import type { Job, LogChunk } from "./types";
 
@@ -143,14 +144,20 @@ export function TranscriptView({ log, job }: { log: ThreadLog | null; job: Job }
 }
 
 /** Raw output with colours, for agents with no transcript adapter. */
-export function TerminalView({ log }: { log: ThreadLog | null }) {
+/** A terminal's screen. Programs like Claude Code draw for the terminal's full width
+ *  (`cols`), so the text is scaled to fit the phone's width and nothing wraps; Zoom
+ *  shows it at reading size, scrolled sideways. */
+export function TerminalView({ log, cols }: { log: ThreadLog | null; cols?: number }) {
   const t = useTheme();
   const scroller = useRef<ScrollViewInstance>(null);
+  const [width, setWidth] = useState(0);
+  const [zoom, setZoom] = useState(false);
   const lines = log ? ansiToSpans(log.term).slice(-800) : [];
-  return (
-    <ScrollView ref={scroller} onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })} style={{ backgroundColor: t.term }} contentContainerStyle={{ padding: 12 }}>
-      {!lines.length ? <Text style={{ color: t.faint, fontFamily: mono, fontSize: 12 }}>No output yet.</Text> : null}
-      <Text selectable style={{ fontFamily: mono, fontSize: 12, lineHeight: 17, color: t.text2 }}>
+  const widest = cols ?? Math.max(40, ...lines.map((l) => l.reduce((n, sp) => n + sp.text.length, 0)));
+  const fit = fitFontSize(width, widest);
+  const size = zoom ? 12 : fit;
+  const body = (
+      <Text selectable style={{ fontFamily: mono, fontSize: size, lineHeight: Math.round(size * 1.4), color: t.text2 }}>
         {lines.map((l, i) => (
           <Text key={i}>
             {l.map((sp, k) => (
@@ -160,6 +167,19 @@ export function TerminalView({ log }: { log: ThreadLog | null }) {
           </Text>
         ))}
       </Text>
-    </ScrollView>
+  );
+  return (
+    <View style={{ flex: 1, backgroundColor: t.term }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+      <ScrollView ref={scroller} onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })} contentContainerStyle={{ padding: TERM_PAD }}>
+        {!lines.length ? <Text style={{ color: t.faint, fontFamily: mono, fontSize: 12 }}>No output yet.</Text> : null}
+        {zoom ? <ScrollView horizontal showsHorizontalScrollIndicator>{body}</ScrollView> : body}
+      </ScrollView>
+      {fit < 12 && lines.length ? (
+        <Pressable onPress={() => setZoom((z) => !z)} hitSlop={8} accessibilityRole="button"
+          style={{ position: "absolute", top: 8, right: 8, paddingHorizontal: 10, paddingVertical: 5, borderRadius: 7, backgroundColor: t.panel, borderWidth: 1, borderColor: t.border2 }}>
+          <Text style={{ color: t.text, fontSize: 12, fontWeight: "600" }}>{zoom ? "Fit" : "Zoom"}</Text>
+        </Pressable>
+      ) : null}
+    </View>
   );
 }

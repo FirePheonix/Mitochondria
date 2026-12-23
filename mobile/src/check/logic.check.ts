@@ -6,6 +6,7 @@ import { cristae } from "../cristae.ts";
 import { AGENT_OPTIONS, NODE_SHA256, agentOption, installScript } from "../agents.ts";
 import { keptMb, segments, SHARE_FLOOR_MB, summary } from "../memory.ts";
 import { deviceCode, needsSignIn, signInLink, signInScript } from "../signin.ts";
+import { fitFontSize } from "../termfit.ts";
 import { SPRITES } from "../sprites.ts";
 import { TAB_PARTS, TOUR_STEPS, readThemePref, tourDue, tourSteps, type Tab } from "../tour.ts";
 
@@ -78,6 +79,12 @@ assert.equal(signInLink(`\x1b]52;c;${Buffer.from(fullLink).toString("base64")}\x
 const boxDev = { info: { platform: "android", agents: [{ kind: "codex", path: "/usr/local/bin/codex" }] } };
 assert.equal(signInScript("codex", boxDev), "'/usr/local/bin/codex' login --device-auth");
 assert.equal(deviceCode("Enter this one-time code ABCD-12EF"), "ABCD-12EF");
+// An 80-column terminal fits a phone's width without wrapping; a narrow one reads at full size.
+assert.equal(fitFontSize(392, 80), 7.25);
+assert.ok(fitFontSize(392, 80) * 0.62 * 80 <= 392 - 24, "80 columns fit inside the padding");
+assert.equal(fitFontSize(392, 40), 12);
+assert.equal(fitFontSize(200, 200), 5, "never smaller than 5");
+assert.equal(fitFontSize(0, 80), 12, "before layout: full size");
 
 // The backdrop: the same squares for the same size, inside the grid, mostly in the lower half (the membranes).
 const a = cristae(98, 200), b = cristae(98, 200);

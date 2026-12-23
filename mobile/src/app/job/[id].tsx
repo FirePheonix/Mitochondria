@@ -137,7 +137,7 @@ export default function JobDetail() {
         ) : (
           <>
             {job.error ? <Text style={{ color: t.red, padding: 12 }}>{job.error}</Text> : null}
-            <TerminalView log={termLog} />
+            <TerminalView log={termLog} cols={job.spec.pty?.cols} />
             <View style={{ paddingBottom: insets.bottom, backgroundColor: t.panel }}>
               {api ? <TerminalInput api={api} jobId={job.id} disabled={job.state !== "running"} /> : null}
             </View>
