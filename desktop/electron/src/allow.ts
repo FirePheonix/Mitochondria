@@ -10,8 +10,23 @@ export function allowedUrl(url: string): boolean {
   return !(rest.includes('..') || rest.includes('%2e') || rest.includes('%2f') || rest.includes('%5c') || rest.includes('//'));
 }
 
-/** Hosts where an agent's own sign-in page lives (Claude Code's OAuth). */
-const SIGN_IN_HOSTS = ['claude.ai', 'console.anthropic.com', 'platform.claude.com'];
+/** Where each agent's own sign-in page lives: host, and the paths that are sign-in pages.
+ *  Claude Code (Anthropic's OAuth), Codex (OpenAI's OAuth and device page), Gemini CLI
+ *  (Google's OAuth), and GitHub's device page (OpenCode's Copilot sign-in). */
+const SIGN_IN_PAGES: Record<string, string[]> = {
+  'claude.ai': ['/oauth/'],
+  'console.anthropic.com': ['/oauth/'],
+  'platform.claude.com': ['/oauth/'],
+  'auth.openai.com': ['/oauth/', '/codex/device'],
+  'accounts.google.com': ['/o/oauth2/'],
+  'github.com': ['/login/device'],
+};
+
+/** Our own pages may use the clipboard (copy buttons, and copy and paste in the
+ *  terminals); every other permission, and every other page, is refused. */
+export function allowedPermission(permission: string, url: string, entry: string): boolean {
+  return (permission === 'clipboard-read' || permission === 'clipboard-sanitized-write') && url.startsWith(entry);
+}
 
 /** A sign-in link an agent printed in a sign-in terminal: https, one of the
  *  agent's own hosts exactly, its OAuth path, and nothing a shell could read. */
@@ -24,6 +39,7 @@ export function allowedSignInUrl(url: string): boolean {
   } catch {
     return false;
   }
-  return u.protocol === 'https:' && SIGN_IN_HOSTS.includes(u.hostname) && u.port === '' && u.username === '' && u.password === ''
-    && u.pathname.startsWith('/oauth/');
+  const paths = Object.hasOwn(SIGN_IN_PAGES, u.hostname) ? SIGN_IN_PAGES[u.hostname] : [];
+  return u.protocol === 'https:' && u.port === '' && u.username === '' && u.password === ''
+    && paths.some((p) => (p.endsWith('/') ? u.pathname.startsWith(p) : u.pathname === p || u.pathname.startsWith(`${p}/`)));
 }

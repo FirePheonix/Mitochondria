@@ -1,6 +1,7 @@
 import { app, BrowserWindow, nativeTheme, session } from 'electron';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
+import { allowedPermission } from './allow';
 import { onWindowTheme, registerBridge } from './bridge';
 import { ensureDaemon } from './daemon';
 import { uiDir } from './paths';
@@ -96,7 +97,9 @@ if (!SMOKE && !app.requestSingleInstanceLock()) {
   app.on('second-instance', showMain);
 
   app.whenReady().then(async () => {
-    session.defaultSession.setPermissionRequestHandler((_wc, _perm, cb) => cb(false));
+    // Everything is refused, except the clipboard for our own pages (see allow.ts).
+    session.defaultSession.setPermissionRequestHandler((_wc, perm, cb, details) => cb(allowedPermission(perm, details.requestingUrl ?? '', ENTRY)));
+    session.defaultSession.setPermissionCheckHandler((_wc, perm, origin) => allowedPermission(perm, `${origin}/`, ENTRY));
     session.defaultSession.webRequest.onHeadersReceived((details, cb) => {
       cb({ responseHeaders: { ...details.responseHeaders, 'Content-Security-Policy': [CSP] } });
     });
