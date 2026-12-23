@@ -1,6 +1,8 @@
 <div align="center">
 
-<video src="https://github.com/FirePheonix/Mitochondria/raw/main/docs/readme/mitochondria-ident.mp4" autoplay loop muted playsinline width="100%"></video>
+<a href="docs/readme/mitochondria-ident.mp4"><img src="docs/readme/ident.webp" alt="Mitochondria: run your coding agents on the devices you already own" width="100%"></a>
+
+<sub>🔊 <a href="docs/readme/mitochondria-ident.mp4">Watch it with sound</a></sub>
 
 # Mitochondria
 
