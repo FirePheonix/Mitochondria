@@ -323,7 +323,7 @@ See [docs/monitoring.md](docs/monitoring.md).
 | **Same Wi-Fi** | The coordinator broadcasts a beacon on UDP 47070, so a new device finds it with just the code. |
 | **Different networks** | Put [Tailscale](https://tailscale.com) on each device and use the coordinator's Tailscale address. WireGuard then encrypts everything between them. |
 | **Android app** | Install the APK, pair it, and turn on **Share this phone**. The worker runs as a foreground service and stops taking new jobs below the battery level you pick. |
-| **Linux box** | Under **This phone**, **Install the Linux box** unpacks Ubuntu 24.04 inside the app (about 30 MB, hash-checked), so jobs get `apt`, `npm`, `python` and `git` with no Termux. From the next release, **This phone → Agents** installs Claude Code, Codex, Gemini CLI or OpenCode into it, so agent jobs can land on the phone too. [More](docs/linux-box.md) |
+| **Linux box** | Under **This phone**, **Install the Linux box** unpacks Ubuntu 24.04 inside the app (about 30 MB, hash-checked), so jobs get `apt`, `npm`, `python` and `git` with no Termux. **This phone → Agents** installs Claude Code, Codex, Gemini CLI or OpenCode into it, so agent jobs can land on the phone too. [More](docs/linux-box.md) |
 | **Termux** | In the desktop app, **Add a device → Android phone** gives you one command to paste into Termux. |
 | **Background service** | [systemd](packaging/systemd/mito-worker.service) on Linux, [launchd](packaging/launchd/dev.mito.worker.plist) on macOS, [a Scheduled Task](packaging/windows/install-worker.ps1) on Windows. |
 

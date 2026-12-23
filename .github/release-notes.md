@@ -2,13 +2,11 @@ Mitochondria turns your laptops, desktops and Android phone into one network for
 
 ## New in this release
 
-- **The phone app has everything the desktop has.** The cell's characters on each tab (long-press one to see what it is), the first-run tour, How it works with the animated stories, Settings with dark and light, and signing a device in to Claude Code straight from your phone.
-- **The memory you give a phone is the memory it uses.** Pick 2 GB and Mitochondria can use all 2 GB whenever the phone has it free, always leaving 768 MB for Android and your apps. Before, a phone kept a third of itself back whatever you chose, so a 2 GB phone was offered a few hundred MB. "No limit" is now called "Automatic", since it keeps that cautious third.
-- **It says why.** Under every memory bar, on the desktop and the phone: "can use all 2.0 GB you chose", or "less than the 2.0 GB you chose: the phone has only 1.5 GB free".
-- **The Mitochondria icon on Android**, in place of the placeholder.
-- **Clearer This phone tab**: coding agents like Claude Code run on your computers, not on the phone; the phone takes commands, and the Linux box gives them Ubuntu's tools.
+- **Install Claude Code on your phone.** Under **This phone**, a new **Agents** card installs Claude Code, Codex, Gemini CLI or OpenCode inside the phone's Linux box with one tap, and shows the install as it happens. Then sign it in from the same card.
+- **Agents on the phone take real work.** Once an agent is installed there, the phone tells your network, and your laptop's Claude Code can hand agents to the phone like any other device. Send it smaller tasks: it's slower than a computer.
+- **Terminals and repository jobs on a phone use its Linux box** automatically, so `git`, `npm` and the rest are there.
 
-Update the main laptop too: it decides how much each device gets.
+Update the main laptop too: it decides which device gets each agent.
 
 Licensed under Apache-2.0.
 
