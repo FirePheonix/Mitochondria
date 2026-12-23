@@ -34,9 +34,7 @@ export function signInScript(agent: string, dv: AgentDevice | undefined): string
  *  Google's OAuth for Gemini CLI, GitHub's device page. */
 const SIGN_IN = /https:\/\/(?:(?:claude\.ai|console\.anthropic\.com|platform\.claude\.com)\/oauth\/|auth\.openai\.com\/(?:oauth\/|codex\/device)|accounts\.google\.com\/o\/oauth2\/|github\.com\/login\/device)/g;
 const URL_CHAR = /[A-Za-z0-9\-._~:/?#[\]@!$&'()*+,;=%]/;
-// eslint-disable-next-line no-control-regex
 const OSC = /\x1b\]([^\x07\x1b]*)(?:\x07|\x1b\\)/g;
-// eslint-disable-next-line no-control-regex
 const CSI = /\x1b\[[0-9;?]*[ -/]*[@-~]/g;
 
 const isSignInUrl = (u: string) => new RegExp(`^(?:${SIGN_IN.source})`).test(u) && [...u].every((c) => URL_CHAR.test(c));

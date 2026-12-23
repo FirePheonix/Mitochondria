@@ -12,14 +12,22 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SignInScene } from "../../iso/signin";
 import { Pixel } from "../../Pixel";
 import { ThreadLog } from "../../shared";
-import { needsSignIn, signInLink } from "../../signin";
+import { deviceCode, needsSignIn, signInLink, signInScript } from "../../signin";
 import { useStore } from "../../store";
 import { TerminalInput } from "../../terminalInput";
-import { agentName, isDone, PHONE_COLS, PHONE_ROWS, scriptFor } from "../../terminals";
+import { agentName, isDone, PHONE_COLS, PHONE_ROWS } from "../../terminals";
 import { TerminalView } from "../../transcript";
-import { useTheme } from "../../theme";
+import { mono, useTheme } from "../../theme";
 import type { Job } from "../../types";
 import { Button } from "../../ui";
+
+/** What to expect while an agent's sign-in starts, by agent. */
+const STARTING: Record<string, (who: string, name: string) => string> = {
+  claude: (who, name) => `${who} is starting on ${name}. If it asks how to sign in, choose your Claude account.`,
+  codex: (who, name) => `${who} is asking OpenAI for a one-time code on ${name}.`,
+  gemini: (who, name) => `${who} is starting on ${name}. If it asks how to sign in, choose Login with Google.`,
+  opencode: (who, name) => `${who} is starting on ${name}. Pick the provider to sign in to, then follow its steps.`,
+};
 
 const SAFE_LINE = "Your login is created on this device and stays there. This terminal isn't recorded.";
 
@@ -39,6 +47,7 @@ export default function SignIn() {
   const [error, setError] = useState<string | null>(null);
   const [job, setJob] = useState<Job | null>(null);
   const [link, setLink] = useState<string | null>(null);
+  const [code, setCode] = useState<string | null>(null);
   const [ended, setEnded] = useState(false);
   const [log, setLog] = useState<{ log: ThreadLog; ver: number } | null>(null);
   const signedIn = phase === "terminal" && !!dv && dv.online && !needsSignIn(dv, agent);
@@ -51,11 +60,12 @@ export default function SignIn() {
     setError(null);
     try {
       const j = await api.openTerminal({
-        name: `Sign in ${who}`, script: scriptFor({ id: agent, label: who, agent }, dv), device: id, mem_mb: 512, cols: PHONE_COLS, rows: PHONE_ROWS, private: true,
+        name: `Sign in ${who}`, script: signInScript(agent, dv), device: id, mem_mb: 512, cols: PHONE_COLS, rows: PHONE_ROWS, private: true,
       });
       setJob(j);
       setEnded(false);
       setLink(null);
+      setCode(null);
       setLog(null);
       setPhase("terminal");
       void refresh().catch(() => {});
@@ -82,6 +92,7 @@ export default function SignIn() {
         if (chunks.length) setLog({ log: tl, ver: tl.ver });
         const l = signInLink(raw);
         if (l) setLink(l);
+        setCode(deviceCode(raw));
         if (isDone(now)) { setEnded(true); void refresh().catch(() => {}); }
       } catch { /* try again next tick */ }
     };
@@ -128,13 +139,20 @@ export default function SignIn() {
             </Pressable>
           ) : null}
         </View>
+        {code && !ended ? (
+          <View style={[st.code, { borderColor: t.border, backgroundColor: t.panel }]}>
+            <Text style={{ color: t.muted, fontSize: 12 }}>Your code</Text>
+            <Text selectable style={{ color: t.text, fontSize: 22, fontWeight: "700", letterSpacing: 4, fontFamily: mono }}>{code}</Text>
+          </View>
+        ) : null}
         <View style={{ flex: 1 }}>
-          <TerminalView log={log?.log ?? null} />
+          <TerminalView log={log?.log ?? null} cols={PHONE_COLS} />
         </View>
         <Text style={{ color: t.muted, fontSize: 12.5, lineHeight: 18, paddingHorizontal: 14, paddingVertical: 8 }}>
           {ended ? `The terminal closed before ${who} finished signing in.`
-            : link ? "Approve in the browser, copy the code it shows, then paste it below and press Send."
-            : `${who} is starting on ${name}. If it asks how to sign in, choose your Claude account.`}
+            : code ? "Open the sign-in page, sign in, and enter the code above. Nothing to paste back: this finishes on its own."
+            : link ? "Open the sign-in page and approve. The page then shows a code: copy it, come back here, paste it below and press Send. The browser doesn't return to the app by itself."
+            : STARTING[agent]?.(who, name) ?? `${who} is starting on ${name}.`}
         </Text>
         {ended ? (
           <View style={{ flexDirection: "row", gap: 10, padding: 14, paddingBottom: insets.bottom + 14 }}>
@@ -143,7 +161,7 @@ export default function SignIn() {
           </View>
         ) : api ? (
           <View style={{ paddingBottom: insets.bottom }}>
-            <TerminalInput api={api} jobId={job.id} disabled={job.state === "queued"} />
+            <TerminalInput api={api} jobId={job.id} disabled={job.state === "queued"} placeholder={link && !code ? "Paste the code from the sign-in page" : undefined} />
           </View>
         ) : null}
       </KeyboardAvoidingView>
@@ -196,6 +214,7 @@ export default function SignIn() {
 }
 
 const st = StyleSheet.create({
+  code: { alignItems: "center", gap: 2, margin: 12, marginBottom: 0, paddingVertical: 10, borderRadius: 10, borderWidth: StyleSheet.hairlineWidth },
   center: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
   bar: { flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: 14, paddingVertical: 8, borderBottomWidth: StyleSheet.hairlineWidth },
   open: { flexDirection: "row", alignItems: "center", gap: 6, height: 30, paddingHorizontal: 10, borderRadius: 8 },

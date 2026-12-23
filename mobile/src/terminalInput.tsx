@@ -11,6 +11,8 @@ export interface TerminalInputProps {
   jobId: string;
   /** Turn the bar off, e.g. once the job has ended. */
   disabled?: boolean;
+  /** What the empty field says. */
+  placeholder?: string;
 }
 
 /** The keys offered next to the text field, and what each sends. */
@@ -22,7 +24,7 @@ export const TERMINAL_KEYS: { label: string; data: string }[] = [
   { label: "Esc", data: "\x1b" },
 ];
 
-export function TerminalInput({ api, jobId, disabled }: TerminalInputProps) {
+export function TerminalInput({ api, jobId, disabled, placeholder = "Type to the terminal" }: TerminalInputProps) {
   const t = useTheme();
   const [text, setText] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -63,7 +65,7 @@ export function TerminalInput({ api, jobId, disabled }: TerminalInputProps) {
           onChangeText={setText}
           onSubmitEditing={submit}
           editable={!disabled}
-          placeholder="Type to the terminal"
+          placeholder={placeholder}
           placeholderTextColor={t.faint}
           autoCapitalize="none"
           autoCorrect={false}
