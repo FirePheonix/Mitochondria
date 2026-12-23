@@ -1,12 +1,12 @@
 import { mountTerminal } from "@shared/terminal.js";
-import { ChevronDown, ExternalLink, Lock, ShieldCheck, SquareTerminal } from "lucide-react";
+import { Check, ChevronDown, Copy, ExternalLink, Lock, ShieldCheck, SquareTerminal } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { app as appApi, call, jobs as jobApi } from "../lib/api";
 import { agentName, isDone } from "../lib/format";
-import { needsSignIn, signInLink } from "../lib/signin";
+import { deviceCode, needsSignIn, signInLink, signInScript } from "../lib/signin";
 import { useStore } from "../lib/store";
 import type { Job } from "../lib/types";
-import { scriptFor, THEME } from "../pages/Terminals";
+import { THEME } from "../pages/Terminals";
 import { Pixel } from "./Pixel";
 import { SignInScene } from "./SignInScene";
 import { Button, Modal } from "./ui";
@@ -31,6 +31,7 @@ export function SignIn({ deviceId, agent = "claude", onClose }: { deviceId: stri
   const [busy, setBusy] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
   const [link, setLink] = useState<string | null>(null);
+  const [code, setCode] = useState<string | null>(null);
   const [ended, setEnded] = useState(false);
   const signedIn = phase === "terminal" && !!dv && dv.online && !needsSignIn(dv, agent);
   const jobRef = useRef<Job | null>(null);
@@ -40,11 +41,12 @@ export function SignIn({ deviceId, agent = "claude", onClose }: { deviceId: stri
     setBusy(true);
     try {
       const j = await jobApi.openTerminal({
-        name: `Sign in ${who}`, script: scriptFor({ agent }, dv), device: deviceId, mem_mb: 512, cols: 110, rows: 26, private: true,
+        name: `Sign in ${who}`, script: signInScript(agent, dv), device: deviceId, mem_mb: 512, cols: 110, rows: 26, private: true,
       });
       setJob(j);
       setEnded(false);
       setLink(null);
+      setCode(null);
       setPhase("terminal");
       void refresh();
     } catch (e) {
@@ -62,8 +64,10 @@ export function SignIn({ deviceId, agent = "claude", onClose }: { deviceId: stri
       try {
         const [logs, now] = await Promise.all([jobApi.logs(job.id, null), jobApi.get(job.id)]);
         if (stop) return;
-        const l = signInLink(logs.map((c) => c.data).join(""));
+        const out = logs.map((c) => c.data).join("");
+        const l = signInLink(out);
         if (l) setLink(l);
+        setCode(deviceCode(out));
         if (isDone(now)) { setEnded(true); void refresh(); }
       } catch { /* try again next tick */ }
     };
@@ -141,15 +145,57 @@ export function SignIn({ deviceId, agent = "claude", onClose }: { deviceId: stri
               <Button variant="primary" className="h-7" onClick={() => appApi.openSignIn(link).catch(fail)}><ExternalLink size={13} />Open sign-in page</Button>
             )}
           </div>
+          {code && !ended && <DeviceCode code={code} />}
           {job && <Term id={job.id} />}
           <p className="text-xs text-muted">
             {ended ? `The terminal closed before ${who} finished signing in.`
-              : link ? "Approve in your browser, then paste the code into the terminal and press Enter."
-              : `${who} is starting on ${name}. If it asks how to sign in, choose your Claude account.`}
+              : code ? "Open the sign-in page, sign in, and enter the code above. Nothing to paste back: this finishes on its own."
+              : link ? "Approve in your browser. The page then shows a code: paste it below and press Send (Ctrl+V works in the terminal too)."
+              : STARTING[agent]?.(who, name) ?? `${who} is starting on ${name}.`}
           </p>
+          {link && !code && !ended && job && <PasteCode jobId={job.id} />}
         </div>
       )}
     </Modal>
+  );
+}
+
+/** What to expect while an agent's sign-in starts, by agent. */
+const STARTING: Record<string, (who: string, name: string) => string> = {
+  claude: (who, name) => `${who} is starting on ${name}. If it asks how to sign in, choose your Claude account.`,
+  codex: (who, name) => `${who} is asking OpenAI for a one-time code on ${name}.`,
+  gemini: (who, name) => `${who} is starting on ${name}. If it asks how to sign in, choose Login with Google.`,
+  opencode: (who, name) => `${who} is starting on ${name}. Pick the provider to sign in to, then follow its steps.`,
+};
+
+/** The one-time code a device sign-in asks for, big enough to read across the room. */
+function DeviceCode({ code }: { code: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => navigator.clipboard.writeText(code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }).catch(() => {});
+  return (
+    <div className="flex items-center gap-3 rounded-lg border border-line px-3 py-2">
+      <span className="text-xs text-muted">Your code</span>
+      <span className="flex-1 font-mono text-lg font-semibold tracking-[0.2em] text-ink">{code}</span>
+      <Button className="h-7" onClick={copy}>{copied ? <Check size={13} /> : <Copy size={13} />}{copied ? "Copied" : "Copy"}</Button>
+    </div>
+  );
+}
+
+/** A box for the code the sign-in page shows, sent to the terminal with Enter. */
+function PasteCode({ jobId }: { jobId: string }) {
+  const { fail } = useStore();
+  const [text, setText] = useState("");
+  const send = () => {
+    const v = text.trim();
+    if (!v) return;
+    jobApi.input(jobId, `${v}\r`).then(() => setText("")).catch(fail);
+  };
+  return (
+    <form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); send(); }}>
+      <input value={text} onChange={(e) => setText(e.target.value)} placeholder="Paste the code from the sign-in page" spellCheck={false} autoComplete="off"
+        className="h-8 min-w-0 flex-1 rounded-md border border-line bg-transparent px-2.5 font-mono text-[12.5px] outline-none focus:border-ink" />
+      <Button type="submit" variant="primary" className="h-8" disabled={!text.trim()}>Send</Button>
+    </form>
   );
 }
 
