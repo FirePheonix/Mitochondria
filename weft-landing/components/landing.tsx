@@ -138,7 +138,13 @@ export function Hero() {
         <div className="mt-10">
           <OsDownload />
         </div>
-        <p className="mt-6 text-[14px] text-mut">Runs on the devices you already own. Your code never leaves them.</p>
+        <p className="mt-6 text-[14px] text-mut">
+          Free and{" "}
+          <a href={REPO} target="_blank" rel="noreferrer" className="underline decoration-current/30 underline-offset-4 hover:text-hi">
+            open source
+          </a>
+          . Runs on the devices you already own, and your code never leaves them.
+        </p>
       </section>
     </>
   );
@@ -482,8 +488,8 @@ export function DownloadSection() {
         label={`download · v${VERSION}`}
         lede={
           <>
-            One computer starts the network, the others join with a code. Installers aren&apos;t code-signed yet, so Windows
-            and macOS warn the first time.
+            Free and open source under Apache-2.0. One computer starts the network, the others join with a code. Installers
+            aren&apos;t code-signed yet, so Windows and macOS warn the first time.
           </>
         }
       >
@@ -626,7 +632,12 @@ export function Footer() {
         </ul>
       </div>
       <div className="pad flex justify-between border-t border-line py-5 font-mono text-[11px] text-faint">
-        <span>mitochondria v{VERSION}</span>
+        <span>
+          mitochondria v{VERSION} ·{" "}
+          <a href={`${REPO}/blob/main/LICENSE`} className="transition-colors hover:text-hi">
+            free and open source, Apache-2.0
+          </a>
+        </span>
         <span className="flex items-center gap-1.5">
           <Check className="size-3" /> runs on your own devices
         </span>
