@@ -8,6 +8,14 @@
 //                                           the return value may be omitted. Without
 //                                           onEvent (the desktop app has no WebSocket)
 //                                           the output is polled instead.
+// io.copy(text) / io.paste() -> Promise      optional: the clipboard, where the page's own
+//                                           (navigator.clipboard) isn't allowed.
+//
+// Copy and paste work as in Windows Terminal: Ctrl+C copies a selection (and
+// interrupts when nothing is selected), Ctrl+Shift+C always copies, Ctrl+V,
+// Ctrl+Shift+V and Shift+Insert paste, right-click copies a selection or pastes.
+// What the program puts on the clipboard itself (OSC 52, as Claude Code does with
+// its sign-in link) is copied too.
 //
 // It replays the job's stored output from the start, then follows it live,
 // sends what you type to /input (batched) and the window size to /resize.
@@ -106,6 +114,31 @@ export function createFeed({ jobId, getJson, write }) {
   };
 }
 
+/// The text an OSC 52 sequence puts on the clipboard ("c;BASE64"), or null for a
+/// request to read the clipboard (never answered) or anything that isn't base64.
+export function clipboardText(data) {
+  const payload = String(data).slice(String(data).indexOf(";") + 1);
+  if (!payload || payload === "?" || !/^[A-Za-z0-9+/]+={0,2}$/.test(payload)) return null;
+  try {
+    const bytes = Uint8Array.from(atob(payload), (c) => c.charCodeAt(0));
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
+}
+
+/// What a key press does to the clipboard: "copy", "paste", or null (it goes to the program).
+export function clipboardKey(ev, hasSelection) {
+  if (ev.type !== "keydown" || ev.altKey) return null;
+  const key = String(ev.key).toLowerCase();
+  const mod = ev.ctrlKey || ev.metaKey;
+  if (key === "insert") return ev.shiftKey && !mod ? "paste" : mod && hasSelection ? "copy" : null;
+  if (!mod) return null;
+  if (key === "c") return ev.shiftKey || hasSelection ? "copy" : null;
+  if (key === "v") return "paste";
+  return null;
+}
+
 export function mountTerminal(el, { jobId, io, theme, fontSize, autoFocus = true }) {
   let disposed = false;
   let term = null;
@@ -132,6 +165,28 @@ export function mountTerminal(el, { jobId, io, theme, fontSize, autoFocus = true
     sending = false;
   }
 
+  const copy = (text) => {
+    if (!text) return;
+    const done = typeof io.copy === "function" ? io.copy(text) : navigator.clipboard?.writeText(text);
+    Promise.resolve(done).catch(() => {});
+  };
+  const paste = () => {
+    const got = typeof io.paste === "function" ? io.paste() : navigator.clipboard?.readText();
+    Promise.resolve(got)
+      .then((text) => {
+        if (text && term && !disposed) term.paste(text);
+      })
+      .catch(() => {});
+  };
+  const onContextMenu = (e) => {
+    if (!term) return;
+    e.preventDefault();
+    if (term.hasSelection()) {
+      copy(term.getSelection());
+      term.clearSelection();
+    } else paste();
+  };
+
   function sendSize() {
     if (!term) return;
     io.postJson(`/api/jobs/${idPath}/resize`, { cols: term.cols, rows: term.rows }).catch(() => {});
@@ -149,8 +204,9 @@ export function mountTerminal(el, { jobId, io, theme, fontSize, autoFocus = true
       cursorBlink: true,
       scrollback: 5000,
       fontSize: fontSize || 13,
-      lineHeight: 1.15,
-      fontFamily: 'ui-monospace, "Cascadia Mono", Menlo, Consolas, monospace',
+      // Rows touch, so block characters (agents' logos and art) join up instead of striping.
+      lineHeight: 1,
+      fontFamily: '"Cascadia Mono", "Cascadia Code", "SF Mono", Menlo, "DejaVu Sans Mono", Consolas, monospace',
       theme: theme || { background: "#0d0f12", foreground: "#d8dde4" },
     });
     const fit = new globalThis.FitAddon.FitAddon();
@@ -165,6 +221,18 @@ export function mountTerminal(el, { jobId, io, theme, fontSize, autoFocus = true
     };
     refit();
 
+    term.attachCustomKeyEventHandler((ev) => {
+      const act = clipboardKey(ev, term.hasSelection());
+      if (!act) return true;
+      ev.preventDefault();
+      if (act === "copy") {
+        copy(term.getSelection());
+        term.clearSelection();
+      } else paste();
+      return false;
+    });
+    el.addEventListener("contextmenu", onContextMenu);
+
     const feed = createFeed({
       jobId,
       getJson: io.getJson,
@@ -177,6 +245,13 @@ export function mountTerminal(el, { jobId, io, theme, fontSize, autoFocus = true
       typed += d;
       clearTimeout(flushTimer);
       flushTimer = setTimeout(flushInput, 15);
+    });
+    // The program copying something (Claude Code's sign-in link): onto the clipboard,
+    // but only as it happens, not when old output is replayed.
+    term.parser.registerOscHandler(52, (data) => {
+      const text = clipboardText(data);
+      if (text && !feed.replaying) copy(text);
+      return true;
     });
     term.onResize(() => {
       clearTimeout(resizeTimer);
@@ -213,6 +288,7 @@ export function mountTerminal(el, { jobId, io, theme, fontSize, autoFocus = true
     clearTimeout(resizeTimer);
     if (off) off();
     if (ro) ro.disconnect();
+    el.removeEventListener("contextmenu", onContextMenu);
     if (term) term.dispose();
     term = null;
   };

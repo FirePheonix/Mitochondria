@@ -14,7 +14,13 @@ declare module "@shared/terminal.js" {
     el: HTMLElement,
     opts: {
       jobId: string;
-      io: { getJson(path: string): Promise<any>; postJson(path: string, body: unknown): Promise<any> };
+      io: {
+        getJson(path: string): Promise<any>;
+        postJson(path: string, body: unknown): Promise<any>;
+        /** The clipboard, where the page's own isn't allowed. */
+        copy?(text: string): Promise<void>;
+        paste?(): Promise<string>;
+      };
       theme?: Record<string, string>;
       fontSize?: number;
       autoFocus?: boolean;

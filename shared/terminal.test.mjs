@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createFeed } from "./terminal.js";
+import { clipboardKey, clipboardText, createFeed } from "./terminal.js";
 
 const chunk = (seq, data = `c${seq}`) => ({ seq, stream: "stdout", data, ts_ms: 0 });
 
@@ -66,4 +66,27 @@ test("polling picks up output that arrives later", async () => {
   await feed.poll();
   assert.deepEqual(out, ["a", "b"]);
   assert.ok(calls >= 3);
+});
+
+test("what an agent puts on the clipboard (OSC 52) is decoded", () => {
+  const url = "https://claude.ai/oauth/authorize?code=true&client_id=9d1c&state=abc";
+  assert.equal(clipboardText(`c;${Buffer.from(url).toString("base64")}`), url);
+  assert.equal(clipboardText(`;${Buffer.from("héllo ✓").toString("base64")}`), "héllo ✓", "UTF-8, and no target named");
+  assert.equal(clipboardText("c;?"), null, "a request to read the clipboard is refused");
+  assert.equal(clipboardText("c;"), null);
+  assert.equal(clipboardText("c;not base64!"), null);
+});
+
+test("Ctrl+C copies a selection, else interrupts; Ctrl+V pastes", () => {
+  const key = (k, mods = {}) => ({ type: "keydown", key: k, ctrlKey: false, metaKey: false, shiftKey: false, altKey: false, ...mods });
+  assert.equal(clipboardKey(key("c", { ctrlKey: true }), true), "copy");
+  assert.equal(clipboardKey(key("c", { ctrlKey: true }), false), null, "nothing selected: Ctrl+C reaches the program");
+  assert.equal(clipboardKey(key("C", { ctrlKey: true, shiftKey: true }), false), "copy", "Ctrl+Shift+C always copies");
+  assert.equal(clipboardKey(key("c", { metaKey: true }), true), "copy", "Cmd+C on a Mac");
+  assert.equal(clipboardKey(key("v", { ctrlKey: true }), false), "paste");
+  assert.equal(clipboardKey(key("V", { ctrlKey: true, shiftKey: true }), false), "paste");
+  assert.equal(clipboardKey(key("Insert", { shiftKey: true }), false), "paste", "Shift+Insert");
+  assert.equal(clipboardKey(key("v"), false), null, "plain typing");
+  assert.equal(clipboardKey(key("c", { ctrlKey: true, altKey: true }), true), null);
+  assert.equal(clipboardKey({ ...key("v", { ctrlKey: true }), type: "keyup" }, false), null, "only on key down");
 });
