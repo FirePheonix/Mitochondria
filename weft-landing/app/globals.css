@@ -233,6 +233,27 @@ code, pre, kbd, .font-mono, .label, .chip, .tag {
     font-size: 15px;
     border-radius: 10px;
   }
+  /* the star count inside the header's GitHub button */
+  .gh-stars {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    margin-left: 2px;
+    padding-left: 10px;
+    border-left: 1px solid color-mix(in srgb, currentColor 22%, transparent);
+    font-variant-numeric: tabular-nums;
+    animation: gh-stars-in 0.4s ease-out both;
+  }
+  .gh-stars svg {
+    width: 12px;
+    height: 12px;
+    color: #e3a008;
+  }
+  @keyframes gh-stars-in {
+    from {
+      opacity: 0;
+    }
+  }
   .btn.sm {
     height: 32px;
     padding: 0 12px;

@@ -169,3 +169,28 @@ export function MobileMenu({ links, extra }: { links: string[][]; extra: string[
 
 /** Runs before paint so a saved light theme never flashes dark. */
 export const themeScript = `try{var t=localStorage.getItem("mito-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t;}catch(e){}`;
+
+/** The repository's star count, fetched from GitHub in the visitor's browser (the site
+    stays static). Nothing shows until it arrives, or if GitHub doesn't answer. */
+export function GithubStars({ repo }: { repo: string }) {
+  const [stars, setStars] = useState<number | null>(null);
+  useEffect(() => {
+    const path = repo.replace(/^https:\/\/github\.com\//, "");
+    const ctl = new AbortController();
+    fetch(`https://api.github.com/repos/${path}`, { signal: ctl.signal, headers: { Accept: "application/vnd.github+json" } })
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => typeof d?.stargazers_count === "number" && setStars(d.stargazers_count))
+      .catch(() => {});
+    return () => ctl.abort();
+  }, [repo]);
+  if (stars === null) return null;
+  const n = stars >= 1000 ? `${(stars / 1000).toFixed(stars >= 10000 ? 0 : 1).replace(/\.0$/, "")}k` : String(stars);
+  return (
+    <span className="gh-stars" aria-label={`${stars} stars on GitHub`}>
+      <svg viewBox="0 0 16 16" aria-hidden="true">
+        <path fill="currentColor" d="M8 .25a.75.75 0 0 1 .673.418l1.882 3.815 4.21.612a.75.75 0 0 1 .416 1.279l-3.046 2.97.719 4.192a.751.751 0 0 1-1.088.791L8 12.347l-3.766 1.98a.75.75 0 0 1-1.088-.79l.72-4.194L.818 6.374a.75.75 0 0 1 .416-1.28l4.21-.611L7.327.668A.75.75 0 0 1 8 .25Z" />
+      </svg>
+      {n}
+    </span>
+  );
+}

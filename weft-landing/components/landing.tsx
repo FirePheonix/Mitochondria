@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import { Arrow, Check, Download, Github, Logo } from "./icons";
-import { MobileMenu, ThemeToggle } from "./site-client";
+import { GithubStars, MobileMenu, ThemeToggle } from "./site-client";
 import { AppDemo } from "./loom-demo";
 import { ProductTour } from "./walkthrough";
 import { OsDownload } from "./os-download";
@@ -77,6 +77,7 @@ export function Header() {
           <ThemeToggle />
           <a href={REPO} className="btn sm on-sky hidden sm:inline-flex" target="_blank" rel="noreferrer">
             <Github className="size-4" /> GitHub
+            <GithubStars repo={REPO} />
           </a>
           <a href="#download" className="btn sm primary">
             Download
