@@ -1,5 +1,6 @@
 import { Pixel } from "../components/Pixel";
 import { AGENTS_KEY, ConnectAgents } from "../components/ConnectAgents";
+import { AgentPrompt } from "../components/AgentPrompt";
 import { ArrowUp, Bot, Cpu, Layers, MemoryStick, Pause, Play, Smartphone, Terminal } from "lucide-react";
 import { useState } from "react";
 import { app as appApi, jobs as jobApi } from "../lib/api";
@@ -108,6 +109,8 @@ export function Home() {
             {app.worker && <Button onClick={togglePause}>{app.sharing.paused ? <><Play size={13} />Resume sharing this computer</> : <><Pause size={13} />Pause sharing this computer</>}</Button>}
             {app.is_admin && <Button onClick={() => navigate("settings", "network")}><Smartphone size={13} />Add a device</Button>}
           </div>
+
+          <AgentPrompt />
 
           <section>
             <div className="mb-2 flex items-center justify-between"><h2 className="font-semibold">Recent sessions</h2><a href={hrefOf("sessions")} className="text-sm text-muted">See all</a></div>

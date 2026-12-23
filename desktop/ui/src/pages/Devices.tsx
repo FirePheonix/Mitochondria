@@ -7,6 +7,7 @@ import { useDialogs } from "../components/dialogs";
 import { DevicePeek, DeviceStatusChip } from "../components/device";
 import { AgentIcon } from "../components/AgentIcon";
 import { platformIcon } from "../components/jobparts";
+import { AgentPrompt } from "../components/AgentPrompt";
 import { PageHeader } from "../components/layout";
 import { Button, Empty, Meter } from "../components/ui";
 
@@ -49,6 +50,7 @@ export function Devices({ route }: { route: Route }) {
                     </a>
                   );
                 })}
+                <div className="p-4"><AgentPrompt /></div>
               </>
             )}
           </div>
