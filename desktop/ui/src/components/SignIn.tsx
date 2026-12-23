@@ -141,6 +141,7 @@ export function SignIn({ deviceId, agent = "claude", onClose }: { deviceId: stri
           <div className="flex items-center gap-2 text-xs">
             <span className="inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-1 text-muted"><Lock size={12} />Private terminal on {name} · not recorded</span>
             <span className="flex-1" />
+            {link && <CopyButton text={link} label="Copy link" />}
             {link && (
               <Button variant="primary" className="h-7" onClick={() => appApi.openSignIn(link).catch(fail)}><ExternalLink size={13} />Open sign-in page</Button>
             )}
@@ -168,15 +169,20 @@ const STARTING: Record<string, (who: string, name: string) => string> = {
   opencode: (who, name) => `${who} is starting on ${name}. Pick the provider to sign in to, then follow its steps.`,
 };
 
+/** Copies `text`, and says so for a moment. */
+function CopyButton({ text, label = "Copy" }: { text: string; label?: string }) {
+  const [copied, setCopied] = useState(false);
+  const copy = () => navigator.clipboard.writeText(text).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }).catch(() => {});
+  return <Button className="h-7" onClick={copy}>{copied ? <Check size={13} /> : <Copy size={13} />}{copied ? "Copied" : label}</Button>;
+}
+
 /** The one-time code a device sign-in asks for, big enough to read across the room. */
 function DeviceCode({ code }: { code: string }) {
-  const [copied, setCopied] = useState(false);
-  const copy = () => navigator.clipboard.writeText(code).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1400); }).catch(() => {});
   return (
     <div className="flex items-center gap-3 rounded-lg border border-line px-3 py-2">
       <span className="text-xs text-muted">Your code</span>
       <span className="flex-1 font-mono text-lg font-semibold tracking-[0.2em] text-ink">{code}</span>
-      <Button className="h-7" onClick={copy}>{copied ? <Check size={13} /> : <Copy size={13} />}{copied ? "Copied" : "Copy"}</Button>
+      <CopyButton text={code} />
     </div>
   );
 }
