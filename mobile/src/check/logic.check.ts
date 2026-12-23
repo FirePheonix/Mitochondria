@@ -7,6 +7,7 @@ import { AGENT_OPTIONS, NODE_SHA256, agentOption, installScript } from "../agent
 import { keptMb, segments, SHARE_FLOOR_MB, summary } from "../memory.ts";
 import { deviceCode, needsSignIn, signInLink, signInScript } from "../signin.ts";
 import { fitFontSize } from "../termfit.ts";
+import { agentPrompt } from "../agentPrompt.ts";
 import { SPRITES } from "../sprites.ts";
 import { TAB_PARTS, TOUR_STEPS, readThemePref, tourDue, tourSteps, type Tab } from "../tour.ts";
 
@@ -85,6 +86,14 @@ assert.ok(fitFontSize(392, 80) * 0.62 * 80 <= 392 - 24, "80 columns fit inside t
 assert.equal(fitFontSize(392, 40), 12);
 assert.equal(fitFontSize(200, 200), 5, "never smaller than 5");
 assert.equal(fitFontSize(0, 80), 12, "before layout: full size");
+// The prompt for agents: sets up the tools, names what's online, keeps a phone to light work.
+const promptText = agentPrompt([
+  { online: true, info: { name: "Pixel", platform: "android", agents: [{ kind: "claude" }] }, resources: { mem_available_mb: 1946 } },
+  { online: false, info: { name: "Away", platform: "linux", agents: [] }, resources: { mem_available_mb: 0 } },
+]);
+assert.match(promptText, /mito mcp install/);
+assert.match(promptText, /Pixel \(Android phone, 1\.9 GB free; Claude Code\): small, light tasks only/);
+assert.ok(!promptText.includes("Away") && promptText.endsWith("The task: "));
 
 // The backdrop: the same squares for the same size, inside the grid, mostly in the lower half (the membranes).
 const a = cristae(98, 200), b = cristae(98, 200);
