@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { useState } from "react";
 import { RefreshControl, SectionList, Text, View } from "react-native";
+import { AgentPromptCard } from "../../agentPromptCard";
 import { Page } from "../../Page";
 import { useStore } from "../../store";
 import { gb, ago, useTheme } from "../../theme";
@@ -48,6 +49,7 @@ export default function Devices() {
           <Text style={{ color: t.muted, fontSize: 12 }}>
             {online.length} of {devices.length} cells online · {gb(schedulable)} ready for work
           </Text>
+          {devices.length ? <AgentPromptCard /> : null}
         </View>
       }
       ListEmptyComponent={
