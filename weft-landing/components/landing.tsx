@@ -1,7 +1,7 @@
 import type { ReactNode } from "react";
 import { Arrow, Check, Download, Github, Logo } from "./icons";
 import { MobileMenu, ThemeToggle } from "./site-client";
-import { LoomDemo } from "./loom-demo";
+import { AppDemo } from "./loom-demo";
 import { ProductTour } from "./walkthrough";
 import { OsDownload } from "./os-download";
 import { MARKS } from "./platform-marks";
@@ -144,12 +144,12 @@ export function Hero() {
   );
 }
 
-/** The Loom window, playing, on its own stage. */
+/** The desktop app's Home page, being used, on its own stage. */
 export function LoomStage() {
   return (
     <div className="stage silver rule px-4 pt-14 pb-14 sm:px-14 sm:pt-20 sm:pb-20">
       <div className="reveal">
-        <LoomDemo />
+        <AppDemo clip="home" className="mx-auto max-w-[1180px]" />
       </div>
     </div>
   );
