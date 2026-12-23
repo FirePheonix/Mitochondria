@@ -538,6 +538,11 @@ async fn runs_coding_agents_with_their_cli_conventions() {
         p
     };
     cfg.agents = vec![("claude".into(), fake)];
+    // The mito tools the cell is given: any file will do, nothing runs it here. Without
+    // one the worker looks next to the test program and on PATH, which differs by machine.
+    let mito = cfg.data_dir.join(if cfg!(windows) { "mito.exe" } else { "mito" });
+    std::fs::write(&mito, "").unwrap();
+    cfg.mito = Some(mito);
     let _w = k.start(cfg).await;
     assert!(k.c.device("dev").unwrap().info.agents.iter().any(|a| a.kind == "claude"));
 

@@ -66,6 +66,9 @@ pub struct WorkerConfig {
     /// Tell the network which agents aren't signed in (so jobs skip them).
     /// Off for stand-in agents, which have no login to find.
     pub check_sign_in: bool,
+    /// The `mito` command agents get as their tools. None: the one next to
+    /// this program, else on PATH.
+    pub mito: Option<PathBuf>,
     pub docker: bool,
     /// The Linux box (phones): offered as the `linuxbox` backend once installed.
     pub linux_box: Option<linuxbox::BoxConfig>,
@@ -155,6 +158,7 @@ impl WorkerConfig {
             allow_path_workspaces: false,
             agents: vec![],
             check_sign_in: true,
+            mito: None,
             docker: true,
             linux_box: None,
             sharing: Sharing::default(),
@@ -496,6 +500,7 @@ async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Contr
     platform::set_total_memory_cap(cfg.sharing.mem_mb.map(platform::kernel_cap_mb));
     let (out_tx, out_rx) = mpsc::unbounded_channel();
     let fallbacks = load_fallbacks(&cfg.data_dir);
+    let mito = cfg.mito.clone().or_else(cell::find_mito);
     let mut w = Worker {
         cfg,
         info,
@@ -517,7 +522,7 @@ async fn run_inner(mut cfg: WorkerConfig, mut ctl: mpsc::UnboundedReceiver<Contr
         host_agents,
         box_checked: None,
         coordinator: None,
-        mito: cell::find_mito(),
+        mito,
         fallbacks,
     };
     platform::notify_status(0);
