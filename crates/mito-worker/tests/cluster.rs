@@ -565,7 +565,9 @@ async fn runs_coding_agents_with_their_cli_conventions() {
     assert!(out.contains("agent args: -p --mcp-config "), "{out}");
     assert!(out.contains("--allowedTools mcp__mito --append-system-prompt "), "{out}");
     assert!(out.contains(&format!("Run: run-{}.", job.id)), "{out}");
-    assert!(out.contains("--output-format json -- \"summarise the repo\""), "{out}");
+    // cmd echoes the quotes around the prompt; a Unix shell has already taken them off.
+    let prompt = if cfg!(windows) { "\"summarise the repo\"" } else { "summarise the repo" };
+    assert!(out.contains(&format!("--output-format json -- {prompt}")), "{out}");
 
     // An agent no device has stays queued with a reason.
     let mut codex = JobSpec::new(JobKind::Agent { agent: "nonexistent-agent".into(), prompt: "x".into(), args: vec![] });
