@@ -2,11 +2,10 @@ Mitochondria turns your laptops, desktops and Android phone into one network for
 
 ## New in this release
 
-- **Install Claude Code on your phone.** Under **This phone**, a new **Agents** card installs Claude Code, Codex, Gemini CLI or OpenCode inside the phone's Linux box with one tap, and shows the install as it happens. Then sign it in from the same card.
-- **Agents on the phone take real work.** Once an agent is installed there, the phone tells your network, and your laptop's Claude Code can hand agents to the phone like any other device. Send it smaller tasks: it's slower than a computer.
-- **Terminals and repository jobs on a phone use its Linux box** automatically, so `git`, `npm` and the rest are there.
-
-Update the main laptop too: it decides which device gets each agent.
+- **Signing in to Claude Code and other agents works properly.** The sign-in link now opens whole, on desktop and phone; before, it could be cut short and the page refused it. Claude Code, Codex and the others each use their sign-in made for devices without a browser. Codex's one-time code is shown big, and there's a box for the code the page gives you. On desktop, **Copy link** opens the page in another browser.
+- **Prompt for your agents.** One click on Home or Devices, or on the phone's home, copies a prompt that gets any coding agent working across your devices: it sets up the mito tools, names what's online and what each device is good for, and brings changes back for you to review.
+- **Copy and paste in terminals.** Ctrl+C copies a selection, Ctrl+V pastes, and right-click does either. What a program copies lands on your clipboard.
+- **Terminals on the phone fit the screen**, so Claude Code's screen no longer wraps apart. Zoom shows it full size.
 
 Licensed under Apache-2.0.
 
