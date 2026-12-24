@@ -116,6 +116,7 @@ async fn serve_copy(db: &std::path::Path, port: u16, stop: &tokio::sync::watch::
 /// unreachable for [`TAKE_OVER_AFTER`], serve the latest copy on `port`
 /// until the main machine takes it back. `addr` is where the standby tells
 /// the main machine it would serve (`host:port`).
+#[allow(clippy::too_many_arguments)]
 pub async fn run_standby(
     http: reqwest::Client,
     main: String,
