@@ -277,7 +277,7 @@ pub fn render_history(v: &Value) -> String {
     let cpu = col(&|s| s["cpu_usage"].as_f64());
     let mem = col(&|s| {
         let (t, a) = (s["mem_total_mb"].as_f64()?, s["mem_available_mb"].as_f64()?);
-        (t > 0.0).then(|| (t - a) / t * 100.0)
+        (t > 0.0).then_some((t - a) / t * 100.0)
     });
     let jobs = col(&|s| s["running_jobs"].as_f64());
     let batt = col(&|s| s["battery_percent"].as_f64());

@@ -66,7 +66,7 @@ impl Acc {
             mem_available_mb: (self.avail / n).round() as u64,
             mem_total_mb: self.total,
             schedulable_mb: (self.sched / n).round() as u64,
-            battery_percent: (self.batt_n > 0).then(|| (self.batt / self.batt_n as f64) as f32),
+            battery_percent: (self.batt_n > 0).then_some((self.batt / self.batt_n as f64) as f32),
             charging: self.charging,
             running_jobs: (self.running / n).round() as u32,
             // Online if it was online for most of the minute.

@@ -122,7 +122,7 @@ impl Acc {
             total: self.total,
             succeeded: self.succeeded,
             failed: self.failed,
-            success_rate: (done > 0).then(|| self.succeeded as f64 / done as f64),
+            success_rate: (done > 0).then_some(self.succeeded as f64 / done as f64),
             duration: pct(self.durations),
             queue_wait: pct(self.waits),
         }
