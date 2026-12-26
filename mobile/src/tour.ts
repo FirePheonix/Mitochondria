@@ -75,6 +75,8 @@ export function tourSteps(shown: (tab: Tab) => boolean): TourStep[] {
 
 export const TOUR_KEY = "mito-tour";
 export const THEME_KEY = "mito-theme";
+/** "open" from pairing until the welcome is finished, so closing the app midway comes back to it. */
+export const WELCOME_KEY = "mito-welcome";
 
 export type ThemePref = "system" | "dark" | "light";
 
