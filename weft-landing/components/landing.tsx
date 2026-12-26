@@ -85,6 +85,14 @@ export function Header() {
           <MobileMenu links={nav} extra={[[REPO, "GitHub"]]} />
         </div>
       </nav>
+      <div className="beta-banner" role="region" aria-label="Announcement">
+        <span className="beta-tag">Beta</span>
+        <strong>Mitochondria Beta is out.</strong>
+        <span className="beta-more">Run your coding agents across every device you own. Free and open source.</span>
+        <a href="#download">
+          Check it <Arrow className="size-3.5" />
+        </a>
+      </div>
     </header>
   );
 }
@@ -100,7 +108,7 @@ export function Hero() {
   ];
   return (
     <>
-      <section className="hero-sky relative isolate z-10 px-5 pt-14 pb-20 text-center [container-type:inline-size] sm:px-8 sm:pt-16 sm:pb-24">
+      <section className="hero-sky relative isolate z-10 px-5 pt-30 pb-20 text-center [container-type:inline-size] sm:px-8 sm:pt-32 sm:pb-24">
         <div className="avail mx-auto max-sm:gap-x-3">
           <span className="text-mut">available on</span>
           {platforms.map(({ k, label }, i) => {
