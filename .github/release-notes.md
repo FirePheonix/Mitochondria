@@ -2,10 +2,13 @@ Mitochondria turns your laptops, desktops and Android phone into one network for
 
 ## New in this release
 
-- **The memory you pick on the phone takes effect.** Changing **Memory for Mitochondria** while the phone was sharing did nothing until the worker restarted. It now applies within seconds, and running jobs carry on. The battery settings too.
-- **Phones offer the memory they really have.** Automatic kept back a third of the phone, so a phone with 2.7 GB free offered 270 MB and installing Claude Code waited for 512 MB forever. It now keeps an eighth, and at least 768 MB.
+- **You can type and paste in the phone's terminal.** The sign-in screen kept its text field locked, and the keyboard covered it. The field now stays above the keyboard, there is a **Paste** button, tapping the terminal opens the keyboard, and Claude Code accepts a pasted code.
+- **Agents on other devices can edit files.** An agent may now change files in the workspace made for its job, and the changes come back for review. It still can't touch files outside it or run commands without permission.
+- **They ask for the rest.** When Claude Code on another device is refused something, the agent that sent it is told exactly what, can ask you, and carries on the same session with that permission.
+- **No more sitting and waiting.** Claude Code gets a job back at once and is woken when it finishes, with the new `mito wait`.
+- An agent's answer arrives as its answer again, not as raw output from newer Claude Code versions.
 
-Update the app on your phone to get both. Your computers can stay on 0.1.9.
+Update the app on the phone and on your computers to get all of these.
 
 Licensed under Apache-2.0.
 
