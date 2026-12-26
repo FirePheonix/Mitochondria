@@ -364,7 +364,7 @@ export function PhoneSection() {
 
       <div className="cells c3 rule">
         <Cell clip={<BatteryClip />} title="Battery comes first">
-          It stops taking work below the level you choose, or only runs while charging. Android keeps a third of its memory.
+          It stops taking work below the level you choose, or only runs while charging. Android always keeps some memory for itself.
         </Cell>
         <Cell clip={<ShareClip />} title="You set what it gives">
           Choose how much of its RAM Mitochondria may use, from the phone or any other device. Running jobs are never cut off.
@@ -559,7 +559,7 @@ const FAQ: [string, string][] = [
   ["What if the session that started them stops?", "Its agents keep working and their messages wait. Open any agent with mito, ask it to check mito_runs, and it can adopt the run: it gets every job's state, result and changes so far, and the messages waiting for it."],
   ["Can I use devices on different networks?", "Yes. On the same Wi-Fi they find each other. Elsewhere, put them on Tailscale and point them at the coordinator's address; WireGuard encrypts everything."],
   ["Does it work on iPhone?", "As a controller: the web dashboard works in a phone browser. Running jobs needs Android (the app or Termux), Windows, macOS or Linux."],
-  ["Will it drain my phone?", "It stops taking work below the battery level you pick, or runs only while charging, and Android keeps a third of the phone's memory for itself."],
+  ["Will it drain my phone?", "It stops taking work below the battery level you pick, or runs only while charging, and some of the phone's memory is always kept for Android and your apps."],
   ["What does it cost?", "Nothing for now. Mitochondria runs entirely on hardware you already own, so there's no cloud bill."],
 ];
 
