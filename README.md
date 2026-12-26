@@ -100,7 +100,7 @@ Get the newest build from [**Releases**](https://github.com/FirePheonix/Mitochon
 
 **1. Start a network.** On your main computer, open the desktop app and choose **Start a network here**.
 
-**2. Add your devices.** On every other computer choose **Join a network**, with the 6-digit code from **Add a device**. On your phone, install the APK, enter the address and code, then turn on **Share this phone** under **This phone**.
+**2. Add your devices.** On every other computer choose **Join a network**, with the 6-digit code from **Add a device**. On your phone, install the APK and open it: enter the address and code, then pick what it gets (Ubuntu, Claude Code, Codex, Gemini CLI, OpenCode) and it sets itself up.
 
 **3. Hand your agents the keys.** Give every coding agent on this computer the mito tools, then restart them:
 

@@ -32,7 +32,8 @@ Mitochondria app (Android)
 A phone runs coding agents (Claude Code, Codex, Gemini CLI, OpenCode) inside
 the box, like any computer in the network.
 
-- **Install**: This phone → Agents → Install. The app sends the phone a
+- **Install**: chosen while setting the phone up (Settings → Set up this
+  phone brings that back), or This phone → Agents → Install. The app sends the phone a
   `linuxbox` job (`mobile/src/agents.ts`): `curl`, `git` and `libatomic1` from
   apt, Node from nodejs.org (pinned version, sha256 checked) into `/usr/local`,
   then the agent from npm. If the box isn't there yet, it is installed first.
