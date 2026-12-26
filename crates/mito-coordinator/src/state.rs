@@ -1831,7 +1831,9 @@ mod tests {
         let first = finished_agent(&c, &dev, conn, agent_spec("claude", "write HELLO.md"), JobState::Succeeded);
         assert_eq!(first.agent_session.as_deref(), Some("5f0c2a9e-1b7d-4c3e-9a51-2d8f6b0e7c14"));
 
-        let next = c.continue_job(&first.id, "now add tests", Some(300)).unwrap();
+        let next = c.continue_job_allowing(&first.id, "now add tests", Some(300), &["Bash(npm *)".into()]).unwrap();
+        let JobKind::Agent { args, .. } = &next.spec.kind else { panic!() };
+        assert_eq!(args.last().unwrap(), "--allowedTools=Edit(./**),mcp__mito,Bash(npm *)");
         assert_eq!(next.state, JobState::Queued);
         assert_eq!(next.spec.continues.as_deref(), Some(first.id.as_str()));
         assert_eq!(next.spec.resume_session, first.agent_session);

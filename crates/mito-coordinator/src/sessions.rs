@@ -120,6 +120,11 @@ impl Coordinator {
     /// workspace, the agent's session resumed (or the earlier summary put in
     /// front of the prompt when the agent cannot resume).
     pub fn continue_job(&self, parent_id: &str, prompt: &str, timeout_secs: Option<u64>) -> Result<Job, ContinueError> {
+        self.continue_job_allowing(parent_id, prompt, timeout_secs, &[])
+    }
+
+    /// [`Self::continue_job`], with more permissions than it had (see [`agents::allow_args`]).
+    pub fn continue_job_allowing(&self, parent_id: &str, prompt: &str, timeout_secs: Option<u64>, allow: &[String]) -> Result<Job, ContinueError> {
         if prompt.trim().is_empty() {
             return Err(ContinueError::Invalid("prompt is empty".into()));
         }
@@ -153,7 +158,8 @@ impl Coordinator {
 
         let native = parent.agent_session.as_deref().filter(|s| agents::resume_args(agent, s).is_some());
         let mut spec = parent.spec.clone();
-        let JobKind::Agent { prompt: spec_prompt, .. } = &mut spec.kind else { unreachable!("checked above") };
+        let JobKind::Agent { prompt: spec_prompt, args, .. } = &mut spec.kind else { unreachable!("checked above") };
+        args.extend(agents::allow_args(agent, allow).map_err(ContinueError::Invalid)?);
         match native {
             Some(session) => {
                 *spec_prompt = prompt.to_string();

@@ -316,6 +316,9 @@ async fn submit(State(c): State<Shared>, Json(spec): Json<JobSpec>) -> ApiResult
 struct ContinueBody {
     prompt: String,
     timeout_secs: Option<u64>,
+    /// Permissions to add, as the agent's own rules.
+    #[serde(default)]
+    allow: Vec<String>,
 }
 
 async fn continue_job(
@@ -324,7 +327,7 @@ async fn continue_job(
     Json(b): Json<ContinueBody>,
 ) -> Result<(StatusCode, Json<mito_proto::Job>), ApiError> {
     use crate::sessions::ContinueError;
-    c.continue_job(&id, &b.prompt, b.timeout_secs).map(|j| (StatusCode::CREATED, Json(j))).map_err(|e| match e {
+    c.continue_job_allowing(&id, &b.prompt, b.timeout_secs, &b.allow).map(|j| (StatusCode::CREATED, Json(j))).map_err(|e| match e {
         ContinueError::NotFound => not_found("job"),
         ContinueError::Conflict(m) => ApiError(StatusCode::CONFLICT, m),
         ContinueError::Invalid(m) => bad(m),
