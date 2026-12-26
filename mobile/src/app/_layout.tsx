@@ -2,6 +2,7 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { PrefsProvider } from "../prefs";
+import { SetupProvider } from "../setup";
 import { MitoProvider } from "../store";
 import { useDark, useTheme } from "../theme";
 
@@ -20,7 +21,8 @@ function Navigator() {
         contentStyle: { backgroundColor: t.bg },
       }}
     >
-      <Stack.Screen name="(tabs)" options={{ headerShown: false }} />
+      <Stack.Screen name="(tabs)" options={{ headerShown: false, animation: "fade" }} />
+      <Stack.Screen name="welcome" options={{ title: "Welcome", headerShown: false, animation: "fade" }} />
       <Stack.Screen name="pair" options={{ title: "Connect", headerShown: false }} />
       <Stack.Screen name="job/[id]" options={{ title: "Job" }} />
       <Stack.Screen name="thread/[id]" options={{ title: "Thread" }} />
@@ -40,7 +42,9 @@ export default function RootLayout() {
     <SafeAreaProvider>
       <PrefsProvider>
         <MitoProvider>
-          <Navigator />
+          <SetupProvider>
+            <Navigator />
+          </SetupProvider>
         </MitoProvider>
       </PrefsProvider>
     </SafeAreaProvider>
