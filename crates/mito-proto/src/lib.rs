@@ -174,7 +174,7 @@ pub const SHARE_FLOOR_MB: u64 = 768;
 impl Share {
     /// Memory kept back for the device itself. Its reserve by default; once the
     /// owner picks an amount, that amount is their call and only a small floor
-    /// stays free (a phone's reserve is a third of it, which hid most of a 2 GB share).
+    /// stays free (a phone's reserve once hid most of a 2 GB share).
     pub fn kept_mb(&self, reserve_mb: u64) -> u64 {
         if self.mem_mb.is_some() { reserve_mb.min(SHARE_FLOOR_MB) } else { reserve_mb }
     }

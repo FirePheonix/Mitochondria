@@ -27,9 +27,11 @@ pub fn detect() -> Platform {
 /// Default memory to keep free for the device itself.
 pub fn default_reserve_mb(platform: Platform, total_mb: u64) -> u64 {
     match platform {
-        // Android kills background apps aggressively when memory runs low;
-        // leave the foreground app, launcher and system services real room.
-        Platform::Android => (total_mb / 3).max(1536),
+        // Android kills background apps aggressively when memory runs low, so a
+        // phone keeps at least 768 MB. This comes off what is *free*, which
+        // already leaves out the apps in use: keeping a third of the phone here
+        // left nothing for jobs on a phone in everyday use.
+        Platform::Android => (total_mb / 8).clamp(768, 1536),
         _ => (total_mb / 8).clamp(512, 4096),
     }
 }
@@ -836,8 +838,12 @@ mod tests {
 
     #[test]
     fn reserves_more_on_phones() {
-        assert_eq!(default_reserve_mb(Platform::Android, 8192), 2730);
-        assert_eq!(default_reserve_mb(Platform::Android, 3000), 1536);
+        // CPH2737: 7.3 GB with 2.7 GB free. A third of it kept back left 270 MB
+        // for jobs, so installing an agent (512 MB) waited forever.
+        assert!(2761 - default_reserve_mb(Platform::Android, 7474) >= 1024);
+        assert_eq!(default_reserve_mb(Platform::Android, 8192), 1024);
+        assert_eq!(default_reserve_mb(Platform::Android, 3000), 768);
+        assert_eq!(default_reserve_mb(Platform::Android, 16384), 1536);
         assert_eq!(default_reserve_mb(Platform::Linux, 16384), 2048);
         assert_eq!(default_reserve_mb(Platform::Linux, 2048), 512);
     }
