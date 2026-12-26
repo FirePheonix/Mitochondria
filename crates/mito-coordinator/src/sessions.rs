@@ -59,7 +59,18 @@ fn clip(s: &str, max: usize) -> String {
 
 /// Jobs in `chain` (any order) sorted oldest first.
 fn oldest_first(mut chain: Vec<&Job>) -> Vec<&Job> {
-    chain.sort_by(|a, b| a.created_ms.cmp(&b.created_ms).then(a.id.cmp(&b.id)));
+    // A follow-up made in the same millisecond still comes after what it continues.
+    let parent: HashMap<&str, &str> = chain.iter().filter_map(|j| Some((j.id.as_str(), j.spec.continues.as_deref()?))).collect();
+    let depth = |id: &str| {
+        let (mut at, mut n) = (id, 0);
+        while let Some(up) = parent.get(at).filter(|_| n < parent.len()) {
+            at = up;
+            n += 1;
+        }
+        n
+    };
+    let depths: HashMap<&str, usize> = chain.iter().map(|j| (j.id.as_str(), depth(&j.id))).collect();
+    chain.sort_by(|a, b| a.created_ms.cmp(&b.created_ms).then(depths[a.id.as_str()].cmp(&depths[b.id.as_str()])).then(a.id.cmp(&b.id)));
     chain
 }
 
@@ -183,5 +194,22 @@ impl Coordinator {
             spec.limits.timeout_secs = Some(t);
         }
         self.submit(spec).map_err(|e| ContinueError::Invalid(e.to_string()))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_follow_up_in_the_same_millisecond_comes_after_what_it_continues() {
+        let job = |id: &str, continues: Option<&str>| -> Job {
+            let mut spec = mito_proto::JobSpec::new(JobKind::Agent { agent: "claude".into(), prompt: "x".into(), args: vec![] });
+            spec.continues = continues.map(str::to_string);
+            serde_json::from_value(serde_json::json!({ "id": id, "spec": spec, "state": "succeeded", "attempt": 1, "created_ms": 5 })).unwrap()
+        };
+        let (a, b, c) = (job("z", None), job("m", Some("z")), job("a", Some("m")));
+        let ids: Vec<&str> = oldest_first(vec![&c, &a, &b]).iter().map(|j| j.id.as_str()).collect();
+        assert_eq!(ids, ["z", "m", "a"]);
     }
 }
