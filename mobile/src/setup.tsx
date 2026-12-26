@@ -17,6 +17,8 @@ const linesOf = (text: string) => text.replace(ANSI, "").split("\n").map((l) => 
 const message = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 interface Setup {
+  /** What was under way last time has been read back. */
+  ready: boolean;
   queue: Item[];
   box: BoxState | null;
   /** This phone, as the network sees it. */
@@ -178,7 +180,7 @@ export function SetupProvider({ children }: { children: ReactNode }) {
     if (api && id) api.cancel(id).catch(() => {});
   }, [api, queue]);
 
-  const value = useMemo(() => ({ queue, box, me, have, signedOut, install, stop }), [queue, box, me, have, signedOut, install, stop]);
+  const value = useMemo(() => ({ ready: loaded, queue, box, me, have, signedOut, install, stop }), [loaded, queue, box, me, have, signedOut, install, stop]);
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

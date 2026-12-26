@@ -32,9 +32,10 @@ const DESKTOP = "https://github.com/FirePheonix/Mitochondria/releases/latest";
 export default function Welcome() {
   const { ready, session } = useStore();
   const { ready: prefsReady } = usePrefs();
+  const { ready: setupReady } = useSetup();
   const { step } = useLocalSearchParams<{ step?: string }>();
   const t = useTheme();
-  if (!ready || !prefsReady) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
+  if (!ready || !prefsReady || !setupReady) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
   const asked = step === "hello" || step === "connect" || (step === "setup" && canSetUp(session)) ? (step as Step) : null;
   return <Flow start={asked ?? (session ? (canSetUp(session) ? "setup" : "done") : "hello")} />;
 }
