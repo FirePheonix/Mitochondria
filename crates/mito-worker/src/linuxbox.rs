@@ -70,10 +70,7 @@ impl BoxConfig {
                 a.extend(["/bin/sh".into(), "-c".into(), script.into()]);
             }
             JobKind::Agent { agent, prompt, args } => {
-                let argv = match &spec.resume_session {
-                    Some(session) => agents::build_resume_args(agent, prompt, args, session),
-                    None => agents::build_args(agent, prompt, args),
-                };
+                let argv = agents::job_args(spec, agent, prompt, args);
                 a.extend(["/usr/bin/env".into(), agent.into()]);
                 a.extend(argv.into_iter().map(OsString::from));
             }
@@ -475,7 +472,8 @@ mod tests {
         let c = cfg(Path::new("/box"));
         let spec = JobSpec { kind: JobKind::Agent { agent: "claude".into(), prompt: "hi".into(), args: vec![] }, ..JobSpec::shell("") };
         let mut want = vec!["/usr/bin/env".to_string(), "claude".to_string()];
-        want.extend(mito_proto::agents::build_args("claude", "hi", &[]));
+        want.extend(mito_proto::agents::job_args(&spec, "claude", "hi", &[]));
+        assert!(want.contains(&"--allowedTools=Edit(./**)".to_string()), "nobody is there to allow its edits");
         assert_eq!(after_workdir(&c.args(&spec, Path::new("/w/j")).unwrap()), want);
     }
 

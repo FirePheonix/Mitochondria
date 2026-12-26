@@ -41,6 +41,68 @@ pub fn default_mem_mb(kind: &str) -> u64 {
     find(kind).map(|a| a.default_mem_mb).unwrap_or(512)
 }
 
+/// Claude's rule for editing files, only inside the folder it runs in.
+pub const EDIT_WORKSPACE: &str = "Edit(./**)";
+
+/// Claude may use the mito tools: what a worker adds for a job it wires them into.
+pub const ALLOW_MITO: &str = "--allowedTools=mcp__mito";
+
+/// Flags with which a caller already decided what the agent may do.
+const PERMISSION_FLAGS: &[&str] = &[
+    "--allowedTools", "--allowed-tools", "--disallowedTools", "--disallowed-tools", "--permission-mode", "--dangerously-skip-permissions",
+    "--sandbox", "-s", "--full-auto", "--dangerously-bypass-approvals-and-sandbox", "--approval-mode", "--yolo", "-y",
+];
+
+/// `extra`, plus what lets the agent edit files in its own workspace. Nobody
+/// is there to answer a permission prompt, so without this every edit is
+/// refused. For workspaces made for the job only: its changes go home as a
+/// patch to review. Commands and files elsewhere still need permission, and a
+/// caller that chose permissions itself is left alone.
+pub fn with_workspace_edits(kind: &str, extra: &[String]) -> Vec<String> {
+    let decided = extra.iter().filter(|a| *a != ALLOW_MITO).any(|a| PERMISSION_FLAGS.contains(&a.split('=').next().unwrap_or(a)) || a.starts_with("sandbox_mode="));
+    let mut out = Vec::new();
+    if !decided {
+        match kind.to_ascii_lowercase().as_str() {
+            // `=` keeps it one value: the flag takes a list and would swallow what follows.
+            "claude" => out.push(format!("--allowedTools={EDIT_WORKSPACE}")),
+            // `codex exec resume` has no --sandbox; the setting works for both.
+            "codex" => out.extend(["-c".to_string(), "sandbox_mode=\"workspace-write\"".to_string()]),
+            "gemini" => out.extend(["--approval-mode".to_string(), "auto_edit".to_string()]),
+            _ => {}
+        }
+    }
+    out.extend(extra.iter().cloned());
+    out
+}
+
+/// The argument giving an agent these permissions (Claude's rules, such as
+/// `Bash(npm test *)`) on top of editing its workspace.
+pub fn allow_args(kind: &str, rules: &[String]) -> Result<Vec<String>, String> {
+    if rules.is_empty() {
+        return Ok(Vec::new());
+    }
+    if !kind.eq_ignore_ascii_case("claude") {
+        return Err(format!("allow works with claude; for {kind}, pass its own flags in args"));
+    }
+    if rules.iter().any(|r| r.trim().is_empty() || r.contains(['\n', '\r'])) {
+        return Err("each permission is one rule, such as \"Bash(npm test *)\"".into());
+    }
+    let mut all = vec![EDIT_WORKSPACE.to_string(), "mcp__mito".to_string()];
+    all.extend(rules.iter().map(|r| r.trim().to_string()));
+    Ok(vec![format!("--allowedTools={}", all.join(","))])
+}
+
+/// The whole argument vector for an agent job: its session resumed when it
+/// asks to, and edits allowed when the workspace is the job's own.
+pub fn job_args(spec: &crate::JobSpec, kind: &str, prompt: &str, extra: &[String]) -> Vec<String> {
+    let own = !matches!(spec.workspace, crate::WorkspaceSpec::Path { .. });
+    let extra = if own { with_workspace_edits(kind, extra) } else { extra.to_vec() };
+    match &spec.resume_session {
+        Some(session) => build_resume_args(kind, prompt, &extra, session),
+        None => build_args(kind, prompt, &extra),
+    }
+}
+
 /// The argument vector (after the program) for running `kind` with `prompt`.
 pub fn build_args(kind: &str, prompt: &str, extra: &[String]) -> Vec<String> {
     let mut out = Vec::new();
@@ -105,6 +167,35 @@ pub fn build_resume_args(kind: &str, prompt: &str, extra: &[String], session: &s
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_agent_may_edit_its_own_workspace_and_nothing_more() {
+        let agent = |kind: &str, args: Vec<String>| crate::JobSpec::new(crate::JobKind::Agent { agent: kind.into(), prompt: "hi".into(), args });
+        let spec = agent("claude", vec![]);
+        let args = job_args(&spec, "claude", "hi", &[]);
+        assert!(args.contains(&"--allowedTools=Edit(./**)".to_string()), "{args:?}");
+        assert_eq!(&args[args.len() - 2..], ["--", "hi"]);
+        // Continuing keeps it.
+        let resumed = crate::JobSpec { resume_session: Some("s1".into()), ..spec.clone() };
+        assert!(job_args(&resumed, "claude", "hi", &[]).contains(&"--allowedTools=Edit(./**)".to_string()));
+        assert_eq!(job_args(&resumed, "codex", "hi", &[]), ["exec", "resume", "s1", "-c", "sandbox_mode=\"workspace-write\"", "--", "hi"]);
+        // The user's own folder: ask first, as before.
+        let real = crate::JobSpec { workspace: crate::WorkspaceSpec::Path { path: "/home/me/app".into() }, ..spec.clone() };
+        assert_eq!(job_args(&real, "claude", "hi", &[]), build_args("claude", "hi", &[]));
+        // A caller that chose is left alone.
+        for own in ["--permission-mode=plan", "--disallowedTools", "--dangerously-skip-permissions"] {
+            assert_eq!(with_workspace_edits("claude", &[own.into()]), [own]);
+        }
+        assert!(with_workspace_edits("aider", &[]).is_empty());
+    }
+
+    #[test]
+    fn granted_permissions_are_one_argument() {
+        assert!(allow_args("claude", &[]).unwrap().is_empty());
+        assert_eq!(allow_args("claude", &["Bash(npm test *)".into(), "--resume".into()]).unwrap(), ["--allowedTools=Edit(./**),mcp__mito,Bash(npm test *),--resume"]);
+        assert!(allow_args("codex", &["Bash".into()]).is_err());
+        assert!(allow_args("claude", &[" ".into()]).is_err());
+    }
 
     #[test]
     fn a_chosen_output_format_wins() {

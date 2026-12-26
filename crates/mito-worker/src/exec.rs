@@ -681,12 +681,9 @@ pub fn docker_args(job_id: &str, spec: &JobSpec, ws: &Path) -> Vec<String> {
     a
 }
 
-/// The agent's arguments, resuming its earlier session when the job asks to.
+/// The agent's arguments.
 fn agent_args(spec: &JobSpec, agent: &str, prompt: &str, args: &[String]) -> Vec<String> {
-    match &spec.resume_session {
-        Some(session) => agents::build_resume_args(agent, prompt, args, session),
-        None => agents::build_args(agent, prompt, args),
-    }
+    agents::job_args(spec, agent, prompt, args)
 }
 
 fn build_command(job_id: &str, spec: &JobSpec, ws: &Path, ctx: &ExecCtx) -> Result<tokio::process::Command, String> {

@@ -116,8 +116,7 @@ impl Cell {
                     extra.push("--mcp-config".to_string());
                     extra.push(dir.join("claude-mcp.json").to_string_lossy().into_owned());
                     if !has_flag(args, "--allowedTools") && !has_flag(args, "--dangerously-skip-permissions") {
-                        extra.push("--allowedTools".to_string());
-                        extra.push("mcp__mito".to_string());
+                        extra.push(mito_proto::agents::ALLOW_MITO.to_string());
                     }
                 }
                 "codex" => {
@@ -225,7 +224,10 @@ mod tests {
         assert_eq!(prompt, "Write the README");
         let i = args.iter().position(|a| a == "--mcp-config").unwrap();
         assert!(args[i + 1].ends_with("claude-mcp.json"));
-        assert!(args.windows(2).any(|w| w[0] == "--allowedTools" && w[1] == "mcp__mito"));
+        assert!(args.contains(&"--allowedTools=mcp__mito".to_string()));
+        // Having the mito tools must not cost it editing its workspace.
+        let run = mito_proto::agents::job_args(&agent("claude"), "claude", &prompt, &args);
+        assert!(run.contains(&"--allowedTools=Edit(./**)".to_string()), "{run:?}");
         let b = args.iter().position(|a| a == "--append-system-prompt").unwrap();
         assert!(args[b + 1].contains("j1") && args[b + 1].contains("mito_inbox"));
         // The caller's own flags come last, so they win.
