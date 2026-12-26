@@ -31,7 +31,7 @@ export interface StorageScan {
   appCacheFreedMb: number;
 }
 
-interface MitoWorkerNative {
+export interface MitoWorkerNative {
   isSupported(): boolean;
   isEnabled(): boolean;
   deviceName(): string;
