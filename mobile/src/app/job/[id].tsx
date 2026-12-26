@@ -1,11 +1,12 @@
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { Alert, Pressable, ScrollView, Text, View, type ScrollViewInstance } from "react-native";
+import { Alert, Pressable, ScrollView, Text, View, type ScrollViewInstance, type TextInputInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStore } from "../../store";
 import { dur, gb, mono, useTheme } from "../../theme";
 import { ACTIVE, type LogChunk } from "../../types";
 import { AgentMark, Badge, Button, Dot, KV, jobBadge, jobColor, jobTitle, s } from "../../ui";
+import { useKeyboardHeight } from "../../keyboard";
 import { TerminalInput } from "../../terminalInput";
 import { TerminalView, useThreadLog } from "../../transcript";
 import { agentOf, stateLabel, terminalTitle, waitingWhy } from "../../terminals";
@@ -36,6 +37,8 @@ export default function JobDetail() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardHeight();
+  const field = useRef<TextInputInstance>(null);
   const { jobs, api, onLog, deviceName, upsertJob, devices } = useStore();
   const job = jobs.find((j) => j.id === id);
   const [logs, setLogs] = useState<{ id?: string; list: LogChunk[] }>({ list: [] });
@@ -110,7 +113,7 @@ export default function JobDetail() {
       } catch (e) { Alert.alert("Could not start", String(e)); }
     };
     return (
-      <View style={{ flex: 1, backgroundColor: t.bg }}>
+      <View style={{ flex: 1, backgroundColor: t.bg, paddingBottom: keyboard }}>
         <Stack.Screen options={{ title: terminalTitle(job) }} />
         <View style={{ flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 14, paddingVertical: 10, borderBottomWidth: 1, borderColor: t.border, backgroundColor: t.panel }}>
           <AgentMark agent={agentOf(job)} size={26} />
@@ -137,9 +140,9 @@ export default function JobDetail() {
         ) : (
           <>
             {job.error ? <Text style={{ color: t.red, padding: 12 }}>{job.error}</Text> : null}
-            <TerminalView log={termLog} cols={job.spec.pty?.cols} />
+            <TerminalView log={termLog} cols={job.spec.pty?.cols} onTap={() => field.current?.focus()} />
             <View style={{ paddingBottom: insets.bottom, backgroundColor: t.panel }}>
-              {api ? <TerminalInput api={api} jobId={job.id} disabled={job.state !== "running"} /> : null}
+              {api ? <TerminalInput field={field} api={api} jobId={job.id} disabled={job.state !== "running"} /> : null}
             </View>
           </>
         )}

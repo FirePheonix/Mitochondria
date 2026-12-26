@@ -1,9 +1,11 @@
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useMemo, useRef, useState } from "react";
-import { FlatList, Pressable, Text, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent } from "react-native";
+import { FlatList, Pressable, Text, View, useWindowDimensions, type NativeScrollEvent, type NativeSyntheticEvent, type TextInputInstance } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { useStore } from "../../store";
 import { useTheme } from "../../theme";
 import { jobLabel } from "../../shared";
+import { useKeyboardHeight } from "../../keyboard";
 import { TerminalInput } from "../../terminalInput";
 import { TerminalView, TranscriptView, useThreadLog } from "../../transcript";
 
@@ -13,6 +15,7 @@ function Page({ id, near, width }: { id: string; near: boolean; width: number })
   const { jobs, deviceName, api } = useStore();
   const job = jobs.find((j) => j.id === id);
   const { log } = useThreadLog(id, near);
+  const field = useRef<TextInputInstance>(null);
   const [tab, setTab] = useState<"transcript" | "terminal" | null>(null);
   if (!job) return <View style={{ width }} />;
   const effective = tab ?? (log?.A ? "transcript" : "terminal");
@@ -29,8 +32,8 @@ function Page({ id, near, width }: { id: string; near: boolean; width: number })
           </Pressable>
         )) : null}
       </View>
-      {effective === "transcript" && log?.A ? <TranscriptView log={log} job={job} /> : <TerminalView log={log} cols={job.spec.pty?.cols} />}
-      {job.spec.pty && api && effective === "terminal" ? <TerminalInput api={api} jobId={job.id} disabled={job.state !== "running"} /> : null}
+      {effective === "transcript" && log?.A ? <TranscriptView log={log} job={job} /> : <TerminalView log={log} cols={job.spec.pty?.cols} onTap={() => field.current?.focus()} />}
+      {job.spec.pty && api && effective === "terminal" ? <TerminalInput field={field} api={api} jobId={job.id} disabled={job.state !== "running"} /> : null}
     </View>
   );
 }
@@ -39,6 +42,8 @@ export default function Thread() {
   const { id, ids } = useLocalSearchParams<{ id: string; ids?: string }>();
   const t = useTheme();
   const { width } = useWindowDimensions();
+  const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardHeight();
   const { jobs } = useStore();
   const order = useMemo(() => {
     const list = (ids ?? "").split(",").filter(Boolean);
@@ -51,12 +56,13 @@ export default function Thread() {
   const onEnd = (e: NativeSyntheticEvent<NativeScrollEvent>) => setIndex(Math.round(e.nativeEvent.contentOffset.x / width));
 
   return (
-    <View style={{ flex: 1, backgroundColor: t.bg }}>
+    <View style={{ flex: 1, backgroundColor: t.bg, paddingBottom: keyboard + insets.bottom }}>
       <Stack.Screen options={{ title: current ? jobLabel(current) : "Thread" }} />
       <FlatList
         ref={ref}
         data={order}
         horizontal
+        keyboardShouldPersistTaps="handled"
         pagingEnabled
         showsHorizontalScrollIndicator={false}
         keyExtractor={(x) => x}

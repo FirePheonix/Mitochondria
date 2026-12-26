@@ -1,6 +1,7 @@
 import { router, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { useKeyboardHeight } from "../keyboard";
 import { useStore } from "../store";
 import { gb, mono, useTheme } from "../theme";
 import type { JobSpec } from "../types";
@@ -8,6 +9,7 @@ import { Button, deviceState } from "../ui";
 
 export default function NewJob() {
   const t = useTheme();
+  const keyboard = useKeyboardHeight();
   const params = useLocalSearchParams<{ device?: string }>();
   const { devices, api, upsertJob } = useStore();
   const online = devices.filter((d) => deviceState(d) === "online");
@@ -52,7 +54,7 @@ export default function NewJob() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.bg }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <View style={{ flex: 1, backgroundColor: t.bg, paddingBottom: keyboard }}>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 18 }} keyboardShouldPersistTaps="handled">
         <View style={{ flexDirection: "row", gap: 8 }}>
           {(["agent", "command"] as const).map((m) => (
@@ -116,6 +118,6 @@ export default function NewJob() {
 
         <Button title={busy ? "Starting…" : "Run"} kind="primary" onPress={submit} disabled={busy || !text.trim()} />
       </ScrollView>
-    </KeyboardAvoidingView>
+    </View>
   );
 }

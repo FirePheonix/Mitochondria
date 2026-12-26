@@ -1,6 +1,7 @@
 import { router } from "expo-router";
 import { useState } from "react";
-import { Alert, KeyboardAvoidingView, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { Alert, Pressable, ScrollView, Text, TextInput, View } from "react-native";
+import { useKeyboardHeight } from "../../keyboard";
 import { useStore } from "../../store";
 import { gb, useTheme } from "../../theme";
 import { PHONE_COLS, PHONE_ROWS, PROGRAMS, agentName, scriptFor } from "../../terminals";
@@ -8,6 +9,7 @@ import { AgentMark, Button } from "../../ui";
 
 export default function NewTerminal() {
   const t = useTheme();
+  const keyboard = useKeyboardHeight();
   const { devices, api, upsertJob } = useStore();
   const online = devices.filter((d) => d.online);
   const [prog, setProg] = useState("claude");
@@ -56,7 +58,7 @@ export default function NewTerminal() {
   };
 
   return (
-    <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.bg }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+    <View style={{ flex: 1, backgroundColor: t.bg, paddingBottom: keyboard }}>
       <ScrollView contentContainerStyle={{ padding: 16, gap: 22 }} keyboardShouldPersistTaps="handled">
         <View>
           <Text style={label}>Program</Text>
@@ -114,6 +116,6 @@ export default function NewTerminal() {
           <Button title={busy ? "Opening" : "Open terminal"} kind="primary" onPress={start} disabled={busy || !device || online.length === 0} />
         </View>
       </ScrollView>
-    </KeyboardAvoidingView>
+    </View>
   );
 }

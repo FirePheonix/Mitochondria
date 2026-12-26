@@ -147,7 +147,7 @@ export function TranscriptView({ log, job }: { log: ThreadLog | null; job: Job }
 /** A terminal's screen. Programs like Claude Code draw for the terminal's full width
  *  (`cols`), so the text is scaled to fit the phone's width and nothing wraps; Zoom
  *  shows it at reading size, scrolled sideways. */
-export function TerminalView({ log, cols }: { log: ThreadLog | null; cols?: number }) {
+export function TerminalView({ log, cols, onTap }: { log: ThreadLog | null; cols?: number; onTap?: () => void }) {
   const t = useTheme();
   const scroller = useRef<ScrollViewInstance>(null);
   const [width, setWidth] = useState(0);
@@ -157,7 +157,7 @@ export function TerminalView({ log, cols }: { log: ThreadLog | null; cols?: numb
   const fit = fitFontSize(width, widest);
   const size = zoom ? 12 : fit;
   const body = (
-      <Text selectable style={{ fontFamily: mono, fontSize: size, lineHeight: Math.round(size * 1.4), color: t.text2 }}>
+      <Text selectable onPress={onTap} style={{ fontFamily: mono, fontSize: size, lineHeight: Math.round(size * 1.4), color: t.text2 }}>
         {lines.map((l, i) => (
           <Text key={i}>
             {l.map((sp, k) => (
@@ -170,7 +170,8 @@ export function TerminalView({ log, cols }: { log: ThreadLog | null; cols?: numb
   );
   return (
     <View style={{ flex: 1, backgroundColor: t.term }} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
-      <ScrollView ref={scroller} onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })} contentContainerStyle={{ padding: TERM_PAD }}>
+      <ScrollView ref={scroller} keyboardShouldPersistTaps="handled" onContentSizeChange={() => scroller.current?.scrollToEnd({ animated: false })}
+        onLayout={() => scroller.current?.scrollToEnd({ animated: false })} contentContainerStyle={{ padding: TERM_PAD }}>
         {!lines.length ? <Text style={{ color: t.faint, fontFamily: mono, fontSize: 12 }}>No output yet.</Text> : null}
         {zoom ? <ScrollView horizontal showsHorizontalScrollIndicator>{body}</ScrollView> : body}
       </ScrollView>

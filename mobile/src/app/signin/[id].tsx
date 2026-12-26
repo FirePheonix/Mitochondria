@@ -7,10 +7,11 @@
 import { Stack, router, useLocalSearchParams } from "expo-router";
 import { ChevronDown, ExternalLink, Lock, ShieldCheck } from "lucide-react-native";
 import { useEffect, useRef, useState } from "react";
-import { KeyboardAvoidingView, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Linking, Pressable, ScrollView, StyleSheet, Text, View, type TextInputInstance } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { SignInScene } from "../../iso/signin";
 import { Pixel } from "../../Pixel";
+import { useKeyboardHeight } from "../../keyboard";
 import { ThreadLog } from "../../shared";
 import { deviceCode, needsSignIn, signInLink, signInScript } from "../../signin";
 import { useStore } from "../../store";
@@ -37,6 +38,8 @@ export default function SignIn() {
   const { id, agent = "claude" } = useLocalSearchParams<{ id: string; agent?: string }>();
   const t = useTheme();
   const insets = useSafeAreaInsets();
+  const keyboard = useKeyboardHeight();
+  const field = useRef<TextInputInstance>(null);
   const { devices, api, refresh } = useStore();
   const dv = devices.find((d) => d.info.device_id === id);
   const name = dv?.info.name ?? "this device";
@@ -46,6 +49,8 @@ export default function SignIn() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [job, setJob] = useState<Job | null>(null);
+  // `job` is as it was when submitted (queued); this is what it is now.
+  const [running, setRunning] = useState(false);
   const [link, setLink] = useState<string | null>(null);
   const [code, setCode] = useState<string | null>(null);
   const [ended, setEnded] = useState(false);
@@ -63,6 +68,7 @@ export default function SignIn() {
         name: `Sign in ${who}`, script: signInScript(agent, dv), device: id, mem_mb: 512, cols: PHONE_COLS, rows: PHONE_ROWS, private: true,
       });
       setJob(j);
+      setRunning(j.state === "running");
       setEnded(false);
       setLink(null);
       setCode(null);
@@ -93,6 +99,7 @@ export default function SignIn() {
         const l = signInLink(raw);
         if (l) setLink(l);
         setCode(deviceCode(raw));
+        setRunning(now.state === "running");
         if (isDone(now)) { setEnded(true); void refresh().catch(() => {}); }
       } catch { /* try again next tick */ }
     };
@@ -127,7 +134,7 @@ export default function SignIn() {
 
   if (phase === "terminal" && job) {
     return (
-      <KeyboardAvoidingView style={{ flex: 1, backgroundColor: t.bg }} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+      <View style={{ flex: 1, backgroundColor: t.bg, paddingBottom: keyboard }}>
         <Stack.Screen options={{ title }} />
         <View style={[st.bar, { borderColor: t.border, backgroundColor: t.panel }]}>
           <Lock size={13} color={t.muted} />
@@ -146,12 +153,12 @@ export default function SignIn() {
           </View>
         ) : null}
         <View style={{ flex: 1 }}>
-          <TerminalView log={log?.log ?? null} cols={PHONE_COLS} />
+          <TerminalView log={log?.log ?? null} cols={PHONE_COLS} onTap={() => field.current?.focus()} />
         </View>
         <Text style={{ color: t.muted, fontSize: 12.5, lineHeight: 18, paddingHorizontal: 14, paddingVertical: 8 }}>
           {ended ? `The terminal closed before ${who} finished signing in.`
             : code ? "Open the sign-in page, sign in, and enter the code above. Nothing to paste back: this finishes on its own."
-            : link ? "Open the sign-in page and approve. The page then shows a code: copy it, come back here, paste it below and press Send. The browser doesn't return to the app by itself."
+            : link ? "Open the sign-in page and approve. The page then shows a code: copy it, come back here, tap Paste below, then Send. The browser doesn't return to the app by itself."
             : STARTING[agent]?.(who, name) ?? `${who} is starting on ${name}.`}
         </Text>
         {ended ? (
@@ -161,10 +168,10 @@ export default function SignIn() {
           </View>
         ) : api ? (
           <View style={{ paddingBottom: insets.bottom }}>
-            <TerminalInput api={api} jobId={job.id} disabled={job.state === "queued"} placeholder={link && !code ? "Paste the code from the sign-in page" : undefined} />
+            <TerminalInput field={field} api={api} jobId={job.id} disabled={!running} placeholder={link && !code ? "Paste the code from the sign-in page" : undefined} />
           </View>
         ) : null}
-      </KeyboardAvoidingView>
+      </View>
     );
   }
 
