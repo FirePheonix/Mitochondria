@@ -3,11 +3,12 @@
 // Api does. build-box has Claude Code but hasn't signed it in, so the app
 // offers to; its sign-in terminal prints a link and, once a code is typed,
 // the device reports it's in.
+import type { BoxState, MitoWorkerNative } from "../modules/mito-worker";
 import { Api, type Session } from "./api";
 import type { DeviceView, Job, JobSpec, JobState, LogChunk, MitoEvent } from "./types";
 
 export const MOCK = process.env.EXPO_PUBLIC_MOCK === "1";
-export const MOCK_SESSION: Session = { url: "http://192.168.1.20:7070", token: "mock", role: "admin" };
+export const MOCK_SESSION: Session = { url: "http://192.168.1.20:7070", token: "mock", workerToken: "mock", role: "admin" };
 
 const now = Date.now();
 const min = 60_000;
@@ -72,6 +73,7 @@ export class MockApi extends Api {
     const id = `m-${next++}`;
     const j = job(id, { ...s, resources: { mem_mb: s.resources?.mem_mb ?? 512, cpu: s.resources?.cpu ?? 1 } } as Job["spec"], "running", s.placement?.device ?? "dev-linux", 0);
     jobs.set(id, j);
+    if (s.name?.startsWith("Install ")) mockInstall(id, s.name);
     if (s.private) {
       say(id, "Welcome to Claude Code\r\n\r\nSelect login method: 1. Claude account\r\n");
       setTimeout(() => say(id, "Browser didn't open? Use the url below to sign in:\r\n\r\nhttps://claude.ai/oauth/authorize?code=true&client_id=mock&state=preview\r\n\r\nPaste code here if prompted > "), 1500);
@@ -108,3 +110,66 @@ export class MockApi extends Api {
 }
 
 const listeners = new Set<(e: MitoEvent) => void>();
+
+/* ---------------- this phone, pretended ---------------- */
+
+const announce = (d: DeviceView) => {
+  devices.set(d.info.device_id, d);
+  listeners.forEach((fn) => fn({ type: "device", device: d }));
+};
+
+/** An agent's install, a few seconds long: its steps, then the phone lists it (not signed in). */
+function mockInstall(id: string, name: string) {
+  const kind = { "Install Claude Code": "claude", "Install Codex": "codex", "Install Gemini CLI": "gemini", "Install OpenCode": "opencode" }[name] ?? "claude";
+  ["== Getting curl, git and what Node needs\nReading package lists...\n", "== Installing Node v26\n", `== ${name}\nadded 3 packages in 9s\n`].forEach((l, i) => setTimeout(() => say(id, l), 700 + i * 1300));
+  setTimeout(() => {
+    jobs.set(id, { ...jobs.get(id)!, state: "succeeded", exit_code: 0, finished_ms: Date.now() });
+    const d = devices.get("dev-me");
+    if (d) announce({ ...d, info: { ...d.info, agents: [...d.info.agents, { kind, path: `/usr/local/bin/${kind}` }] }, resources: { ...d.resources, signed_out: [...(d.resources.signed_out ?? []), kind] } });
+  }, 5200);
+}
+
+const box: BoxState = { supported: true, installed: false, phase: "idle", bytesDone: 0, bytesTotal: 0, files: 0, error: null };
+let sharing = false;
+let unrestricted = false;
+
+/** The phone's own worker, for previews in a browser. */
+export const mockWorker: MitoWorkerNative = {
+  isSupported: () => true,
+  isEnabled: () => sharing,
+  deviceName: () => "my-phone",
+  start: () => {
+    sharing = true;
+    setTimeout(() => { if (!devices.has("dev-me")) announce(dev("dev-me", "my-phone", "android", "Android 16", { total: 12288, free: 6100, battery: { percent: 81, charging: true } })); }, 900);
+  },
+  stop: () => { sharing = false; },
+  forget: () => { sharing = false; },
+  status: () => ({ state: sharing ? "running" : "stopped", error: null, startedAt: now, restarts: 0, lastLine: null }),
+  logs: () => [],
+  boxState: () => ({ ...box }),
+  boxInstall: () => {
+    Object.assign(box, { phase: "downloading", bytesDone: 0, bytesTotal: 29 * 1048576, error: null });
+    const id = setInterval(() => {
+      box.bytesDone = Math.min(box.bytesTotal, box.bytesDone + 1.7 * 1048576);
+      if (box.bytesDone < box.bytesTotal) return;
+      clearInterval(id);
+      box.phase = "unpacking";
+      const n = setInterval(() => { box.files += 430; }, 200);
+      setTimeout(() => {
+        clearInterval(n);
+        Object.assign(box, { phase: "idle", installed: true });
+        const d = devices.get("dev-me");
+        if (d) announce({ ...d, info: { ...d.info, backends: ["native", "linuxbox"] } });
+      }, 2000);
+    }, 200);
+  },
+  boxCancel: () => { box.phase = "idle"; },
+  boxRemove: () => { box.installed = false; },
+  boxSizeMb: async () => 104,
+  cleanPreview: async () => ({ json: "", appCacheMb: 0, appCacheInUse: false, appCacheFreedMb: 0 }),
+  clean: async () => ({ json: "", appCacheMb: 0, appCacheInUse: false, appCacheFreedMb: 0 }),
+  notificationsAllowed: () => true,
+  requestNotifications: () => {},
+  batteryUnrestricted: () => unrestricted,
+  requestBatteryUnrestricted: () => { unrestricted = true; },
+};
