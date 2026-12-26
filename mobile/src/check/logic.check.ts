@@ -8,8 +8,62 @@ import { keptMb, segments, SHARE_FLOOR_MB, summary } from "../memory.ts";
 import { deviceCode, needsSignIn, signInLink, signInScript } from "../signin.ts";
 import { fitFontSize } from "../termfit.ts";
 import { agentPrompt } from "../agentPrompt.ts";
+import { SLABS } from "../logoPaths.ts";
+import { begin, nextStep, overall, patch, pending, pick, resume, type Env, type Item } from "../setupQueue.ts";
 import { SPRITES } from "../sprites.ts";
 import { TAB_PARTS, TOUR_STEPS, readThemePref, tourDue, tourSteps, type Tab } from "../tour.ts";
+
+// The logo: four slabs, each a closed path of its own.
+assert.equal(SLABS.length, 4);
+for (const d of SLABS) assert.ok(/^M[^M]+Z$/.test(d));
+
+// Setting the phone up: Ubuntu first, then one agent at a time.
+{
+  const env: Env = { boxInstalled: false, boxPhase: "idle", boxError: null, boxIdlePolls: 0, boxReady: false, have: new Set() };
+  // Agents need Ubuntu, so choosing one chooses it, and dropping it drops them.
+  assert.deepEqual(pick({ box: false, agents: [] }, "claude"), { box: true, agents: ["claude"] });
+  assert.deepEqual(pick({ box: true, agents: ["claude"] }, "claude"), { box: true, agents: [] });
+  assert.deepEqual(pick({ box: true, agents: ["claude", "codex"] }, "box"), { box: false, agents: [] });
+
+  let q: Item[] = begin([], ["claude", "codex"], false);
+  assert.deepEqual(q.map((i) => i.kind), ["box", "claude", "codex"]);
+  assert.deepEqual(begin([], ["codex"], true).map((i) => i.kind), ["codex"], "Ubuntu is already there");
+  assert.equal(begin(q, ["claude"], false).filter((i) => i.kind === "claude").length, 1, "asking twice queues once");
+  assert.deepEqual(begin([], [], false).map((i) => i.kind), ["box"], "Ubuntu alone");
+
+  assert.deepEqual(nextStep(q, env), { do: "startBox" });
+  q = patch(q, "box", { phase: "running" });
+  assert.equal(nextStep(q, { ...env, boxPhase: "downloading" }), null);
+  assert.equal(nextStep(q, { ...env, boxIdlePolls: 1 }), null, "the download may not have begun yet");
+  assert.equal(nextStep(q, { ...env, boxIdlePolls: 4 })?.do, "fail", "cancelled elsewhere");
+  assert.deepEqual(nextStep(q, { ...env, boxPhase: "failed", boxError: "no space" }), { do: "fail", kind: "box", error: "no space" });
+  assert.deepEqual(nextStep(q, { ...env, boxInstalled: true }), { do: "done", kind: "box" });
+
+  // Without Ubuntu an agent can't go in: it says so and doesn't wait forever.
+  const noBox = patch(q, "box", { phase: "failed", error: "no space" });
+  assert.equal(nextStep(noBox, env)?.do, "fail");
+  assert.deepEqual(begin(patch(noBox, "claude", { phase: "failed" }), ["claude"], false).filter((i) => i.phase === "waiting").map((i) => i.kind), ["box", "codex", "claude"], "trying an agent again tries Ubuntu again first");
+
+  q = patch(q, "box", { phase: "done" });
+  const inBox = { ...env, boxInstalled: true };
+  assert.equal(nextStep(q, inBox), null, "waits for the phone to be back with its box");
+  assert.deepEqual(nextStep(q, { ...inBox, boxReady: true }), { do: "submit", kind: "claude" });
+  assert.deepEqual(nextStep(q, { ...inBox, boxReady: true, have: new Set(["claude"]) }), { do: "done", kind: "claude" });
+  q = patch(q, "claude", { phase: "running" });
+  assert.equal(nextStep(q, { ...inBox, boxReady: true }), null, "one at a time");
+  q = patch(q, "claude", { phase: "failed", error: "x" });
+  assert.deepEqual(nextStep(q, { ...inBox, boxReady: true }), { do: "submit", kind: "codex" }, "one failing doesn't stop the next");
+
+  assert.deepEqual(pending(q), ["codex"]);
+  assert.deepEqual(resume(JSON.stringify(["box", "codex", "nonsense"])).map((i) => [i.kind, i.phase]), [["box", "waiting"], ["codex", "waiting"]]);
+  assert.deepEqual(resume("{broken"), []);
+  assert.deepEqual(resume(null), []);
+
+  assert.equal(overall([], null), 0);
+  const half = overall(patch(begin([], ["claude"], false), "box", { phase: "running" }), { phase: "downloading", bytesDone: 15, bytesTotal: 30 });
+  assert.ok(half > 0 && half < 0.5);
+  assert.equal(overall(q.map((i) => ({ ...i, phase: "done" as const })), null), 1);
+}
 
 // The cell: every part once, each with a character.
 assert.deepEqual(PARTS.map((p) => p.px).sort(), ["atp", "cell", "cytoplasm", "membrane", "mito", "nucleus", "ribosome"]);
