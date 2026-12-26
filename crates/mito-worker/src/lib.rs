@@ -16,6 +16,7 @@ pub mod linuxbox;
 pub mod net;
 pub mod platform;
 pub mod pty;
+pub mod settings_file;
 pub mod stress;
 pub mod telemetry;
 pub mod toolchains;
@@ -108,8 +109,12 @@ pub struct Sharing {
 #[derive(Clone, Debug, Default)]
 pub struct Settings {
     pub sharing: Option<Sharing>,
+    /// Only the memory limit, leaving the other limits as they are; 0 is no limit.
+    pub share_mem_mb: Option<u64>,
     pub policy: Option<Policy>,
     pub max_jobs: Option<u32>,
+    /// Let other devices change the sharing limits.
+    pub remote_share: Option<bool>,
 }
 
 /// What the worker is doing, for apps that embed it.
@@ -656,7 +661,12 @@ impl Worker {
     /// device description (a reconnect, which running jobs survive).
     fn reconfigure(&mut self, s: Settings) -> bool {
         let mut reconnect = false;
-        if let Some(sharing) = s.sharing {
+        let sharing = match (s.sharing, s.share_mem_mb) {
+            (Some(all), _) => Some(all),
+            (None, Some(mb)) => Some(Sharing { mem_mb: Some(mb).filter(|m| *m > 0), ..self.cfg.sharing.clone() }),
+            (None, None) => None,
+        };
+        if let Some(sharing) = sharing {
             if sharing.mem_mb != self.cfg.sharing.mem_mb {
                 platform::set_total_memory_cap(sharing.mem_mb.map(platform::kernel_cap_mb));
             }
@@ -679,6 +689,13 @@ impl Worker {
         }
         if let Some(p) = s.policy {
             self.cfg.policy = p;
+        }
+        if let Some(allow) = s.remote_share
+            && allow != self.cfg.remote_share
+        {
+            self.cfg.remote_share = allow;
+            self.info.remote_share = allow;
+            reconnect = true;
         }
         if let Some(n) = s.max_jobs.map(|n| n.max(1))
             && n != self.info.max_concurrent_jobs

@@ -188,6 +188,10 @@ struct RunArgs {
     /// Where the Linux box lives (default: `box` inside the data directory).
     #[arg(long, env = "MITO_BOX_DIR")]
     box_dir: Option<PathBuf>,
+    /// JSON file whose changes apply while the worker runs: share_mem_mb (0 is
+    /// no limit), min_battery, only_charging, remote_share. The phone app writes it.
+    #[arg(long, env = "MITO_SETTINGS_FILE")]
+    settings_file: Option<PathBuf>,
 }
 
 fn parse_agent(s: &str) -> Result<(String, PathBuf), String> {
@@ -370,8 +374,12 @@ async fn main() -> anyhow::Result<()> {
             tracing_subscriber::fmt()
                 .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
                 .init();
+            let settings_file = cli.run.settings_file.clone();
             let handle = mito_worker::spawn(config(cli.run)?);
             let ctl = handle.ctl.clone();
+            if let Some(path) = settings_file {
+                tokio::spawn(mito_worker::settings_file::watch(path, ctl.clone()));
+            }
             tokio::spawn(async move {
                 if tokio::signal::ctrl_c().await.is_ok() {
                     tracing::info!("shutting down; stopping jobs");

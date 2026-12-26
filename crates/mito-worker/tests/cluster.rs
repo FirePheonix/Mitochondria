@@ -229,6 +229,34 @@ async fn honours_what_each_device_shares_and_applies_changes_live() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn the_settings_file_changes_a_running_worker() {
+    // The phone app: picking an amount while sharing used to do nothing until
+    // the worker next restarted.
+    let mut k = cluster(30_000).await;
+    let cfg = k.device("phone", 3000);
+    std::fs::create_dir_all(&cfg.data_dir).unwrap();
+    let file = cfg.data_dir.join("settings.json");
+    std::fs::write(&file, r#"{"share_mem_mb":300,"min_battery":0.0,"only_charging":false,"remote_share":true}"#).unwrap();
+    let w = k.start(cfg).await;
+    tokio::spawn(mito_worker::settings_file::watch(file.clone(), w.ctl.clone()));
+    let c = k.c.clone();
+    wait("first look applies the file", 10, || c.device("phone").is_some_and(|d| d.resources.share.mem_mb == Some(300))).await;
+
+    let running = k.c.submit(stress(1, 8, 200)).unwrap();
+    k.state(&running.id, JobState::Running, 15).await;
+    let waiting = k.c.submit(stress(1, 1, 500)).unwrap();
+    std::fs::write(&file, r#"{"share_mem_mb":2000,"min_battery":0.0,"only_charging":false,"remote_share":false}"#).unwrap();
+    wait("new limit", 10, || c.device("phone").is_some_and(|d| d.online && d.resources.share.mem_mb == Some(2000) && !d.info.remote_share)).await;
+    assert_eq!(k.finished(&waiting.id, 20).await.state, JobState::Succeeded);
+
+    // Back to automatic; the job that was running all along carried on.
+    std::fs::write(&file, r#"{"share_mem_mb":0,"min_battery":0.0,"only_charging":false,"remote_share":false}"#).unwrap();
+    wait("no limit", 10, || c.device("phone").is_some_and(|d| d.resources.share.mem_mb.is_none())).await;
+    let done = k.finished(&running.id, 30).await;
+    assert_eq!((done.state, done.attempt), (JobState::Succeeded, 1));
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn stops_the_job_that_pushes_a_device_over_its_share() {
     let mut k = cluster(30_000).await;
     let mut cfg = k.device("box", 4000);
