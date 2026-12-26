@@ -1,28 +1,25 @@
-import * as SecureStore from "expo-secure-store";
 import { router, useFocusEffect } from "expo-router";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from "react-native";
 import { Page } from "../../Page";
-import { MitoWorker, type BoxState, type WorkerStatus } from "../../../modules/mito-worker";
+import type { BoxState, WorkerStatus } from "../../../modules/mito-worker";
+import { SHARE_DEFAULTS, loadShare, saveShare, startSharing, type ShareSettings } from "../../share";
 import { useStore } from "../../store";
 import { dur, gb, mono, useTheme } from "../../theme";
 import { StorageCard } from "../../storage-card";
 import { AgentsCard } from "../../agents-card";
 import { Button, Dot, KV, MemoryBar } from "../../ui";
+import { MitoWorker } from "../../worker";
 
-const SETTINGS = "mito-share-settings";
 const BATTERY_STEPS = [20, 30, 50] as const;
 
 // Memory Mitochondria may use on this phone, in MB; 0 is no limit.
 const MEM_STEPS: [string, number][] = [["512 MB", 512], ["1 GB", 1024], ["2 GB", 2048], ["3 GB", 3072], ["Automatic", 0]];
 
-/** shareMemMb: undefined until the owner picks one here (then the worker keeps what it saved). */
-interface Settings { minBattery: number; onlyCharging: boolean; shareMemMb?: number; remoteShare: boolean }
-
 export default function ThisPhone() {
   const t = useTheme();
   const { session, devices, jobs, signOut } = useStore();
-  const [settings, setSettings] = useState<Settings>({ minBattery: 30, onlyCharging: false, remoteShare: true });
+  const [settings, setSettings] = useState<ShareSettings>(SHARE_DEFAULTS);
   const [enabled, setEnabled] = useState(() => MitoWorker?.isEnabled() ?? false);
   const [status, setStatus] = useState<WorkerStatus | null>(() => MitoWorker?.status() ?? null);
   const [checks, setChecks] = useState({ notifications: true, battery: true });
@@ -33,18 +30,7 @@ export default function ThisPhone() {
   const [boxMb, setBoxMb] = useState<number | null>(null);
 
   useEffect(() => {
-    SecureStore.getItemAsync(SETTINGS).then((raw) => {
-      if (!raw) return;
-      try {
-        const s = JSON.parse(raw) as Partial<Settings>;
-        setSettings((cur) => ({
-          minBattery: typeof s.minBattery === "number" ? s.minBattery : cur.minBattery,
-          onlyCharging: typeof s.onlyCharging === "boolean" ? s.onlyCharging : cur.onlyCharging,
-          shareMemMb: typeof s.shareMemMb === "number" ? s.shareMemMb : cur.shareMemMb,
-          remoteShare: typeof s.remoteShare === "boolean" ? s.remoteShare : cur.remoteShare,
-        }));
-      } catch { /* unreadable: keep the defaults */ }
-    }).catch(() => {});
+    loadShare().then(setSettings);
   }, []);
 
   const poll = useCallback(() => {
@@ -75,10 +61,7 @@ export default function ThisPhone() {
   }, [boxInstalled]);
 
   const name = MitoWorker?.deviceName() ?? "This phone";
-  const start = (s: Settings) => {
-    if (!MitoWorker || !session?.workerToken) return;
-    MitoWorker.start(session.url, session.workerToken, name, s.minBattery, s.onlyCharging, s.shareMemMb ?? -1, s.remoteShare);
-  };
+  const start = (s: ShareSettings) => { if (session) startSharing(session, s); };
   const toggle = (on: boolean) => {
     if (!MitoWorker) return;
     if (on) {
@@ -90,9 +73,9 @@ export default function ThisPhone() {
     setEnabled(on);
     setTimeout(poll, 300);
   };
-  const change = (next: Settings) => {
+  const change = (next: ShareSettings) => {
     setSettings(next);
-    SecureStore.setItemAsync(SETTINGS, JSON.stringify(next));
+    saveShare(next);
     if (enabled) start(next); // the service restarts the worker with the new limits
   };
 
@@ -221,7 +204,7 @@ export default function ThisPhone() {
         </View>
       ) : null}
 
-      {box?.supported ? <AgentsCard me={me} box={box} sharing={enabled} card={card} label={label} /> : null}
+      {box?.supported ? <AgentsCard me={me} sharing={enabled} card={card} label={label} /> : null}
 
       {box?.supported ? (
         <View style={card}>
