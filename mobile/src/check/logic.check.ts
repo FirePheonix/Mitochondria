@@ -4,6 +4,7 @@ import { PARTS, SCENES, part, sceneVideo } from "../anatomy.ts";
 import { mix, parse } from "../color.ts";
 import { cristae } from "../cristae.ts";
 import { AGENT_OPTIONS, NODE_SHA256, agentOption, installScript } from "../agents.ts";
+import { TERMINAL_KEYS, cleanPaste, lineParts } from "../terminalKeys.ts";
 import { keptMb, segments, SHARE_FLOOR_MB, summary } from "../memory.ts";
 import { deviceCode, needsSignIn, signInLink, signInScript } from "../signin.ts";
 import { fitFontSize } from "../termfit.ts";
@@ -173,6 +174,12 @@ const say = (d: never) => summary(d, segments(d, []));
 assert.equal(say(phone(2048)), "Mitochondria can use all 2.0 GB you chose. It always leaves 768 MB free for the phone.");
 assert.equal(say(phone(2048, 1500)), "Mitochondria can use 732 MB right now, less than the 2.0 GB you chose: the phone has only 1.5 GB free. Closing apps frees more.");
 assert.equal(say(phone(null)), "Mitochondria can use 345 MB right now. It keeps 2.4 GB back for the phone; pick an amount to choose yourself.");
+
+// The terminal's input bar: Enter goes on its own, or Claude Code takes a pasted code plus Enter for a paste.
+assert.deepEqual(lineParts("abc#def"), ["abc#def", "\r"]);
+assert.deepEqual(lineParts(""), ["\r"]);
+assert.equal(cleanPaste(" abc#def\n"), "abc#def");
+assert.equal(TERMINAL_KEYS.find((k) => k.label === "Enter")!.data, "\r");
 
 // Agents for the Linux box: each installs from npm, after a pinned, checked Node.
 assert.deepEqual(AGENT_OPTIONS.map((a) => a.kind), ["claude", "codex", "gemini", "opencode"]);
