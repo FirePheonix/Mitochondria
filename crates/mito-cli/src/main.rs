@@ -143,6 +143,9 @@ enum Cmd {
     Continue {
         id: String,
         prompt: String,
+        /// Let it do more than before, as Claude's own rule, e.g. "Bash(npm test *)" (repeatable).
+        #[arg(long)]
+        allow: Vec<String>,
         /// Kill the new job after this many seconds.
         #[arg(long)]
         timeout: Option<u64>,
@@ -160,6 +163,9 @@ enum Cmd {
         #[arg(long)]
         json: bool,
     },
+    /// Wait for a job to finish, then print how it went and its answer. Agents run
+    /// this in the background to be told when work on another device is done.
+    Wait { id: String },
     /// Use a running job's terminal (started with --pty). Ctrl-] then d detaches.
     Attach { id: String },
     /// List jobs, newest first.
@@ -434,8 +440,8 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
             }
             submit_and_follow(c, &spec, place.detach, place.raw).await
         }
-        Cmd::Continue { id, prompt, timeout, raw, detach } => {
-            let job = c.continue_job(&id, &prompt, timeout).await?;
+        Cmd::Continue { id, prompt, allow, timeout, raw, detach } => {
+            let job = c.continue_job(&id, &prompt, timeout, &allow).await?;
             follow_job(c, &job, detach, raw).await
         }
         Cmd::Sessions { limit, json } => {
@@ -447,6 +453,7 @@ async fn dispatch(c: &Client, cmd: Cmd) -> Result<i32> {
             }
             Ok(0)
         }
+        Cmd::Wait { id } => mcp::wait_command(c, &id).await,
         Cmd::Attach { id } => attach::attach(c, &id).await,
         Cmd::Jobs { state, limit, json } => {
             let jobs = c.jobs(state.as_deref(), limit).await?;

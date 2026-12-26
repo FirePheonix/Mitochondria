@@ -10,14 +10,17 @@ pub struct AgentResult {
     pub is_error: bool,
     pub turns: u32,
     pub cost_usd: Option<f64>,
+    /// What it tried and was not allowed to do, one line each.
+    pub denied: Vec<String>,
 }
 
 fn event(line: &str) -> Option<Value> {
     let line = line.trim();
-    if !line.starts_with("{\"type\":\"") {
+    // `type` is not always the first key: newer Claude versions put it later.
+    if !line.starts_with('{') || !line.contains("\"type\":\"") {
         return None;
     }
-    serde_json::from_str(line).ok()
+    serde_json::from_str::<Value>(line).ok().filter(|v| v["type"].is_string())
 }
 
 /// The last `result` event in `log`, if the agent printed any.
@@ -28,7 +31,23 @@ pub fn final_result(log: &str) -> Option<AgentResult> {
         is_error: v["is_error"] == true || v["subtype"].as_str().is_some_and(|s| s != "success"),
         turns: v["num_turns"].as_u64().unwrap_or(0) as u32,
         cost_usd: v["total_cost_usd"].as_f64(),
+        denied: denied(&v["permission_denials"]),
     })
+}
+
+fn denied(v: &Value) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    for d in v.as_array().into_iter().flatten() {
+        let tool = d["tool_name"].as_str().unwrap_or("a tool");
+        // Whole, not shortened as elsewhere: someone decides on this.
+        let input = &d["tool_input"];
+        let what = ["command", "file_path", "url", "path"].iter().find_map(|k| input[*k].as_str()).map(str::to_string).unwrap_or_else(|| input.to_string());
+        let line = clip(&format!("{tool}: {what}"), 2000);
+        if !out.contains(&line) {
+            out.push(line);
+        }
+    }
+    out
 }
 
 /// One output line as readable text. Events the user does not need (the init
@@ -117,6 +136,16 @@ mod tests {
         assert!(!r.is_error);
         assert_eq!(r.turns, 6);
         assert_eq!(r.cost_usd, Some(0.0412));
+    }
+
+    #[test]
+    fn the_result_is_found_whatever_the_key_order_and_says_what_was_refused() {
+        // As Claude Code 2.1.358 prints it.
+        let log = r#"{"duration_api_ms":4923,"stop_reason":"end_turn","total_cost_usd":0.63,"num_turns":14,"is_error":false,"result":"No write access.","permission_denials":[{"tool_name":"Edit","tool_input":{"file_path":"a.css"}},{"tool_name":"Edit","tool_input":{"file_path":"a.css"}},{"tool_name":"Bash","tool_input":{"command":"npm test"}}],"type":"result","subtype":"success"}"#;
+        let r = final_result(log).unwrap();
+        assert_eq!((r.text.as_str(), r.turns, r.cost_usd), ("No write access.", 14, Some(0.63)));
+        assert_eq!(r.denied, ["Edit: a.css", "Bash: npm test"]);
+        assert_eq!(final_result(r#"{"name":"x","type":"module"}"#), None);
     }
 
     #[test]

@@ -241,8 +241,8 @@ impl Client {
     }
 
     /// Continue a finished agent job; returns the new job.
-    pub async fn continue_job(&self, id: &str, prompt: &str, timeout_secs: Option<u64>) -> Result<Job> {
-        let mut body = serde_json::json!({ "prompt": prompt });
+    pub async fn continue_job(&self, id: &str, prompt: &str, timeout_secs: Option<u64>, allow: &[String]) -> Result<Job> {
+        let mut body = serde_json::json!({ "prompt": prompt, "allow": allow });
         if let Some(t) = timeout_secs {
             body["timeout_secs"] = t.into();
         }

@@ -117,7 +117,10 @@ pub async fn handle(client: &Client, line: &str) -> Option<Value> {
                 Linux box runs coding agents installed there (mito_devices lists them) and repository jobs, slower than a computer; \
                 send it smaller tasks, or name it with device. Each job is an independent process on one device; memory is not pooled. \
                 The agents you start are cells of your run: they can message you (read mito_inbox) and each \
-                other (mito_peers, mito_send). If an earlier orchestrator stopped, mito_runs and mito_adopt pick its run up.",
+                other (mito_peers, mito_send). \
+                While a job is unfinished its result has when_done: do as it says instead of calling mito_job over and over. \
+                If a result has needs_permission, tell the user what the agent was refused and ask; if they agree, mito_continue \
+                the job with allow. If an earlier orchestrator stopped, mito_runs and mito_adopt pick its run up.",
             }))
         }
         "ping" => Ok(json!({})),
@@ -147,8 +150,9 @@ fn tools() -> Value {
         "mem_mb": { "type": "integer", "description": "Memory to reserve on the device (MB)." },
         "timeout_secs": { "type": "integer" },
         "restart_on_fail": { "type": "integer", "description": "Run it again (up to 5 times, preferring another device) if it fails." },
-        "wait_secs": { "type": "integer", "description": "How long to wait for the result (default 120, 0 = return immediately)." }
+        "wait_secs": { "type": "integer", "description": "How long to wait for the result. Best left out: an agent then returns at once with when_done if you can be woken, and anything else waits up to 120 s." }
     });
+    let allow = json!({ "type": "array", "items": { "type": "string" }, "description": "Claude only: permissions beyond editing its workspace, as Claude Code rules, e.g. [\"Bash(npm test *)\"]. Ask the user before granting any they haven't already agreed to, and keep each as narrow as the task needs." });
     let with = |extra: Value| {
         let mut p = placement.clone();
         p.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
@@ -170,12 +174,13 @@ fn tools() -> Value {
         },
         {
             "name": "mito_spawn_agent",
-            "description": "Start a CLI coding agent (claude, codex, opencode, gemini, aider…) non-interactively with a prompt on a device that has it installed.",
+            "description": "Start a CLI coding agent (claude, codex, opencode, gemini, aider…) non-interactively with a prompt on a device that has it installed. It may edit files in its own workspace (they come back with mito_diff); anything else it needs permission for is refused and listed in needs_permission.",
             "inputSchema": { "type": "object", "required": ["agent", "prompt"], "properties": with(json!({
                 "agent": { "type": "string" },
                 "prompt": { "type": "string" },
                 "repo": { "type": "string", "description": "Git URL to clone into the agent's workspace." },
-                "args": { "type": "array", "items": { "type": "string" }, "description": "Extra CLI arguments for the agent." }
+                "allow": allow,
+                "args": { "type": "array", "items": { "type": "string" }, "description": "Extra CLI arguments for the agent, e.g. [\"--model\", \"sonnet\"] to use a cheaper model for a small task." }
             })) }
         },
         {
@@ -184,8 +189,9 @@ fn tools() -> Value {
             "inputSchema": { "type": "object", "required": ["job_id", "prompt"], "properties": {
                 "job_id": { "type": "string", "description": "The job to continue, or a session id." },
                 "prompt": { "type": "string", "description": "What to do next." },
+                "allow": allow,
                 "timeout_secs": { "type": "integer" },
-                "wait_secs": { "type": "integer", "description": "How long to wait for the result (default 120, 0 = return immediately)." }
+                "wait_secs": { "type": "integer", "description": "How long to wait for the result. Best left out: an agent then returns at once with when_done if you can be woken, and anything else waits up to 120 s." }
             } }
         },
         {
@@ -372,12 +378,55 @@ fn spawn_spec(args: &Value) -> Result<JobSpec> {
                 unset_env: vec![],
             };
             let mut spec = req.into_spec();
+            if let mito_proto::JobKind::Agent { agent, args: extra, .. } = &mut spec.kind {
+                extra.extend(mito_proto::agents::allow_args(agent, &strings(args, "allow")).map_err(anyhow::Error::msg)?);
+            }
             let default_mem = spec.resources.mem_mb;
             apply_placement(&mut spec, args)?;
             if n(args, "mem_mb").is_none() {
                 spec.resources.mem_mb = default_mem;
             }
     Ok(spec)
+}
+
+fn strings(args: &Value, k: &str) -> Vec<String> {
+    args.get(k).and_then(|a| a.as_array()).map(|a| a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect()).unwrap_or_default()
+}
+
+/// The agent on the other end can run a command in the background and is woken
+/// when it ends: Claude Code with a person at it. One running as a job itself
+/// ends with its turn, so it has to wait in the call.
+fn wakes_on_background() -> bool {
+    caller_job().is_none() && CLIENT_NAME.read().ok().is_some_and(|n| n.as_deref() == Some("claude-code"))
+}
+
+/// How a caller that can be woken hears that `id` finished.
+fn when_done(id: &str) -> String {
+    // Forward slashes: Claude Code's Bash on Windows is Git Bash.
+    let exe = std::env::current_exe().map(|p| p.to_string_lossy().replace('\\', "/")).unwrap_or_else(|_| "mito".into());
+    format!("It is still going, and waiting here is not needed. Run this with your Bash tool and run_in_background: true, then carry on or end your turn; you are woken with the result when it finishes: \"{exe}\" wait {id}")
+}
+
+/// `mito wait <job>`: block until it is over, then its result.
+pub async fn wait_command(client: &Client, id: &str) -> Result<i32> {
+    let mut misses = 0;
+    let job = loop {
+        match client.job(id).await {
+            Ok(j) if j.state.is_terminal() => break j,
+            Ok(_) => misses = 0,
+            // The main machine may be restarting; a job that doesn't exist fails at once.
+            Err(e) => {
+                misses += 1;
+                if misses > 60 || e.to_string().contains("no such job") {
+                    return Err(e);
+                }
+            }
+        }
+        tokio::time::sleep(std::time::Duration::from_secs(2)).await;
+    };
+    let ok = job.state == mito_proto::JobState::Succeeded;
+    println!("{}", serde_json::to_string_pretty(&result(client, job, 0, 20_000).await?)?);
+    Ok(if ok { 0 } else { 1 })
 }
 
 fn group_lock() -> &'static std::sync::RwLock<String> {
@@ -512,10 +561,16 @@ fn render(job: &Job, device: Option<String>, output: &str, tail_bytes: usize) ->
         "finished": job.state.is_terminal(),
         "changes": job.changes.as_ref().map(|c| c.to_string()),
     });
+    if !job.state.is_terminal() && wakes_on_background() {
+        v["when_done"] = json!(when_done(&job.id));
+    }
     if let Some(r) = answer {
         v["cost_usd"] = json!(r.cost_usd);
         v["turns"] = json!(r.turns);
         v["agent_error"] = json!(r.is_error);
+        if !r.denied.is_empty() {
+            v["needs_permission"] = json!(r.denied);
+        }
     } else if let Some(a) = &job.activity {
         v["doing"] = json!(a.now);
     }
@@ -566,6 +621,8 @@ fn schedule_json(sc: &mito_proto::schedule::Schedule) -> Value {
 
 pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
     let wait = n(args, "wait_secs").unwrap_or(120).min(MAX_WAIT_SECS);
+    // An agent takes minutes: whoever can be woken gets the job back at once.
+    let agent_wait = if n(args, "wait_secs").is_none() && wakes_on_background() { 0 } else { wait };
     let tail_bytes = n(args, "tail_bytes").unwrap_or(20_000) as usize;
     match name {
         "mito_stats" => client.get(&format!("/api/stats?window={}", crate::client::enc(&s(args, "window").unwrap_or_else(|| "24h".into())))).await,
@@ -604,13 +661,13 @@ pub async fn call(client: &Client, name: &str, args: &Value) -> Result<Value> {
         "mito_spawn_agent" => {
             let spec = spawn_spec(args)?;
             let job = client.submit(&spec).await?;
-            submitted(client, job, wait, tail_bytes).await
+            submitted(client, job, agent_wait, tail_bytes).await
         }
         "mito_continue" => {
             let id = s(args, "job_id").ok_or_else(|| anyhow::anyhow!("job_id is required"))?;
             let prompt = s(args, "prompt").ok_or_else(|| anyhow::anyhow!("prompt is required"))?;
-            let job = client.continue_job(&id, &prompt, n(args, "timeout_secs")).await?;
-            submitted(client, job, wait, tail_bytes).await
+            let job = client.continue_job(&id, &prompt, n(args, "timeout_secs"), &strings(args, "allow")).await?;
+            submitted(client, job, agent_wait, tail_bytes).await
         }
         "mito_sessions" => {
             let limit = n(args, "limit").unwrap_or(20).min(500);
@@ -889,5 +946,21 @@ mod tests {
         // Tool errors are reported in-band, not as protocol errors.
         let r = handle(&client, r#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"mito_devices"}}"#).await.unwrap();
         assert_eq!(r["result"]["isError"], true);
+    }
+
+    #[test]
+    fn a_grant_reaches_the_agent_and_a_refusal_is_reported() {
+        let spec = spawn_spec(&json!({ "agent": "claude", "prompt": "x", "allow": ["Bash(npm test *)"] })).unwrap();
+        let mito_proto::JobKind::Agent { args, .. } = &spec.kind else { panic!() };
+        assert_eq!(args, &["--allowedTools=Edit(./**),mcp__mito,Bash(npm test *)"]);
+        assert!(spawn_spec(&json!({ "agent": "codex", "prompt": "x", "allow": ["Bash"] })).is_err());
+
+        let mut job: Job = serde_json::from_value(json!({ "id": "j1", "spec": spec, "state": "succeeded", "attempt": 1, "created_ms": 0 })).unwrap();
+        let log = r#"{"result":"Blocked.","num_turns":2,"permission_denials":[{"tool_name":"Bash","tool_input":{"command":"npm install"}}],"type":"result"}"#;
+        let v = render(&job, None, log, 1000);
+        assert_eq!(v["output"], "Blocked.");
+        assert_eq!(v["needs_permission"], json!(["Bash: npm install"]));
+        job.state = mito_proto::JobState::Running;
+        assert!(when_done(&job.id).ends_with("\" wait j1"));
     }
 }
