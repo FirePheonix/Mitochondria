@@ -3,12 +3,13 @@
 // a pairing code, and disconnecting forgets it.
 import Constants from "expo-constants";
 import { router } from "expo-router";
-import { BookOpen, ChevronRight, Map } from "lucide-react-native";
+import { BookOpen, ChevronRight, Map, Smartphone } from "lucide-react-native";
 import type { ReactNode } from "react";
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { Pixel } from "../Pixel";
 import { usePrefs } from "../prefs";
 import { useStore } from "../store";
+import { canSetUp } from "../setup";
 import { useTheme } from "../theme";
 import type { ThemePref } from "../tour";
 
@@ -49,7 +50,8 @@ export default function SettingsScreen() {
       <Text style={label}>Learn</Text>
       <Group>
         <Item icon={<BookOpen size={18} color={t.text2} />} title="How it works" sub="The cell: nucleus, membrane, ATP, and three short stories" onPress={() => router.push("/how")} />
-        <Item icon={<Map size={18} color={t.text2} />} title="Take the tour again" sub="Walk through every tab and what it's for" onPress={() => { router.dismissAll(); startTour(); }} last />
+        <Item icon={<Map size={18} color={t.text2} />} title="Take the tour again" sub="Walk through every tab and what it's for" onPress={() => { router.dismissAll(); startTour(); }} last={!canSetUp(session)} />
+        {canSetUp(session) ? <Item icon={<Smartphone size={18} color={t.text2} />} title="Set up this phone" sub="Ubuntu and coding agents, as on the first run" onPress={() => router.push({ pathname: "/welcome", params: { step: "setup" } })} last /> : null}
       </Group>
 
       <Text style={label}>Network</Text>
