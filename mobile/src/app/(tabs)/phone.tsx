@@ -26,6 +26,8 @@ export default function ThisPhone() {
   const [showLog, setShowLog] = useState(false);
   const [log, setLog] = useState<string[]>([]);
   const [now, setNow] = useState(() => Date.now());
+  // The amount just tapped, shown until the worker reports it back.
+  const [picked, setPicked] = useState<number | null>(null);
   const [box, setBox] = useState<BoxState | null>(() => MitoWorker?.boxState() ?? null);
   const [boxMb, setBoxMb] = useState<number | null>(null);
 
@@ -52,6 +54,12 @@ export default function ThisPhone() {
     }, [poll]),
   );
 
+  useEffect(() => {
+    if (picked === null) return;
+    const id = setTimeout(() => setPicked(null), 8000);
+    return () => clearTimeout(id);
+  }, [picked]);
+
   const boxInstalled = box?.installed ?? false;
   useEffect(() => {
     if (!boxInstalled) return;
@@ -76,13 +84,13 @@ export default function ThisPhone() {
   const change = (next: ShareSettings) => {
     setSettings(next);
     saveShare(next);
-    if (enabled) start(next); // the service restarts the worker with the new limits
+    if (enabled) start(next); // the running worker picks up the change within seconds
   };
 
   const me = devices.find((d) => d.info.platform === "android" && d.info.name === name);
   // The limit the worker applies now (another device may have changed it), else the one picked here.
   const liveMem = me?.online ? (me.resources.share?.mem_mb ?? 0) : undefined;
-  const shownMem = liveMem ?? settings.shareMemMb ?? 0;
+  const shownMem = picked ?? liveMem ?? settings.shareMemMb ?? 0;
   const mine = jobs.filter((j) => me?.running_jobs.includes(j.id));
   const card = { backgroundColor: t.panel, borderColor: t.border, borderWidth: StyleSheet.hairlineWidth, borderRadius: 14, padding: 16 } as const;
   const label = { color: t.muted, fontSize: 12, fontWeight: "600" as const, marginBottom: 8 };
@@ -165,13 +173,13 @@ export default function ThisPhone() {
       <View style={card}>
         <Text style={label}>Memory for Mitochondria</Text>
         <Text style={{ color: t.muted, fontSize: 13, lineHeight: 19, marginBottom: 10 }}>
-          How much memory Mitochondria&apos;s jobs may use together. Pick an amount and it can use all of it whenever the phone has it free, always leaving 768 MB for Android and your apps. Automatic keeps a third of the phone back instead. Lowering it never stops a job that is already running.
+          How much memory Mitochondria&apos;s jobs may use together. Pick an amount and it can use all of it whenever the phone has it free, always leaving 768 MB for Android and your apps. Automatic shares what is free and keeps about an eighth of the phone back. Lowering it never stops a job that is already running.
         </Text>
         <View style={{ flexDirection: "row", flexWrap: "wrap", gap: 8 }}>
           {MEM_STEPS.map(([title, mb]) => (
             <Pressable
               key={mb}
-              onPress={() => change({ ...settings, shareMemMb: mb })}
+              onPress={() => { setPicked(mb); change({ ...settings, shareMemMb: mb }); }}
               style={{ paddingHorizontal: 14, height: 40, borderRadius: 10, alignItems: "center", justifyContent: "center", backgroundColor: shownMem === mb ? t.primaryBg : t.btnBg }}
             >
               <Text style={{ color: shownMem === mb ? t.primaryText : t.text, fontWeight: "600" }}>{title}</Text>
