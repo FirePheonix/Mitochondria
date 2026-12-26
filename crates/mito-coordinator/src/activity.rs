@@ -8,10 +8,16 @@ use mito_proto::{Activity, Job, JobSummary, SUMMARY_MAX_CHARS};
 
 const NOW_MAX: usize = 120;
 
+/// Looks like an agent's JSON event. `type` is not always the first key: newer
+/// Claude versions put it later.
+fn is_event(line: &str) -> bool {
+    line.starts_with('{') && line.contains("\"type\":\"")
+}
+
 /// Apply one stdout line to `a`. Returns true when something visible changed.
 pub fn apply(a: &mut Activity, line: &str, now_ms: i64) -> bool {
     let line = line.trim();
-    if !line.starts_with("{\"type\":\"") {
+    if !is_event(line) {
         return false;
     }
     let Ok(v) = serde_json::from_str::<Value>(line) else { return false };
@@ -67,7 +73,7 @@ pub fn apply(a: &mut Activity, line: &str, now_ms: i64) -> bool {
 /// Returns true when the job's `agent_session` or `summary` changed.
 pub fn capture(job: &mut Job, line: &str) -> bool {
     let line = line.trim();
-    if !line.starts_with("{\"type\":\"") {
+    if !is_event(line) {
         return false;
     }
     let Ok(v) = serde_json::from_str::<Value>(line) else { return false };
