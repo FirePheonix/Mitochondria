@@ -1,8 +1,9 @@
 import { Link, Redirect, Tabs } from "expo-router";
 import { Activity, Cpu, ListChecks, Plus, Settings, Smartphone, SquareTerminal } from "lucide-react-native";
 import { useState } from "react";
-import { ActivityIndicator, Platform, Pressable, Text, View, type ColorValue } from "react-native";
+import { Platform, Pressable, Text, View, type ColorValue } from "react-native";
 import { PeekCard, TabTitle } from "../../cell";
+import { usePrefs } from "../../prefs";
 import { useStore } from "../../store";
 import { useTheme } from "../../theme";
 import { TAB_PARTS, type Tab, type TabPart } from "../../tour";
@@ -18,15 +19,11 @@ function TabIcon({ tab, color }: { tab: Tab; color: ColorValue }) {
 export default function TabsLayout() {
   const t = useTheme();
   const { ready, session, live } = useStore();
+  const { ready: prefsReady, welcoming } = usePrefs();
   const [peek, setPeek] = useState<(TabPart & { tab: string }) | null>(null);
-  if (!ready) {
-    return (
-      <View style={{ flex: 1, alignItems: "center", justifyContent: "center", backgroundColor: t.bg }}>
-        <ActivityIndicator />
-      </View>
-    );
-  }
-  if (!session) return <Redirect href="/pair" />;
+  // A blink while storage is read: nothing to show, and the welcome's logo starts from an empty screen.
+  if (!ready || !prefsReady) return <View style={{ flex: 1, backgroundColor: t.bg }} />;
+  if (!session || welcoming) return <Redirect href="/welcome" />;
 
   const gear = (
     <Link href="/settings" asChild>
