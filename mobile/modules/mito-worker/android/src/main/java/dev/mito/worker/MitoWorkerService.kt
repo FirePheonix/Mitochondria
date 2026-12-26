@@ -16,8 +16,10 @@ import android.os.Build
 import android.os.IBinder
 import android.os.PowerManager
 import java.io.File
+import java.io.IOException
 import java.util.concurrent.TimeUnit
 import kotlin.concurrent.thread
+import org.json.JSONObject
 
 /**
  * Shares this phone: runs the Mitochondria worker as a child process while the
@@ -49,8 +51,15 @@ class MitoWorkerService : Service() {
 
     fun isEnabled(ctx: Context) = prefs(ctx).getBoolean("enabled", false)
 
+    /**
+     * Switch sharing on, or change its settings while it is on: the running
+     * worker picks those up from the settings file, so its jobs carry on.
+     */
     fun start(ctx: Context, coordinator: String, token: String, name: String, minBattery: Double, onlyCharging: Boolean, shareMemMb: Double, remoteShare: Boolean) {
-      prefs(ctx).edit()
+      val p = prefs(ctx)
+      val otherNetwork = p.getString("coordinator", null) != coordinator || p.getString("token", null) != token || p.getString("name", null) != name
+      writeSettings(ctx, minBattery, onlyCharging, shareMemMb, remoteShare)
+      p.edit()
         .putBoolean("enabled", true)
         .putString("coordinator", coordinator)
         .putString("token", token)
@@ -62,6 +71,24 @@ class MitoWorkerService : Service() {
         .apply()
       val intent = Intent(ctx, MitoWorkerService::class.java)
       if (Build.VERSION.SDK_INT >= 26) ctx.startForegroundService(intent) else ctx.startService(intent)
+      // Where it connects is fixed when it starts.
+      if (otherNetwork) restartWorker()
+    }
+
+    private fun settingsFile(ctx: Context) = File(ctx.filesDir, "worker-settings.json")
+
+    /** What the worker applies while it runs. No share_mem_mb: keep the limit it has. */
+    private fun writeSettings(ctx: Context, minBattery: Double, onlyCharging: Boolean, shareMemMb: Double, remoteShare: Boolean) {
+      val json = JSONObject()
+        .put("min_battery", minBattery)
+        .put("only_charging", onlyCharging)
+        .put("remote_share", remoteShare)
+      if (shareMemMb >= 0) json.put("share_mem_mb", shareMemMb.toLong())
+      runCatching {
+        val tmp = File(ctx.filesDir, "worker-settings.json.tmp")
+        tmp.writeText(json.toString())
+        if (!tmp.renameTo(settingsFile(ctx))) throw IOException("could not replace the settings file")
+      }.onFailure { log("could not save the sharing settings: ${it.message}") }
     }
 
     fun stop(ctx: Context) {
@@ -194,6 +221,7 @@ class MitoWorkerService : Service() {
         env["TMPDIR"] = cacheDir.path
         env["PATH"] = "/system/bin:/system/xbin:/vendor/bin"
         env["MITO_BATTERY_FILE"] = batteryFile.path
+        env["MITO_SETTINGS_FILE"] = settingsFile(this).path
         // The token goes in the environment, not argv: argv is world-readable in /proc/<pid>/cmdline.
         env["MITO_TOKEN"] = p.getString("token", "") ?: ""
         env["RUST_LOG"] = "info"

@@ -36,6 +36,7 @@ export interface MitoWorkerNative {
   isEnabled(): boolean;
   deviceName(): string;
   /**
+   * Switch sharing on, or change its settings while it is on (running jobs carry on).
    * `shareMemMb`: most memory Mitochondria may use here; 0 means no limit, -1 keeps whatever the
    * worker last saved. `remoteShare`: let other devices change the limits.
    */
