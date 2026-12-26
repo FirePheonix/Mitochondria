@@ -9,8 +9,11 @@ fn temp_dir() -> PathBuf {
     d
 }
 
-fn mito_nonce() -> u128 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()
+/// The time alone repeats: a Mac's clock moves in microseconds, and tests start together.
+fn mito_nonce() -> String {
+    static NEXT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+    let time = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos();
+    format!("{time}-{}", NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed))
 }
 
 struct Running {
