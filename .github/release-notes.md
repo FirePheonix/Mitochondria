@@ -2,11 +2,10 @@ Mitochondria turns your laptops, desktops and Android phone into one network for
 
 ## New in this release
 
-- **A new start on the phone.** The app opens on the logo coming together, and one screen carries you from there: connect to your computer, choose what this phone gets, watch it install.
-- **Ubuntu and coding agents, installed as you set up.** Tick Claude Code, Codex, Gemini CLI or OpenCode and the phone installs Ubuntu, then each agent in turn, and offers to sign them in. No digging through This phone.
-- **Installs keep going.** Leave the screen and they carry on; close the app and it picks up where it was. You can ask for several agents at once.
-- **Already set up?** Settings has **Set up this phone**.
-- **The Mac app is back**, for Apple Silicon.
+- **The memory you pick on the phone takes effect.** Changing **Memory for Mitochondria** while the phone was sharing did nothing until the worker restarted. It now applies within seconds, and running jobs carry on. The battery settings too.
+- **Phones offer the memory they really have.** Automatic kept back a third of the phone, so a phone with 2.7 GB free offered 270 MB and installing Claude Code waited for 512 MB forever. It now keeps an eighth, and at least 768 MB.
+
+Update the app on your phone to get both. Your computers can stay on 0.1.9.
 
 Licensed under Apache-2.0.
 
